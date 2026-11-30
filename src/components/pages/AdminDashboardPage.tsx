@@ -724,11 +724,7 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .adm-filter-field.is-active .adm-filter-label,
   #admin-dashboard .adm-filter-field.is-active .adm-filter-select { color: #1D4ED8; }
   #admin-dashboard .adm-filter-field.is-active .adm-filter-x { display: inline-flex; }
-  /* ตัวกรองหน้าฐานข้อมูลบริษัท: สายงานชื่อยาว ให้การ์ดกว้างกว่า / ปุ่มล้างอยู่ท้ายแถว */
-  #admin-dashboard .mcf-grid { margin-bottom: 14px; align-items: center; }
-  #admin-dashboard .adm-filter-field[data-filter="master-filter-group"] { flex: 2 1 260px; }
   @media (max-width: 640px) {
-    #admin-dashboard .adm-filter-field[data-filter="master-filter-group"] { flex-basis: 100%; }
     #admin-dashboard .adm-sort { flex: 1 1 auto; }
     #admin-dashboard .adm-filter-field { flex-basis: calc(50% - 5px); }
     #admin-dashboard .adm-filter-field[data-filter="major-filter"] { flex-basis: 100%; }
@@ -745,6 +741,17 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .air-search .material-icons { font-size: 18px; color: #94A3B8; }
   #admin-dashboard .air-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 13px; }
   #admin-dashboard .air-table-wrap { overflow-x: auto; }
+
+  /* ===== ฐานข้อมูลบริษัท: ค้นหา + ตัวกรองแถวเดียว — ใช้ .input-field ขนาดเดียวกับหน้าประกาศ/ใบสมัครสหกิจ ===== */
+  #admin-dashboard .mcf-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #admin-dashboard .mcf-search { position: relative; flex: 1 1 280px; min-width: 0; }
+  #admin-dashboard .mcf-search .input-field { margin: 0; padding-left: 38px !important; padding-right: 34px !important; }
+  #admin-dashboard .mcf-search input::-webkit-search-cancel-button { display: none; }
+  #admin-dashboard .mcf-search-clear { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: #64748B; font-size: 18px; line-height: 1; cursor: pointer; padding: 4px; }
+  #admin-dashboard .mcf-select { width: auto; max-width: 240px; margin: 0; }
+  #admin-dashboard select.mcf-select.is-active { border-color: #93C5FD !important; background-color: #EFF6FF !important; color: #1D4ED8 !important; font-weight: 700; }
+  /* แว่นขยายในช่องค้นหา (ฐานข้อมูลบริษัท / รายการรออนุมัติ) */
+  #admin-dashboard .pcs-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 18px; color: #94A3B8; pointer-events: none; }
   #admin-dashboard .air-table tbody tr { cursor: pointer; }
   #admin-dashboard .air-table tbody tr:hover { background: #F8FAFC; }
   #admin-dashboard .air-title { font-weight: 700; color: #0F172A; }
@@ -1732,49 +1739,30 @@ ${majorOptionsHtml("                    ")}
           </div>
         </div>
         <div class="card-body">
-          <div style="display:flex; justify-content:center; align-items:center; margin-bottom:14px;">
-            <div style="position:relative; width:min(800px, 65vw);">
+          <!-- แถวเดียว: ค้นหา (มีแว่นขยาย) + ตัวกรอง (.input-field แบบเดียวกับหน้าประกาศ/ใบสมัครสหกิจ) — ตัวเลือกพร้อมจำนวนสร้างใน renderMasterCompanyTable -->
+          <div class="mcf-toolbar" id="master-company-filters">
+            <div class="mcf-search">
+              <span class="material-icons pcs-search-icon" aria-hidden="true">search</span>
               <input type="search" id="master-company-search" class="input-field"
                 placeholder="ค้นหาชื่อบริษัท (ไทย/อังกฤษ), จังหวัด หรือตำแหน่งงาน..."
                 aria-label="ค้นหาสถานประกอบการใน Master Data"
-                oninput="window.searchMasterCompanies()"
-                style="width:100%; padding:8px 34px 8px 14px !important; color:#0F172A; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; font-size:13px; box-sizing:border-box;" />
-              <button type="button" id="master-company-search-clear"
+                oninput="window.searchMasterCompanies()" />
+              <button type="button" id="master-company-search-clear" class="mcf-search-clear"
                 onclick="window.clearMasterCompanySearch(event)"
-                aria-label="ล้างคำค้นหา"
-                style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:transparent; color:#64748B; font-size:18px; line-height:1; cursor:pointer; padding:4px;">×</button>
+                aria-label="ล้างคำค้นหา" style="display:none;">×</button>
             </div>
-          </div>
-          <!-- ตัวกรองแบบการ์ด (สไตล์เดียวกับตัวกรองรายชื่อนิสิต) — ตัวเลือกพร้อมจำนวนสร้างใน renderMasterCompanyTable -->
-          <div class="adm-filter-grid mcf-grid" id="master-company-filters">
-            <div class="adm-filter-field" data-filter="master-filter-group">
-              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">work_outline</span>สายงาน</span>
-              <select id="master-filter-group" class="adm-filter-select" aria-label="กรองตามสายงาน" title="จับคู่จากตำแหน่งงานที่เปิดรับ" onchange="window.applyMasterCompanyFilters()">
-                <option value="">ทั้งหมด</option>
-              </select>
-              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-group')" aria-label="ล้างตัวกรองสายงาน" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
-            </div>
-            <div class="adm-filter-field" data-filter="master-filter-province">
-              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">place</span>จังหวัด</span>
-              <select id="master-filter-province" class="adm-filter-select" aria-label="กรองตามจังหวัด" onchange="window.applyMasterCompanyFilters()">
-                <option value="">ทั้งหมด</option>
-              </select>
-              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-province')" aria-label="ล้างตัวกรองจังหวัด" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
-            </div>
-            <div class="adm-filter-field" data-filter="master-filter-status">
-              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">verified</span>สถานะ</span>
-              <select id="master-filter-status" class="adm-filter-select" aria-label="กรองตามสถานะ" onchange="window.applyMasterCompanyFilters()">
-                <option value="">ทั้งหมด</option>
-              </select>
-              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-status')" aria-label="ล้างตัวกรองสถานะ" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
-            </div>
-            <div class="adm-filter-field" data-filter="master-filter-contact">
-              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">contact_phone</span>ผู้ติดต่อ (HR)</span>
-              <select id="master-filter-contact" class="adm-filter-select" aria-label="กรองตามข้อมูลผู้ติดต่อ" onchange="window.applyMasterCompanyFilters()">
-                <option value="">ทั้งหมด</option>
-              </select>
-              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-contact')" aria-label="ล้างตัวกรองผู้ติดต่อ" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
-            </div>
+            <select id="master-filter-group" class="input-field mcf-select" aria-label="กรองตามสายงาน" title="สายงาน — จับคู่จากตำแหน่งงานที่เปิดรับ" onchange="window.applyMasterCompanyFilters()">
+              <option value="">ทุกสายงาน</option>
+            </select>
+            <select id="master-filter-province" class="input-field mcf-select" aria-label="กรองตามจังหวัด" title="จังหวัด" onchange="window.applyMasterCompanyFilters()">
+              <option value="">ทุกจังหวัด</option>
+            </select>
+            <select id="master-filter-status" class="input-field mcf-select" aria-label="กรองตามสถานะ" title="สถานะ" onchange="window.applyMasterCompanyFilters()">
+              <option value="">ทุกสถานะ</option>
+            </select>
+            <select id="master-filter-contact" class="input-field mcf-select" aria-label="กรองตามข้อมูลผู้ติดต่อ" title="ข้อมูลผู้ติดต่อ (HR)" onchange="window.applyMasterCompanyFilters()">
+              <option value="">ผู้ติดต่อ: ทั้งหมด</option>
+            </select>
             <button type="button" id="master-filter-clear" class="adm-clear-link" onclick="window.clearMasterCompanyFilters()" style="display:none;">ล้างตัวกรอง</button>
           </div>
           <table class="data-table">
@@ -1822,11 +1810,12 @@ ${majorOptionsHtml("                    ")}
           <div class="card-body">
             <div style="display:flex; justify-content:center; align-items:center; margin-bottom:14px;">
               <div style="position:relative; width:min(800px, 65vw);">
+                <span class="material-icons pcs-search-icon" aria-hidden="true">search</span>
                 <input type="search" id="pending-companies-search" class="input-field"
                   placeholder="ค้นหาชื่อบริษัท / ที่อยู่ / รหัสอ้างอิง / นิสิต..."
                   aria-label="ค้นหาบริษัท"
                   oninput="window.setPendingCompanySearch(event)"
-                  style="width:100%; padding:8px 34px 8px 14px !important; color:#0F172A; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; font-size:13px; box-sizing:border-box;" />
+                  style="width:100%; padding:8px 34px 8px 36px !important; color:#0F172A; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:8px; font-size:13px; box-sizing:border-box;" />
                 <button type="button" id="pending-companies-search-clear"
                   onclick="window.clearPendingCompanySearch(event)"
                   aria-label="ล้างคำค้นหา"

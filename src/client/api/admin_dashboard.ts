@@ -2020,7 +2020,7 @@ function renderStaffRolesRows(list: StaffRoleRecord[]) {
           <div style="font-size:11.5px; color:#64748B;">${st.email}</div>
         </td>
         <td>
-          <select id="staff-dept-${st.id}" class="input-field" onchange="syncStaffInputToMemory(${st.id})" style="font-size:12px; padding:6px 10px !important; min-width:170px;">
+          <select id="staff-dept-${st.id}" class="input-field" onchange="syncStaffInputToMemory(${st.id})" style="font-size:12px; padding:6px 34px 6px 10px !important; min-width:170px;">
             ${deptOptions}
           </select>
         </td>
@@ -5215,7 +5215,7 @@ function renderPendingCompaniesTable() {
           </td>
           <td>
             <input type="text" id="std-name-${id}" class="input-field" value="${name}" placeholder="ปรับชื่อบริษัทให้เป็นมาตรฐาน..." style="font-size:12px; padding:6px 10px !important; margin-bottom:6px; font-weight:700;" />
-            <select id="merge-into-${id}" data-merge-company-id="${id}" class="input-field" aria-label="เลือกบริษัทปลายทางสำหรับ ${name}" style="font-size:12px; padding:6px 10px !important;">
+            <select id="merge-into-${id}" data-merge-company-id="${id}" class="input-field" aria-label="เลือกบริษัทปลายทางสำหรับ ${name}" style="font-size:12px; padding:6px 34px 6px 10px !important;">
               ${mergeOptions.replace(
                 `<option value="${selectedMergeTarget}">`,
                 `<option value="${selectedMergeTarget}" selected>`
@@ -5410,7 +5410,7 @@ window.clearMasterCompanySearch = function(event) {
   window.renderMasterCompanyTable();
 };
 
-// ===== ตัวกรองฐานข้อมูลบริษัท: สายงาน / จังหวัด / สถานะ / ผู้ติดต่อ =====
+// ===== ตัวกรองฐานข้อมูลบริษัท: สายงาน / จังหวัด / สถานะ / ผู้ติดต่อ (แถวเดียวกับช่องค้นหา) =====
 // positionGroups, provinceKey, contactIncomplete เซิร์ฟเวอร์คำนวณมาให้ (src/utils/companyMasterFilters.ts)
 const MASTER_FILTER_NONE = '__NONE__';
 const MASTER_FILTER_IDS = ['master-filter-group', 'master-filter-province', 'master-filter-status', 'master-filter-contact'];
@@ -5425,12 +5425,12 @@ function masterFilterValue(id: string): string {
   return (document.getElementById(id) as HTMLSelectElement | null)?.value || '';
 }
 
-// สร้างตัวเลือกใหม่ทุกครั้งที่ข้อมูลเปลี่ยน (จำนวนต่อท้าย) แต่คงค่าที่เลือกไว้ — ถ้าค่าเดิมไม่มีแล้วกลับเป็น "ทั้งหมด"
-function setMasterFilterOptions(id: string, options: Array<{ value: string; label: string }>) {
+// สร้างตัวเลือกใหม่ทุกครั้งที่ข้อมูลเปลี่ยน (จำนวนต่อท้าย) แต่คงค่าที่เลือกไว้ — ถ้าค่าเดิมไม่มีแล้วกลับเป็นตัวเลือกแรก (ทุก...)
+function setMasterFilterOptions(id: string, allLabel: string, options: Array<{ value: string; label: string }>) {
   const select = document.getElementById(id) as HTMLSelectElement | null;
   if (!select) return;
   const current = select.value;
-  select.innerHTML = '<option value="">ทั้งหมด</option>' + options
+  select.innerHTML = `<option value="">${escapePendingCompanyHtml(allLabel)}</option>` + options
     .map(o => `<option value="${escapePendingCompanyHtml(o.value)}">${escapePendingCompanyHtml(o.label)}</option>`)
     .join('');
   select.value = options.some(o => o.value === current) ? current : '';
@@ -5445,14 +5445,14 @@ function refreshMasterCompanyFilterOptions(all: any[]) {
   } catch (e) {
     groupLabels = [];
   }
-  setMasterFilterOptions('master-filter-group', [
+  setMasterFilterOptions('master-filter-group', 'ทุกสายงาน', [
     ...groupLabels.map(label => ({
       value: label,
-      label: `${label} — ${countWhere(c => (c.positionGroups || []).includes(label))} แห่ง`,
+      label: `${label} · ${countWhere(c => (c.positionGroups || []).includes(label))}`,
     })),
     {
       value: MASTER_FILTER_NONE,
-      label: `ยังไม่เข้าสายงานใด — ${countWhere(c => !(c.positionGroups || []).length)} แห่ง`,
+      label: `ยังไม่เข้าสายงานใด · ${countWhere(c => !(c.positionGroups || []).length)}`,
     },
   ]);
 
@@ -5462,22 +5462,22 @@ function refreshMasterCompanyFilterOptions(all: any[]) {
     provinceCounts.set(key, (provinceCounts.get(key) || 0) + 1);
   });
   const provinces = [...provinceCounts.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'th'));
-  setMasterFilterOptions('master-filter-province', [
-    ...provinces.map(p => ({ value: p, label: `${p} — ${provinceCounts.get(p)} แห่ง` })),
-    ...(provinceCounts.get('') ? [{ value: MASTER_FILTER_NONE, label: `ไม่ระบุจังหวัด — ${provinceCounts.get('')} แห่ง` }] : []),
+  setMasterFilterOptions('master-filter-province', 'ทุกจังหวัด', [
+    ...provinces.map(p => ({ value: p, label: `${p} · ${provinceCounts.get(p)}` })),
+    ...(provinceCounts.get('') ? [{ value: MASTER_FILTER_NONE, label: `ไม่ระบุจังหวัด · ${provinceCounts.get('')}` }] : []),
   ]);
 
   const statusCount = (s: string) => countWhere(c => masterCompanyStatusKey(c) === s);
-  setMasterFilterOptions('master-filter-status', [
-    { value: 'VERIFIED', label: `✅ ยืนยันแล้ว (Master) — ${statusCount('VERIFIED')} แห่ง` },
-    { value: 'PARTNER', label: `🏛️ คณะ ICT เป็นผู้เพิ่ม — ${statusCount('PARTNER')} แห่ง` },
-    { value: 'BLACKLIST', label: `⛔ งดส่งนิสิต (Blacklist) — ${statusCount('BLACKLIST')} แห่ง` },
+  setMasterFilterOptions('master-filter-status', 'ทุกสถานะ', [
+    { value: 'VERIFIED', label: `✅ ยืนยันแล้ว (Master) · ${statusCount('VERIFIED')}` },
+    { value: 'PARTNER', label: `🏛️ คณะ ICT เป็นผู้เพิ่ม · ${statusCount('PARTNER')}` },
+    { value: 'BLACKLIST', label: `⛔ งดส่งนิสิต (Blacklist) · ${statusCount('BLACKLIST')}` },
   ]);
 
   const incomplete = countWhere(c => Boolean(c.contactIncomplete));
-  setMasterFilterOptions('master-filter-contact', [
-    { value: 'INCOMPLETE', label: `⚠️ ข้อมูลยังไม่ครบ — ${incomplete} แห่ง` },
-    { value: 'COMPLETE', label: `ครบแล้ว — ${all.length - incomplete} แห่ง` },
+  setMasterFilterOptions('master-filter-contact', 'ผู้ติดต่อ: ทั้งหมด', [
+    { value: 'INCOMPLETE', label: `⚠️ ผู้ติดต่อยังไม่ครบ · ${incomplete}` },
+    { value: 'COMPLETE', label: `ผู้ติดต่อครบแล้ว · ${all.length - incomplete}` },
   ]);
 }
 
@@ -5529,8 +5529,9 @@ window.renderMasterCompanyTable = function() {
       `${c.nameTh} ${c.nameEn} ${c.province} ${c.address} ${c.recommendedPositions}`.toLowerCase().includes(searchVal)
     );
   }
+  // ตัวกรองที่เลือกอยู่เป็นกรอบสีฟ้า
+  MASTER_FILTER_IDS.forEach(id => document.getElementById(id)?.classList.toggle('is-active', masterFilterValue(id) !== ''));
   const hasMasterFilter = MASTER_FILTER_IDS.some(id => masterFilterValue(id) !== '');
-  syncFilterChips();
   const clearFiltersBtn = document.getElementById('master-filter-clear');
   if (clearFiltersBtn) clearFiltersBtn.style.display = hasMasterFilter || searchVal ? 'inline-block' : 'none';
 
