@@ -1,6 +1,6 @@
 # แผนภาพประกอบระบบ (Diagrams)
 
-> ปรับปรุงล่าสุด: 26 พ.ย. 2569 (สหกิจศึกษา · CV คอมเมนต์อย่างเดียว · ชั่วโมงอบรมอนุมัติโดยอาจารย์ประจำวิชา · แบบฟอร์มแยกสาขา · เปิดให้แก้ชื่อ-สกุล) · ER/Schema สร้างตามฐานข้อมูลจริง (`prisma/schema.prisma`)
+> ปรับปรุงล่าสุด: 30 พ.ย. 2569 (การแจ้งเตือน (ER/Schema/DFD) · ปรับคำถามตามสไลด์ประชุม · UC-17 ทำได้แล้ว · สหกิจศึกษา · CV คอมเมนต์อย่างเดียว · ชั่วโมงอบรมอนุมัติโดยอาจารย์ประจำวิชา · แบบฟอร์มแยกสาขา · เปิดให้แก้ชื่อ-สกุล) · ER/Schema สร้างตามฐานข้อมูลจริง (`prisma/schema.prisma`)
 > ⚠️ แผนภาพอาจปรับหลังประชุมคณะ (ดู [04_OPEN_ISSUES.md](../04_OPEN_ISSUES.md))
 
 ## รายการแผนภาพ
@@ -9,7 +9,7 @@
 |:---:|---|---|---|---|
 | 05 | Use Case Diagram | [05_USE_CASE_DIAGRAM.md](05_USE_CASE_DIAGRAM.md) | [use_case_diagram.drawio](use_case_diagram.drawio) | สไลด์ประชุม, Proposal |
 | 06 | ER Diagram (Crow's Foot) | [06_ER_DIAGRAM.md](06_ER_DIAGRAM.md) | [er_diagram.drawio](er_diagram.drawio) | Proposal |
-| 06 | ER Diagram (Chen) — 2 หน้า (หน้า 2 = สหกิจ + คอมเมนต์ CV) | — | [er_diagram_chen.drawio](er_diagram_chen.drawio) | Proposal |
+| 06 | ER Diagram (Chen) — 2 หน้า (หน้า 2 = สหกิจ + คอมเมนต์ CV + แจ้งเตือน) | — | [er_diagram_chen.drawio](er_diagram_chen.drawio) | Proposal |
 | 07 | Schema Diagram | [07_SCHEMA_DIAGRAM.md](07_SCHEMA_DIAGRAM.md) | [schema_diagram.drawio](schema_diagram.drawio) | Proposal, ทีม Test |
 | 08 | Context Diagram (DFD Level 0) | [08_CONTEXT_DFD.md](08_CONTEXT_DFD.md) | [context_diagram.drawio](context_diagram.drawio) | Proposal |
 | 08 | DFD Level 1 | [08_CONTEXT_DFD.md](08_CONTEXT_DFD.md) | [dfd_level1.drawio](dfd_level1.drawio) | Proposal |

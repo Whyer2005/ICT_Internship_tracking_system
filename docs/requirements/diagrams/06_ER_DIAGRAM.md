@@ -1,7 +1,7 @@
 # 06 · ER Diagram (แผนภาพความสัมพันธ์ของข้อมูล)
 
-> แผนภาพนี้สร้างจากฐานข้อมูลจริงของระบบ (`prisma/schema.prisma`) ณ วันที่ 26 พ.ย. 2569 (เพิ่มสหกิจศึกษา · คอมเมนต์ CV · หน่วยงานผู้จัดใบรับรอง · แบบฟอร์มแยกสาขา)
-> ไฟล์ที่แก้ไขได้: [er_diagram.drawio](er_diagram.drawio) (Crow's Foot) · [er_diagram_chen.drawio](er_diagram_chen.drawio) (Chen — หน้า 2 = สหกิจศึกษา + คอมเมนต์ CV)
+> แผนภาพนี้สร้างจากฐานข้อมูลจริงของระบบ (`prisma/schema.prisma`) ณ วันที่ 30 พ.ย. 2569 (เพิ่มสหกิจศึกษา · คอมเมนต์ CV · หน่วยงานผู้จัดใบรับรอง · แบบฟอร์มแยกสาขา · การแจ้งเตือน)
+> ไฟล์ที่แก้ไขได้: [er_diagram.drawio](er_diagram.drawio) (Crow's Foot) · [er_diagram_chen.drawio](er_diagram_chen.drawio) (Chen — หน้า 2 = สหกิจศึกษา + คอมเมนต์ CV + การแจ้งเตือน)
 > ⚠️ โครงสร้างอาจเปลี่ยนหลังประชุมคณะ (เช่น ถ้าแต่ละสาขามีเกณฑ์ต่างกัน — [OI-01](../04_OPEN_ISSUES.md#oi-01))
 
 ## แผนภาพ (Crow's Foot)
@@ -12,6 +12,7 @@
 erDiagram
     User ||--o| Student : "เป็น (is)"
     User ||--o| Staff : "เป็น (is)"
+    User ||--o{ Notification : "ได้รับแจ้งเตือน (receives)"
     Staff |o--o{ Student : "เป็นที่ปรึกษา (advises)"
     Staff |o--o{ Student : "นิเทศ (supervises)"
     InternshipCohort ||--o{ InternshipWindow : "มี (has)"
@@ -61,6 +62,14 @@ erDiagram
         TEXT fileUrl "ที่อยู่ไฟล์"
         TIMESTAMP lastCommentAt "คอมเมนต์ล่าสุดของอาจารย์"
         TIMESTAMP commentsSeenAt "นิสิตอ่านคอมเมนต์ล่าสุด"
+    }
+    Notification {
+        INT id PK "รหัส"
+        INT recipientUserId FK "ผู้รับ (User)"
+        TEXT audience "บทบาทที่ได้รับ"
+        TEXT type "รหัสเหตุการณ์"
+        TEXT title "หัวข้อ"
+        TIMESTAMP readAt "อ่านแล้วเมื่อ"
     }
     CvComment {
         INT id PK "รหัส"
@@ -166,7 +175,7 @@ erDiagram
 
 **วิธีอ่านเส้นความสัมพันธ์:** `||` = หนึ่งเดียว · `o|` = ศูนย์หรือหนึ่ง · `o{` = ศูนย์หรือหลายรายการ
 
-## Entity ทั้งหมด (18 ตาราง)
+## Entity ทั้งหมด (19 ตาราง)
 
 | Entity | ชื่อตาราง | จำนวนคอลัมน์ |
 |---|---|:---:|
@@ -188,6 +197,7 @@ erDiagram
 | คำตอบแบบประเมิน | `CompanyChecklistAnswer` | 5 |
 | ข้อแบบประเมิน | `ChecklistItem` | 7 |
 | หมวดแบบประเมิน | `ChecklistSection` | 4 |
+| การแจ้งเตือน | `Notification` | 15 |
 
 ## ความสัมพันธ์ (Relationships)
 
@@ -215,6 +225,7 @@ erDiagram
 | ประกาศสหกิจ (`CoopPosting`) | ได้รับใบสมัคร (receives) | ใบสมัครสหกิจ (`CoopApplication`) | 1 : 0..* |
 | ตำแหน่งที่เปิดรับ (`CoopPosition`) | ถูกสมัคร (applied for) | ใบสมัครสหกิจ (`CoopApplication`) | 1 : 0..* |
 | รอบออกฝึก (`InternshipWindow`) | ผูกกับ (assigned to) | ใบสมัครสหกิจ (`CoopApplication`) | 0..1 : 0..* |
+| ผู้ใช้ (`User`) | ได้รับแจ้งเตือน (receives) | การแจ้งเตือน (`Notification`) | 1 : 0..* |
 
 ## จุดที่ควรรู้
 
@@ -225,6 +236,7 @@ erDiagram
 5. **แบบฟอร์มแยกตามสาขา:** `ChecklistVersion.majorCodes` บอกว่าแบบฟอร์มใช้กับสาขาไหน (ว่าง = แบบฟอร์มกลาง) — 1 สาขามีแบบฟอร์มที่เปิดใช้ได้ 1 ชุด
 6. **CV ไม่มีการอนุมัติแล้ว (24 พ.ย. 2569):** `StudentCV.status` / `note` เลิกใช้ (ยังไม่ลบคอลัมน์) — อาจารย์คอมเมนต์ลง `CvComment` (เก็บทุกข้อความ) และ `lastCommentAt` / `commentsSeenAt` ใช้แสดงป้าย "รอคอมเมนต์" / "มีคอมเมนต์ใหม่"
 7. **สหกิจศึกษา:** ประกาศ 1 ใบมีหลายตำแหน่ง · ใบสมัครเก็บชื่อบริษัท/ตำแหน่ง ณ วันที่สมัครไว้ด้วย (กันประกาศถูกแก้ภายหลัง) · นิสิตเลือกได้ทางเดียว — ฝึกงาน (`Company`) **หรือ** สหกิจ (`CoopApplication`) — ระบบบังคับในโค้ด ไม่ใช่ที่ตาราง
+8. **การแจ้งเตือน (27 พ.ย. 2569):** ผูกกับ `User` และแยกตาม `audience` (บทบาทที่ต้องสลับไปใช้ถึงจะเห็น) เพราะอาจารย์ 1 คนมีได้หลายบทบาท · `dedupeKey` กันแจ้งซ้ำ (เช่น เตือนใกล้ปิดรอบ) · `major` ใช้กรองรายสาขา
 
 ## ข้อมูลที่ยังไม่อยู่ในฐานข้อมูล (เก็บในไฟล์ JSON ชั่วคราว)
 

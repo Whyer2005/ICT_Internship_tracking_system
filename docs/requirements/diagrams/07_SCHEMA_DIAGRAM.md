@@ -1,6 +1,6 @@
 # 07 · Schema Diagram (โครงสร้างตารางในฐานข้อมูล)
 
-> ตาราง คอลัมน์ ชนิดข้อมูล และคีย์ทั้งหมด ตาม `prisma/schema.prisma` (PostgreSQL) ณ วันที่ 26 พ.ย. 2569
+> ตาราง คอลัมน์ ชนิดข้อมูล และคีย์ทั้งหมด ตาม `prisma/schema.prisma` (PostgreSQL) ณ วันที่ 30 พ.ย. 2569
 > ไฟล์ที่แก้ไขได้: [schema_diagram.drawio](schema_diagram.drawio) · ไม่รวมตาราง `session` (ใช้เก็บการล็อกอิน)
 
 ## แผนภาพ
@@ -9,6 +9,7 @@
 erDiagram
     User ||--o| Student : "เป็น (is)"
     User ||--o| Staff : "เป็น (is)"
+    User ||--o{ Notification : "ได้รับแจ้งเตือน (receives)"
     Staff |o--o{ Student : "เป็นที่ปรึกษา (advises)"
     Staff |o--o{ Student : "นิเทศ (supervises)"
     InternshipCohort ||--o{ InternshipWindow : "มี (has)"
@@ -76,6 +77,23 @@ erDiagram
         TIMESTAMP uploadedAt "วันที่อัปโหลด"
         TIMESTAMP lastCommentAt "คอมเมนต์ล่าสุด (null ได้)"
         TIMESTAMP commentsSeenAt "นิสิตอ่านคอมเมนต์ล่าสุดเมื่อ (null ได้)"
+    }
+    Notification {
+        INT id PK "รหัส"
+        INT recipientUserId FK "ผู้รับ (User)"
+        TEXT audience "STUDENT / ADVISOR / COURSE_ADMIN / STAFF"
+        TEXT type "รหัสเหตุการณ์"
+        TEXT category "หมวดสำหรับกรอง"
+        NotificationPriority priority "ความสำคัญ"
+        TEXT title "หัวข้อ"
+        TEXT message "ข้อความ"
+        TEXT link "ลิงก์ในระบบ (null ได้)"
+        TEXT entityType "ประเภทข้อมูลที่เกี่ยวข้อง (null ได้)"
+        TEXT entityId "รหัสข้อมูลที่เกี่ยวข้อง (null ได้)"
+        TEXT dedupeKey "กันแจ้งซ้ำ (null ได้)"
+        TEXT major "สาขาของนิสิต (null ได้)"
+        TIMESTAMP readAt "อ่านแล้วเมื่อ (null ได้)"
+        TIMESTAMP createdAt "วันที่สร้าง"
     }
     CvComment {
         INT id PK "รหัส"
@@ -288,6 +306,7 @@ erDiagram
 | `ChecklistVersionStatus` | DRAFT, ACTIVE, ARCHIVED |
 | `SubmissionStatus` | NOT_SUBMITTED, SUBMITTED_WAITING, INTERVIEWED_PENDING, INTERVIEW_PASSED, INTERVIEW_FAILED_REAPPLIED |
 | `CoopApplicationStatus` | SUBMITTED (ส่งใบสมัครแล้ว), SENT_TO_COMPANY (คณะส่งเอกสารให้บริษัทแล้ว), ACCEPTED (ผ่านการคัดเลือก), REJECTED (ไม่ผ่าน = ประวัติ), CANCELLED (ยกเลิก = ประวัติ) |
+| `NotificationPriority` | LOW (ทั่วไป), NORMAL (ปกติ), HIGH (ด่วน) |
 | `CoopDocStep` | NONE (ยังไม่เริ่ม), REQUEST_LETTER (ออกหนังสือขอความอนุเคราะห์แล้ว), ACCEPTANCE_FORM (ได้รับแบบตอบรับแล้ว), DISPATCH_LETTER (ออกหนังสือส่งตัวแล้ว) |
 
 ## รายละเอียดแต่ละตาราง
@@ -370,6 +389,26 @@ erDiagram
 | `createdAt` | TIMESTAMP |  |  | วันที่คอมเมนต์ |
 
 > ดัชนี: `studentId`
+
+### Notification — การแจ้งเตือนในระบบ (ทุกบทบาท)
+
+| คอลัมน์ | ชนิด | คีย์ | Null | คำอธิบาย |
+|---|---|:---:|:---:|---|
+| `id` | INT | PK |  | รหัส |
+| `recipientUserId` | INT | FK |  | ผู้รับ (User) — ลบผู้ใช้แล้วการแจ้งเตือนถูกลบตาม |
+| `audience` | TEXT |  |  | บทบาทที่ต้องสลับไปใช้ถึงจะเห็น: STUDENT / ADVISOR / COURSE_ADMIN / STAFF (อาจารย์ 1 คนมีได้หลายบทบาท) |
+| `type` | TEXT |  |  | รหัสเหตุการณ์ เช่น PLACEMENT_APPROVED, ISSUE_REPORT_NEW |
+| `category` | TEXT |  |  | หมวดสำหรับกรอง เช่น approval, document, cv, issue, deadline |
+| `priority` | NotificationPriority |  |  | LOW / NORMAL / HIGH — ค่าเริ่มต้น NORMAL |
+| `title` / `message` | TEXT |  |  | หัวข้อ / ข้อความ |
+| `link` | TEXT |  | ✓ | path ภายในระบบ เช่น /status-all |
+| `entityType` / `entityId` | TEXT |  | ✓ | ข้อมูลที่เกี่ยวข้อง |
+| `dedupeKey` | TEXT |  | ✓ | กันแจ้งซ้ำ (เช่น เตือนใกล้ปิดรอบ) — null = ไม่กัน |
+| `major` | TEXT |  | ✓ | สาขาของนิสิตที่เรื่องนี้เกี่ยวข้อง (ใช้กรองรายสาขา) |
+| `readAt` | TIMESTAMP |  | ✓ | อ่านแล้วเมื่อ (null = ยังไม่อ่าน) |
+| `createdAt` | TIMESTAMP |  |  | วันที่สร้าง |
+
+> UNIQUE (`recipientUserId`, `audience`, `dedupeKey`) · ดัชนี: `recipientUserId, audience, readAt, createdAt` · ดู `src/utils/notifications.ts` และ `src/utils/notificationRules.ts`
 
 
 ### Student — นิสิต

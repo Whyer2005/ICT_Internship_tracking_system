@@ -1,7 +1,8 @@
 // =====================================================================
 // ตำแหน่งงานมาตรฐาน จัดกลุ่มตามสายงานของ 8 สาขา (ที่เดียวในระบบ — ห้าม hardcode ซ้ำ)
 // keywords = คำค้นภาษาไทย/คำพ้อง เพื่อให้พิมพ์ค้นหาได้ง่าย
-// ใช้ใน: ช่องตำแหน่งของการเลือกสถานประกอบการ (checklist.js) และฟอร์มประกาศสหกิจ (admin_coop_postings.js)
+// ใช้ใน: ช่องตำแหน่งของการเลือกสถานประกอบการ (checklist.js), ฟอร์มประกาศสหกิจ (admin_coop_postings.js)
+//        และตัวกรองสายงานหน้าฐานข้อมูลบริษัท (companyMasterFilters.ts — name/keywords ใช้จับคู่ด้วย)
 // client script อ่านผ่าน <script id="job-positions-data"> (ดู jobPositionsDataScript)
 // =====================================================================
 export interface JobPositionGroup {
@@ -16,7 +17,7 @@ export const JOB_POSITION_GROUPS: JobPositionGroup[] = [
       { name: "Full-Stack Developer", keywords: "ฟูลสแต็ก โปรแกรมเมอร์ เว็บ web" },
       { name: "Frontend Developer", keywords: "ฟรอนต์เอนด์ หน้าบ้าน เว็บ web react vue" },
       { name: "Backend Developer", keywords: "แบ็กเอนด์ หลังบ้าน api server" },
-      { name: "Mobile App Developer (iOS / Android / Flutter)", keywords: "โมบาย แอป มือถือ app" },
+      { name: "Mobile App Developer (iOS / Android / Flutter)", keywords: "โมบาย แอป มือถือ app mobile" },
       { name: "Software Engineer / Developer", keywords: "วิศวกรซอฟต์แวร์ นักพัฒนา โปรแกรมเมอร์ programmer software developer" },
       { name: "DevOps / Cloud Engineer", keywords: "คลาวด์ aws azure gcp" },
       { name: "QA / Software Tester", keywords: "ทดสอบ เทสเตอร์ test" },

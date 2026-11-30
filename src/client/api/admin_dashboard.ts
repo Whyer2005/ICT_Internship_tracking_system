@@ -5410,17 +5410,129 @@ window.clearMasterCompanySearch = function(event) {
   window.renderMasterCompanyTable();
 };
 
+// ===== ตัวกรองฐานข้อมูลบริษัท: สายงาน / จังหวัด / สถานะ / ผู้ติดต่อ =====
+// positionGroups, provinceKey, contactIncomplete เซิร์ฟเวอร์คำนวณมาให้ (src/utils/companyMasterFilters.ts)
+const MASTER_FILTER_NONE = '__NONE__';
+const MASTER_FILTER_IDS = ['master-filter-group', 'master-filter-province', 'master-filter-status', 'master-filter-contact'];
+
+function masterCompanyStatusKey(c): 'VERIFIED' | 'PARTNER' | 'BLACKLIST' {
+  if (c.status === 'PARTNER') return 'PARTNER';
+  if (c.status === 'BLACKLIST') return 'BLACKLIST';
+  return 'VERIFIED';
+}
+
+function masterFilterValue(id: string): string {
+  return (document.getElementById(id) as HTMLSelectElement | null)?.value || '';
+}
+
+// สร้างตัวเลือกใหม่ทุกครั้งที่ข้อมูลเปลี่ยน (จำนวนต่อท้าย) แต่คงค่าที่เลือกไว้ — ถ้าค่าเดิมไม่มีแล้วกลับเป็น "ทั้งหมด"
+function setMasterFilterOptions(id: string, options: Array<{ value: string; label: string }>) {
+  const select = document.getElementById(id) as HTMLSelectElement | null;
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = '<option value="">ทั้งหมด</option>' + options
+    .map(o => `<option value="${escapePendingCompanyHtml(o.value)}">${escapePendingCompanyHtml(o.label)}</option>`)
+    .join('');
+  select.value = options.some(o => o.value === current) ? current : '';
+}
+
+function refreshMasterCompanyFilterOptions(all: any[]) {
+  const countWhere = (fn: (c: any) => boolean) => all.filter(fn).length;
+
+  let groupLabels: string[] = [];
+  try {
+    groupLabels = JSON.parse(document.getElementById('job-positions-data')?.textContent || '[]').map(g => g.label);
+  } catch (e) {
+    groupLabels = [];
+  }
+  setMasterFilterOptions('master-filter-group', [
+    ...groupLabels.map(label => ({
+      value: label,
+      label: `${label} — ${countWhere(c => (c.positionGroups || []).includes(label))} แห่ง`,
+    })),
+    {
+      value: MASTER_FILTER_NONE,
+      label: `ยังไม่เข้าสายงานใด — ${countWhere(c => !(c.positionGroups || []).length)} แห่ง`,
+    },
+  ]);
+
+  const provinceCounts = new Map<string, number>();
+  all.forEach(c => {
+    const key = c.provinceKey ?? String(c.province || '').trim();
+    provinceCounts.set(key, (provinceCounts.get(key) || 0) + 1);
+  });
+  const provinces = [...provinceCounts.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, 'th'));
+  setMasterFilterOptions('master-filter-province', [
+    ...provinces.map(p => ({ value: p, label: `${p} — ${provinceCounts.get(p)} แห่ง` })),
+    ...(provinceCounts.get('') ? [{ value: MASTER_FILTER_NONE, label: `ไม่ระบุจังหวัด — ${provinceCounts.get('')} แห่ง` }] : []),
+  ]);
+
+  const statusCount = (s: string) => countWhere(c => masterCompanyStatusKey(c) === s);
+  setMasterFilterOptions('master-filter-status', [
+    { value: 'VERIFIED', label: `✅ ยืนยันแล้ว (Master) — ${statusCount('VERIFIED')} แห่ง` },
+    { value: 'PARTNER', label: `🏛️ คณะ ICT เป็นผู้เพิ่ม — ${statusCount('PARTNER')} แห่ง` },
+    { value: 'BLACKLIST', label: `⛔ งดส่งนิสิต (Blacklist) — ${statusCount('BLACKLIST')} แห่ง` },
+  ]);
+
+  const incomplete = countWhere(c => Boolean(c.contactIncomplete));
+  setMasterFilterOptions('master-filter-contact', [
+    { value: 'INCOMPLETE', label: `⚠️ ข้อมูลยังไม่ครบ — ${incomplete} แห่ง` },
+    { value: 'COMPLETE', label: `ครบแล้ว — ${all.length - incomplete} แห่ง` },
+  ]);
+}
+
+function applyMasterCompanyFilterValues(list: any[]) {
+  const group = masterFilterValue('master-filter-group');
+  const province = masterFilterValue('master-filter-province');
+  const status = masterFilterValue('master-filter-status');
+  const contact = masterFilterValue('master-filter-contact');
+  return list.filter(c => {
+    const groups = c.positionGroups || [];
+    if (group && (group === MASTER_FILTER_NONE ? groups.length > 0 : !groups.includes(group))) return false;
+    const provinceKey = c.provinceKey ?? String(c.province || '').trim();
+    if (province && (province === MASTER_FILTER_NONE ? provinceKey !== '' : provinceKey !== province)) return false;
+    if (status && masterCompanyStatusKey(c) !== status) return false;
+    if (contact && (contact === 'INCOMPLETE') !== Boolean(c.contactIncomplete)) return false;
+    return true;
+  });
+}
+
+window.applyMasterCompanyFilters = function() {
+  masterCompaniesPage = 1;
+  window.renderMasterCompanyTable();
+};
+
+// ล้างทั้งตัวกรองและคำค้นหา (เหมือนปุ่ม "ล้างตัวกรอง" ของรายชื่อนิสิต)
+window.clearMasterCompanyFilters = function() {
+  MASTER_FILTER_IDS.forEach(id => {
+    const select = document.getElementById(id) as HTMLSelectElement | null;
+    if (select) select.value = '';
+  });
+  const searchInput = document.getElementById('master-company-search') as HTMLInputElement | null;
+  if (searchInput) searchInput.value = '';
+  const clearBtn = document.getElementById('master-company-search-clear');
+  if (clearBtn) clearBtn.style.display = 'none';
+  masterCompaniesPage = 1;
+  window.renderMasterCompanyTable();
+};
+
 window.renderMasterCompanyTable = function() {
   const tbody = document.getElementById('master-companies-tbody');
   if (!tbody) return;
   const searchVal = (document.getElementById('master-company-search')?.value || '').trim().toLowerCase();
 
-  let list = (superAdminData.companyMasterData || []).filter(c => c.status !== 'PENDING_REVIEW');
+  const allCompanies = (superAdminData.companyMasterData || []).filter(c => c.status !== 'PENDING_REVIEW');
+  refreshMasterCompanyFilterOptions(allCompanies);
+  let list = applyMasterCompanyFilterValues(allCompanies);
   if (searchVal) {
     list = list.filter(c =>
       `${c.nameTh} ${c.nameEn} ${c.province} ${c.address} ${c.recommendedPositions}`.toLowerCase().includes(searchVal)
     );
   }
+  const hasMasterFilter = MASTER_FILTER_IDS.some(id => masterFilterValue(id) !== '');
+  syncFilterChips();
+  const clearFiltersBtn = document.getElementById('master-filter-clear');
+  if (clearFiltersBtn) clearFiltersBtn.style.display = hasMasterFilter || searchVal ? 'inline-block' : 'none';
 
   const pageSize = masterCompaniesExpanded
     ? MASTER_COMPANIES_EXPANDED_PAGE_SIZE
@@ -5431,7 +5543,10 @@ window.renderMasterCompanyTable = function() {
   const pageCompanies = list.slice(pageStart, pageStart + pageSize);
 
   if (list.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-gray-400">ไม่พบรายการสถานประกอบการที่ค้นหา</td></tr>';
+    const emptyText = allCompanies.length === 0
+      ? 'ยังไม่มีสถานประกอบการใน Master Data'
+      : 'ไม่พบสถานประกอบการตามคำค้นหา / ตัวกรอง';
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-gray-400">${emptyText}</td></tr>`;
   } else {
     tbody.innerHTML = pageCompanies.map(c => {
       // ป้ายเป็นกล่องก้อนเดียว (inline-flex): ตอนซูม/คอลัมน์แคบ ข้อความขึ้นบรรทัดใหม่ได้แต่พื้นหลังไม่ขาดเป็นท่อน
@@ -5486,7 +5601,7 @@ window.renderMasterCompanyTable = function() {
     const lastItem = Math.min(pageStart + pageSize, list.length);
     const showPageButtons = list.length > pageSize;
     pagination.innerHTML = `
-      <span>แสดง ${firstItem}-${lastItem} จาก ${list.length} รายการ</span>
+      <span>แสดง ${firstItem}-${lastItem} จาก ${list.length} รายการ${list.length !== allCompanies.length ? ` (ทั้งหมด ${allCompanies.length})` : ''}</span>
       ${showPageButtons ? `
         <button type="button" data-page-direction="previous" ${masterCompaniesPage <= 1 ? 'disabled' : ''}
           style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${masterCompaniesPage <= 1 ? 'not-allowed' : 'pointer'}; opacity:${masterCompaniesPage <= 1 ? '.5' : '1'};">ก่อนหน้า</button>

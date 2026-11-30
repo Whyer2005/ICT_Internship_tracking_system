@@ -724,7 +724,11 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .adm-filter-field.is-active .adm-filter-label,
   #admin-dashboard .adm-filter-field.is-active .adm-filter-select { color: #1D4ED8; }
   #admin-dashboard .adm-filter-field.is-active .adm-filter-x { display: inline-flex; }
+  /* ตัวกรองหน้าฐานข้อมูลบริษัท: สายงานชื่อยาว ให้การ์ดกว้างกว่า / ปุ่มล้างอยู่ท้ายแถว */
+  #admin-dashboard .mcf-grid { margin-bottom: 14px; align-items: center; }
+  #admin-dashboard .adm-filter-field[data-filter="master-filter-group"] { flex: 2 1 260px; }
   @media (max-width: 640px) {
+    #admin-dashboard .adm-filter-field[data-filter="master-filter-group"] { flex-basis: 100%; }
     #admin-dashboard .adm-sort { flex: 1 1 auto; }
     #admin-dashboard .adm-filter-field { flex-basis: calc(50% - 5px); }
     #admin-dashboard .adm-filter-field[data-filter="major-filter"] { flex-basis: 100%; }
@@ -1740,6 +1744,38 @@ ${majorOptionsHtml("                    ")}
                 aria-label="ล้างคำค้นหา"
                 style="display:none; position:absolute; right:6px; top:50%; transform:translateY(-50%); border:0; background:transparent; color:#64748B; font-size:18px; line-height:1; cursor:pointer; padding:4px;">×</button>
             </div>
+          </div>
+          <!-- ตัวกรองแบบการ์ด (สไตล์เดียวกับตัวกรองรายชื่อนิสิต) — ตัวเลือกพร้อมจำนวนสร้างใน renderMasterCompanyTable -->
+          <div class="adm-filter-grid mcf-grid" id="master-company-filters">
+            <div class="adm-filter-field" data-filter="master-filter-group">
+              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">work_outline</span>สายงาน</span>
+              <select id="master-filter-group" class="adm-filter-select" aria-label="กรองตามสายงาน" title="จับคู่จากตำแหน่งงานที่เปิดรับ" onchange="window.applyMasterCompanyFilters()">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-group')" aria-label="ล้างตัวกรองสายงาน" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+            </div>
+            <div class="adm-filter-field" data-filter="master-filter-province">
+              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">place</span>จังหวัด</span>
+              <select id="master-filter-province" class="adm-filter-select" aria-label="กรองตามจังหวัด" onchange="window.applyMasterCompanyFilters()">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-province')" aria-label="ล้างตัวกรองจังหวัด" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+            </div>
+            <div class="adm-filter-field" data-filter="master-filter-status">
+              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">verified</span>สถานะ</span>
+              <select id="master-filter-status" class="adm-filter-select" aria-label="กรองตามสถานะ" onchange="window.applyMasterCompanyFilters()">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-status')" aria-label="ล้างตัวกรองสถานะ" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+            </div>
+            <div class="adm-filter-field" data-filter="master-filter-contact">
+              <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">contact_phone</span>ผู้ติดต่อ (HR)</span>
+              <select id="master-filter-contact" class="adm-filter-select" aria-label="กรองตามข้อมูลผู้ติดต่อ" onchange="window.applyMasterCompanyFilters()">
+                <option value="">ทั้งหมด</option>
+              </select>
+              <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('master-filter-contact')" aria-label="ล้างตัวกรองผู้ติดต่อ" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+            </div>
+            <button type="button" id="master-filter-clear" class="adm-clear-link" onclick="window.clearMasterCompanyFilters()" style="display:none;">ล้างตัวกรอง</button>
           </div>
           <table class="data-table">
             <thead>

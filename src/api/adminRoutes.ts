@@ -42,6 +42,7 @@ import {
   toBatchStudent,
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
+import { withCompanyFilterFields } from "../utils/companyMasterFilters";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
@@ -2579,7 +2580,8 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       academicConfig: state.academicConfig,
       internshipOverview: await getOpenMajorsSummary(),
       trainingEvents: state.trainingEvents,
-      companyMasterData: state.companyMasterData,
+      // เติมสายงาน / จังหวัดมาตรฐาน / ผู้ติดต่อไม่ครบ ให้ตัวกรองหน้าฐานข้อมูลบริษัท (ไม่แก้ข้อมูลที่เก็บไว้)
+      companyMasterData: state.companyMasterData.map(withCompanyFilterFields),
       pendingMasterCompaniesCount: state.companyMasterData.filter(
         (c) => c.status === "PENDING_REVIEW"
       ).length,
