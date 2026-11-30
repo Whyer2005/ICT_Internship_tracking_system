@@ -89,6 +89,7 @@ async function initStudentDetail() {
     renderAcceptanceFormReview(data.acceptanceWorkflow);
     renderDocumentSummary(data);
     renderCoopSummary(data.coop);
+    applyStudentPathLayout(data);
     loadCohortInfo(studentId);
 
     // Multi-round history (SCRUM-73)
@@ -981,6 +982,26 @@ window.submitAdvisorAcceptanceReview = async function(status) {
 // ==========================================
 // 7. สรุปข้อมูลเอกสาร
 // ==========================================
+// นิสิตอยู่เส้นทางสหกิจ = มีใบสมัครสหกิจที่ยังไม่จบ และรอบนี้ไม่มีข้อมูล Checklist (2 เส้นทางเลือกได้ทางเดียว)
+// ถ้ามีข้อมูล Checklist ค้างอยู่ (กรณีพิเศษ) ยังแสดงส่วน Checklist ตามเดิม
+function isCoopPath(data) {
+  return Boolean(data?.coop?.active) && !(data?.companies || []).length;
+}
+
+// ซ่อน/แสดง 4 ส่วนของเส้นทาง Checklist ตามเส้นทางของนิสิต (เรียกหลัง render ทุกส่วน — render ทุกครั้งที่ข้อมูลอัปเดต)
+function applyStudentPathLayout(data) {
+  const coop = isCoopPath(data);
+  const note = document.getElementById('coop-path-note');
+  if (note) note.style.display = coop ? 'block' : 'none';
+  ['admin-checklist-section', 'admin-submissions-section', 'admin-acceptance-section'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = coop ? 'none' : '';
+  });
+  // ส่วนข้อมูลสถานประกอบการ: renderPlacement เป็นคนตัดสินว่าจะแสดงไหม — ที่นี่ซ่อนเพิ่มเฉพาะเส้นทางสหกิจ
+  const placementSection = document.getElementById('admin-placement-section');
+  if (placementSection && coop) placementSection.style.display = 'none';
+}
+
 function renderDocumentSummary(data) {
   const body = document.getElementById('admin-summary-body');
   const s = data.student;
@@ -989,11 +1010,31 @@ function renderDocumentSummary(data) {
   const companies = data.companies;
   const placement = data.placement;
 
-  const cvStatus = cv ? (cv.state === 'COMMENTED' ? '✅ อัปโหลดแล้ว · 💬 อาจารย์คอมเมนต์แล้ว' : '✅ อัปโหลดแล้ว · รอคอมเมนต์') : '❌ ยังไม่ได้อัปโหลด';
+  // ✅ ผ่าน · ⏳ รอผล/กำลังดำเนินการ · ❌ ไม่ผ่าน/ไม่อนุมัติเท่านั้น · ยังไม่ถึงขั้น = ตัวสีเทา "–"
+  const notYet = (text) => `<span style="color:#94A3B8;">– ${text}</span>`;
+  const cvStatus = cv ? (cv.state === 'COMMENTED' ? '✅ อัปโหลดแล้ว · 💬 อาจารย์คอมเมนต์แล้ว' : '✅ อัปโหลดแล้ว · รอคอมเมนต์') : notYet('ยังไม่ได้อัปโหลด');
   const trainingStatus = (ts.approvedSoft >= 12 && ts.approvedHard >= 18) ? '✅ ครบ 30 ชม.' : `⏳ Soft ${ts.approvedSoft}/12 | Hard ${ts.approvedHard}/18`;
   const checklistApproved = companies.filter(c => c.checklistStatus === 'APPROVED').length;
+  const checklistPending = companies.filter(c => !c.checklistStatus || c.checklistStatus === 'PENDING').length;
+  const checklistRejected = companies.filter(c => c.checklistStatus === 'REJECTED').length;
+  const checklistStatus = checklistApproved > 0 ? `✅ ${checklistApproved} บริษัท`
+    : checklistPending > 0 ? `⏳ รออาจารย์ตรวจ ${checklistPending} บริษัท`
+    : checklistRejected > 0 ? `❌ ไม่ผ่าน ${checklistRejected} บริษัท`
+    : notYet('ยังไม่ได้ยื่น');
   const interviewPassed = companies.filter(c => c.submission && c.submission.status === 'INTERVIEW_PASSED').length;
-  const placementStatus = placement ? (placement.status === 'APPROVED' ? '✅ อนุมัติแล้ว' : placement.status === 'REJECTED' ? '❌ ไม่อนุมัติ' : '⏳ รอผล') : '❌ ยังไม่ได้กรอก';
+  const interviewStatus = interviewPassed > 0 ? `✅ ${interviewPassed} บริษัท` : notYet('ยังไม่มีผล');
+  const placementStatus = placement ? (placement.status === 'APPROVED' ? '✅ อนุมัติแล้ว' : placement.status === 'REJECTED' ? '❌ ไม่อนุมัติ' : '⏳ รอผล') : notYet('ยังไม่ได้กรอก');
+
+  // เส้นทางสหกิจ: แทน 3 แถว Checklist ด้วยสถานะสหกิจ (ผ่านการคัดเลือก + ขั้นเอกสารล่าสุด)
+  const coopApp = isCoopPath(data) ? data.coop.active : null;
+  const escText = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const lastDocStep = coopApp ? [...(coopApp.docSteps || [])].reverse().find(d => d.done) : null;
+  const pathRows = coopApp
+    ? `<tr><td style="font-weight:600;">เส้นทาง</td><td>สหกิจศึกษา · ${escText(coopApp.companyName)}</td></tr>
+        <tr><td style="font-weight:600;">สถานะสหกิจ</td><td>${coopApp.status === 'ACCEPTED' ? '✅' : '⏳'} ${escText(coopApp.statusLabel)}${lastDocStep ? ` · ${escText(lastDocStep.label)}` : ''}</td></tr>`
+    : `<tr><td style="font-weight:600;">Checklist ผ่าน</td><td>${checklistStatus}</td></tr>
+        <tr><td style="font-weight:600;">สัมภาษณ์ผ่าน</td><td>${interviewStatus}</td></tr>
+        <tr><td style="font-weight:600;">สถานะอนุมัติที่ฝึกงาน</td><td>${placementStatus}</td></tr>`;
 
   body.innerHTML = `
     <table class="data-table" style="font-size:16px;">
@@ -1006,9 +1047,7 @@ function renderDocumentSummary(data) {
         <tr><td colspan="2" style="padding-top:14px; border-top:2px solid #e2e8f0;"></td></tr>
         <tr><td style="font-weight:600;">สถานะ CV</td><td>${cvStatus}</td></tr>
         <tr><td style="font-weight:600;">ชั่วโมงอบรม (ที่ผ่านแล้ว)</td><td>${trainingStatus}</td></tr>
-        <tr><td style="font-weight:600;">Checklist ผ่าน</td><td>${checklistApproved > 0 ? `✅ ${checklistApproved} บริษัท` : '❌ ยังไม่มี'}</td></tr>
-        <tr><td style="font-weight:600;">สัมภาษณ์ผ่าน</td><td>${interviewPassed > 0 ? `✅ ${interviewPassed} บริษัท` : '❌ ยังไม่มี'}</td></tr>
-        <tr><td style="font-weight:600;">สถานะอนุมัติที่ฝึกงาน</td><td>${placementStatus}</td></tr>
+        ${pathRows}
       </tbody>
     </table>
   `;

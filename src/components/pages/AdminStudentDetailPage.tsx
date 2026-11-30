@@ -245,8 +245,15 @@ ${ictMajorsDataScript()}
       </div>
     </section>
 
+    <!-- นิสิตเส้นทางสหกิจ: ซ่อน 4 ส่วนของเส้นทาง Checklist (Checklist / ผลสัมภาษณ์ / ข้อมูลสถานประกอบการ / แบบตอบรับ) แล้วแสดงแถบนี้แทน
+         (applyStudentPathLayout ใน admin_student_detail.ts — สหกิจไม่ผ่าน/ยกเลิกแล้วไปทำ Checklist ส่วนเหล่านี้กลับมาเอง) -->
+    <div id="coop-path-note" role="note" style="display:none; margin:50px 0 0; padding:14px 18px; border:1px solid #DDD6FE; background:#F5F3FF; border-radius:14px; color:#4C1D95; font-size:14px; line-height:1.6;">
+      <span class="material-icons" aria-hidden="true" style="font-size:20px; vertical-align:-5px; margin-right:6px; color:#7C3AED;">work_history</span>
+      <strong>นิสิตเลือกเส้นทางสหกิจศึกษา</strong> — ไม่ใช้ Checklist / ผลสัมภาษณ์ / แบบตอบรับ · ดูสถานะได้ที่การ์ด "สหกิจศึกษา" ด้านบน
+    </div>
+
     <!-- 4. Checklist บริษัท (อ่านอย่างเดียว — อาจารย์ที่ปรึกษาตรวจ) -->
-    <section class="card">
+    <section class="card" id="admin-checklist-section">
       <div class="card-header">
         <span class="material-icons header-icon">checklist</span>
         <h2 class="card-title">แบบสำรวจสถานประกอบการ (Checklist)</h2>
@@ -291,7 +298,7 @@ ${ictMajorsDataScript()}
     </div>
 
     <!-- 5. สถานะการยื่น (อ่านอย่างเดียว — นิสิตตั้งเอง) -->
-    <section class="card">
+    <section class="card" id="admin-submissions-section">
       <div class="card-header">
         <span class="material-icons header-icon">send</span>
         <h2 class="card-title">สถานะการสมัครและผลสัมภาษณ์ <span style="font-size:12px; color:#E0E7FF; font-weight:normal;">(นิสิตเป็นผู้รายงานผล)</span></h2>
