@@ -32,3 +32,8 @@ CLAUDE.md
 
 # ข้อมูลที่ export จาก Neon (มีข้อมูลส่วนตัวนิสิต) — ห้ามขึ้น git
 old_db/
+
+# ไฟล์ Excel/CSV ข้อมูลนิสิต (เช่น รายงานสรุปชั่วโมงกิจกรรม) — มีข้อมูลส่วนตัว ห้ามขึ้น git (repo เป็น public)
+data/*.xlsx
+data/*.xls
+data/*.csv
