@@ -103,6 +103,43 @@ export function studentProgramPath(s: {
 }
 
 // ---------------------------------------------------------------------
+// สถานะสหกิจแบบสั้น — คอลัมน์ "สถานะ" + กลุ่มตัวกรอง "สหกิจศึกษา" ในรายชื่อนิสิต (อาจารย์ / อาจารย์ประจำวิชา / เจ้าหน้าที่)
+// ป้าย "สหกิจ" อยู่ข้างชื่อแล้ว ข้อความจึงไม่ต้องขึ้นต้นด้วยคำว่าสหกิจ
+// ---------------------------------------------------------------------
+export type CoopProgressKey = "coop_reviewing" | "coop_waiting_company" | "coop_accepted_docs" | "coop_ready";
+
+export const COOP_PROGRESS_KEYS: CoopProgressKey[] = ["coop_reviewing", "coop_waiting_company", "coop_accepted_docs", "coop_ready"];
+
+export function isCoopProgressKey(v: unknown): v is CoopProgressKey {
+  return COOP_PROGRESS_KEYS.includes(v as CoopProgressKey);
+}
+
+export interface CoopProgress {
+  key: CoopProgressKey;
+  label: string;
+  /** wait = รอคณะ/บริษัท · progress = ผ่านแล้ว รอเอกสาร · done = ออกหนังสือส่งตัวแล้ว (พร้อมฝึก) */
+  tone: "wait" | "progress" | "done";
+}
+
+/** ผ่านการคัดเลือกแล้ว — รอเอกสารขั้นถัดไปตามขั้นปัจจุบัน */
+const COOP_ACCEPTED_WAIT_LABEL: Record<Exclude<CoopDocStep, "DISPATCH_LETTER">, string> = {
+  NONE: "ผ่านแล้ว · รอหนังสือ",
+  REQUEST_LETTER: "ผ่านแล้ว · รอแบบตอบรับ",
+  ACCEPTANCE_FORM: "ผ่านแล้ว · รอหนังสือส่งตัว",
+};
+
+/** สถานะของใบสมัครสหกิจที่ยังไม่จบ (ไม่มีใบที่ยังไม่จบ = null) */
+export function coopProgress(apps: Array<{ status: string; docStep?: string | null }> | null | undefined): CoopProgress | null {
+  const a = (apps || []).find((x) => isActiveCoopApplication(x.status));
+  if (!a) return null;
+  if (a.status === "SUBMITTED") return { key: "coop_reviewing", label: "รอพิจารณาใบสมัคร", tone: "wait" };
+  if (a.status === "SENT_TO_COMPANY") return { key: "coop_waiting_company", label: "รอผลบริษัท", tone: "wait" };
+  const step = (COOP_DOC_STEPS.includes(a.docStep as CoopDocStep) ? a.docStep : "NONE") as CoopDocStep;
+  if (step === "DISPATCH_LETTER") return { key: "coop_ready", label: "ผ่านการคัดเลือกแล้ว", tone: "done" };
+  return { key: "coop_accepted_docs", label: COOP_ACCEPTED_WAIT_LABEL[step], tone: "progress" };
+}
+
+// ---------------------------------------------------------------------
 // ขั้นเอกสารหลังผ่านการคัดเลือก (เจ้าหน้าที่ออกเอกสารเอง — ระบบแสดงขั้น + ไฟล์แนบให้นิสิตดู)
 // ---------------------------------------------------------------------
 export type CoopDocStep = "NONE" | "REQUEST_LETTER" | "ACCEPTANCE_FORM" | "DISPATCH_LETTER";

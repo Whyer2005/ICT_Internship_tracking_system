@@ -165,6 +165,12 @@ ${ictMajorsDataScript()}
             <optgroup label="💼 4. ที่ฝึกงาน">
               <option value="placement_approved">🟢 อนุมัติที่ฝึกงานแล้ว</option>
             </optgroup>
+            <optgroup label="🎓 5. สหกิจศึกษา">
+              <option value="coop_reviewing">⏳ รอพิจารณาใบสมัคร</option>
+              <option value="coop_waiting_company">⏳ รอผลบริษัท</option>
+              <option value="coop_accepted_docs">🟢 ผ่านแล้ว · รอเอกสาร</option>
+              <option value="coop_ready">✅ ผ่านการคัดเลือกแล้ว</option>
+            </optgroup>
           </select>
 
           <select id="skill-filter" class="input-field" aria-label="สถานะชั่วโมงอบรม">

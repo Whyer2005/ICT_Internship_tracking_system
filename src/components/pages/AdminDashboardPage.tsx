@@ -1209,6 +1209,13 @@ ${thaiProvincesDataScript()}
                     <div class="status-option" data-val="interview_passed" onclick="window.selectStatusFilter('interview_passed', '🟢 สัมภาษณ์ผ่านแล้ว')">🟢 สัมภาษณ์ผ่านแล้ว</div>
                     <div class="status-option" data-val="placement_approved" onclick="window.selectStatusFilter('placement_approved', '🟢 อนุมัติที่ฝึกงานแล้ว')">🟢 อนุมัติที่ฝึกงานแล้ว</div>
                     <div class="status-option" data-val="placement_rejected" onclick="window.selectStatusFilter('placement_rejected', '🔴 ไม่อนุมัติที่ฝึกงาน')">🔴 ไม่อนุมัติที่ฝึกงาน</div>
+
+                    <!-- ขั้นตอนที่ 5: สหกิจศึกษา (coopProgress ใน src/utils/coopPostings.ts) -->
+                    <div class="status-group-header">🎓 5. สหกิจศึกษา</div>
+                    <div class="status-option" data-val="coop_reviewing" onclick="window.selectStatusFilter('coop_reviewing', '⏳ สหกิจ: รอพิจารณาใบสมัคร')">⏳ รอพิจารณาใบสมัคร</div>
+                    <div class="status-option" data-val="coop_waiting_company" onclick="window.selectStatusFilter('coop_waiting_company', '⏳ สหกิจ: รอผลบริษัท')">⏳ รอผลบริษัท</div>
+                    <div class="status-option" data-val="coop_accepted_docs" onclick="window.selectStatusFilter('coop_accepted_docs', '🟢 สหกิจ: ผ่านแล้ว · รอเอกสาร')">🟢 ผ่านแล้ว · รอเอกสาร</div>
+                    <div class="status-option" data-val="coop_ready" onclick="window.selectStatusFilter('coop_ready', '✅ สหกิจ: ผ่านการคัดเลือกแล้ว')">✅ ผ่านการคัดเลือกแล้ว</div>
                   </div>
                 </div>
                 <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('status-filter')" aria-label="ล้างตัวกรองสถานะ" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>

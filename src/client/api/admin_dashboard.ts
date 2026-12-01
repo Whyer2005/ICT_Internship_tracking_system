@@ -399,8 +399,11 @@ function renderStudentTable(students, total, page, totalPages) {
         </td>
       `;
     } else {
-      const displayStatus = s.activeStatus || s.overallStatus;
-      const statusColor = getStatusBadgeColor(s.statusCategory, displayStatus);
+      // นิสิตสหกิจ: คอลัมน์สถานะแสดงขั้นของสหกิจแทนขั้นฝึกงาน (ยกเว้นตอนกรองจากกราฟ ที่ต้องเห็นสถานะของหมวดนั้น)
+      const coopBadge = s.coopProgress && (!s.activeStatus || s.activeStatus === s.overallStatus) ? s.coopProgress : null;
+      const displayStatus = coopBadge ? coopBadge.label : (s.activeStatus || s.overallStatus);
+      const statusColor = coopBadge ? '' : getStatusBadgeColor(s.statusCategory, displayStatus);
+      const statusStyle = coopBadge ? (COOP_TONE_STYLE[coopBadge.tone] || '') : '';
 
       // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์ (ตอบโจทย์ข้อ 1, 2 และ 3)
       const alertTags = [];
@@ -456,7 +459,7 @@ function renderStudentTable(students, total, page, totalPages) {
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
         <td>
           <div class="flex flex-col items-start gap-1 py-0.5">
-            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${statusColor}">${displayStatus}</span>
+            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${statusColor}" style="${statusStyle}">${displayStatus}</span>
             ${alertTags.join('')}
           </div>
         </td>
@@ -1537,6 +1540,13 @@ window.selectStatusFilter = function(value: string, label: string) {
   currentPage = 1;
   updateFilterUI();
   loadStudents();
+};
+
+// สีป้ายสถานะสหกิจ (coopProgress.tone จาก server) — inline style เพราะ class Tailwind ที่ไม่เคยใช้จะไม่ถูก build
+const COOP_TONE_STYLE = {
+  wait: 'background:#FEF3C7; color:#92400E;',
+  progress: 'background:#DBEAFE; color:#1E40AF;',
+  done: 'background:#DCFCE7; color:#166534;',
 };
 
 // ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย

@@ -387,11 +387,18 @@ function renderStudentTable(students, total, page, totalPages) {
     const isChecked = selectedStudentIds.has(s.id);
     let badgeColor = 'bg-yellow-100 text-yellow-700';
     let badgeText = s.checklistStatusLabel;
+    let badgeStyle = '';
 
     if (s.checklistStatusCode === 'APPROVED') {
       badgeColor = 'bg-green-100 text-green-700';
     } else if (s.checklistStatusCode === 'REJECTED') {
       badgeColor = 'bg-red-100 text-red-600';
+    }
+    // นิสิตสหกิจ: แสดงขั้นของสหกิจแทนสถานะ Checklist (ป้าย "สหกิจ" อยู่ข้างชื่อแล้ว)
+    if (s.coopProgress) {
+      badgeText = s.coopProgress.label;
+      badgeColor = '';
+      badgeStyle = ADVISOR_COOP_TONE_STYLE[s.coopProgress.tone] || '';
     }
 
     // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์
@@ -447,7 +454,7 @@ function renderStudentTable(students, total, page, totalPages) {
       <td><span class="adv-major" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
       <td>
         <div class="flex flex-col items-start gap-1 py-0.5">
-          <span class="inline-block px-3 py-1 text-[13px] font-semibold rounded-full ${badgeColor}">
+          <span class="inline-block px-3 py-1 text-[13px] font-semibold rounded-full ${badgeColor}" style="${badgeStyle}">
             ${badgeText}
           </span>
           ${alertTags.join('')}
@@ -1193,6 +1200,13 @@ window.addEventListener('app:data-updated', () => {
   loadDashboardSummary();
   loadStudents();
 });
+// สีป้ายสถานะสหกิจ (coopProgress.tone จาก server) — inline style เพราะ class Tailwind ที่ไม่เคยใช้จะไม่ถูก build
+const ADVISOR_COOP_TONE_STYLE = {
+  wait: 'background:#FEF3C7; color:#92400E;',
+  progress: 'background:#DBEAFE; color:#1E40AF;',
+  done: 'background:#DCFCE7; color:#166534;',
+};
+
 /** ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย */
 function advisorProgramTagHtml(path) {
   if (path === 'COOP') return ' <span class="prog-tag prog-tag--coop" title="สหกิจศึกษา (มีใบสมัครสหกิจที่ยังไม่จบ)">สหกิจ</span>';

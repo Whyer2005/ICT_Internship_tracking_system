@@ -1,7 +1,7 @@
 import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
-import { isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
 import { CV_STATE_LABEL, cvState, hasCv, uploadedAfterLastComment } from "../utils/cvReview";
 import requireAdvisor from "../auth/requireAdvisor";
@@ -82,6 +82,9 @@ function checkPlacementMatchesChecklist(placement: any, companies: any[]): boole
 
 // Helper: คำนวณระดับความวิกฤตของนิสิต (Risk Priority: 1 วิกฤตสุด -> 5 เบาสุด)
 function getStudentRiskPriority(s: any): number {
+  // สหกิจ: ออกหนังสือส่งตัวแล้ว = พร้อมฝึก (ท้ายสุด) · ขั้นอื่น = อยู่ระหว่างดำเนินการ (คณะ/บริษัทดำเนินการ ไม่ใช่ปัญหาของนิสิต)
+  if (s.coopProgress) return s.coopProgress.key === "coop_ready" ? 5 : 4;
+
   // Rank 1: วิกฤตสูงสุด - ยังไม่มีข้อมูลใดๆ หรือยังไม่เริ่มทำอะไรเลย
   const isNoData = s.readinessStatusKey === "noData" ||
     (!s.hasCv &&
@@ -296,6 +299,7 @@ router.get("/students", async (req: Request, res: Response) => {
         acceptanceFileUrl,
         roundInfo: getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`),
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
+        coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         coop: coopActive
           ? {
               companyName: coopActive.companyName,
@@ -408,6 +412,9 @@ router.get("/students", async (req: Request, res: Response) => {
         case "placement_pending":
           mapped = mapped.filter((s) => s.placementStatus !== "APPROVED");
           break;
+        default:
+          // กลุ่ม "สหกิจศึกษา" ในตัวกรองสถานะ (coopProgress ใน src/utils/coopPostings.ts)
+          if (isCoopProgressKey(statusFilter)) mapped = mapped.filter((s) => s.coopProgress?.key === statusFilter);
       }
     }
 
@@ -948,7 +955,7 @@ router.get("/export", async (req: Request, res: Response) => {
         },
         placement: true,
         advisor: true,
-        coopApplications: { select: { status: true } },
+        coopApplications: { select: { status: true, docStep: true } },
       },
       orderBy: { studentCode: "asc" },
     });
@@ -1054,6 +1061,7 @@ router.get("/export", async (req: Request, res: Response) => {
         checklistStatusCode: cStatus.status,
         readinessStatusKey: rStatus.key,
         programPath: studentProgramPath(s),
+        coopProgress: coopProgress(s.coopApplications),
       };
     });
 
@@ -1110,6 +1118,10 @@ router.get("/export", async (req: Request, res: Response) => {
           case "placement_pending":
             exportData = exportData.filter((s) => s.placementStatus !== "อนุมัติแล้ว");
             break;
+          default:
+            if (isCoopProgressKey(req.query.statusFilter)) {
+              exportData = exportData.filter((s) => s.coopProgress?.key === req.query.statusFilter);
+            }
         }
       }
 

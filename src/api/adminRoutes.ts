@@ -43,7 +43,7 @@ import {
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
-import { isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
@@ -263,6 +263,9 @@ function checkPlacementMatchesChecklist(placement: any, companies: any[]): boole
 
 // Helper: คำนวณระดับความวิกฤตของนิสิต (Risk Priority: 1 วิกฤตสุด -> 5 เบาสุด)
 function getStudentRiskPriority(s: any): number {
+  // สหกิจ: ออกหนังสือส่งตัวแล้ว = พร้อมฝึก (ท้ายสุด) · ขั้นอื่น = อยู่ระหว่างดำเนินการ (คณะ/บริษัทดำเนินการ ไม่ใช่ปัญหาของนิสิต)
+  if (s.coopProgress) return s.coopProgress.key === "coop_ready" ? 5 : 4;
+
   // Rank 1: วิกฤตสูงสุด - ยังไม่มีข้อมูลใดๆ หรือยังไม่เริ่มทำอะไรเลย (เช่น ยังไม่ส่ง CV, ชม.อบรมเป็น 0, ไม่มี Checklist, ไม่มีที่ฝึกงาน)
   const isNoData = s.statusCategory === "none" ||
     s.overallStatus === "ยังไม่มีข้อมูล" ||
@@ -606,7 +609,7 @@ router.get("/students", async (req: Request, res: Response) => {
         placement: true,
         advisor: { include: { user: true } },
         supervisor: { include: { user: true } },
-        coopApplications: { select: { status: true } },
+        coopApplications: { select: { status: true, docStep: true } },
       },
       orderBy: { studentCode: "desc" },
     });
@@ -667,6 +670,7 @@ router.get("/students", async (req: Request, res: Response) => {
         hasChecklistApproved: (s.companies || []).some((c: any) => c.checklistStatus === "APPROVED"),
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
+        coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         roundInfo: {
           currentRound: studentRoundState.currentRound,
           currentTerm: studentRoundState.currentTerm,
@@ -812,6 +816,9 @@ router.get("/students", async (req: Request, res: Response) => {
         case "placement_rejected":
           mapped = mapped.filter((s) => s.placementStatus === "REJECTED");
           break;
+        default:
+          // กลุ่ม "สหกิจศึกษา" ในตัวกรองสถานะ (coopProgress ใน src/utils/coopPostings.ts)
+          if (isCoopProgressKey(statusFilter)) mapped = mapped.filter((s) => s.coopProgress?.key === statusFilter);
       }
     }
 
@@ -1844,7 +1851,7 @@ router.get("/export", async (req: Request, res: Response) => {
         },
         placement: true,
         advisor: true,
-        coopApplications: { select: { status: true } },
+        coopApplications: { select: { status: true, docStep: true } },
       },
       orderBy: { studentCode: "asc" },
     });
@@ -1949,6 +1956,7 @@ router.get("/export", async (req: Request, res: Response) => {
         cvCategory: cats.cvCategory,
         placementCategory: cats.placementCategory,
         programPath: studentProgramPath(s),
+        coopProgress: coopProgress(s.coopApplications),
       };
     });
 
@@ -2012,6 +2020,10 @@ router.get("/export", async (req: Request, res: Response) => {
           case "placement_pending":
             exportData = exportData.filter((s) => s.placementStatus !== "อนุมัติแล้ว");
             break;
+          default:
+            if (isCoopProgressKey(req.query.statusFilter)) {
+              exportData = exportData.filter((s) => s.coopProgress?.key === req.query.statusFilter);
+            }
         }
       }
 

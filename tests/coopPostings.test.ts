@@ -12,6 +12,8 @@ import {
   validateCoopPostingInput,
   isStudentProgramPath,
   studentProgramPath,
+  coopProgress,
+  isCoopProgressKey,
 } from "../src/utils/coopPostings";
 import { THAI_PROVINCES, normalizeProvince } from "../src/utils/thaiProvinces";
 
@@ -143,5 +145,24 @@ describe("เส้นทางนิสิต (ป้าย/ตัวกรอ�
     assert.equal(isStudentProgramPath("NONE"), true);
     assert.equal(isStudentProgramPath("coop"), false);
     assert.equal(isStudentProgramPath(undefined), false);
+  });
+});
+
+describe("สถานะสหกิจแบบสั้น (คอลัมน์สถานะ / ตัวกรอง)", () => {
+  test("ตามขั้นของใบสมัครที่ยังไม่จบ", () => {
+    assert.deepEqual(coopProgress([{ status: "SUBMITTED" }]), { key: "coop_reviewing", label: "รอพิจารณาใบสมัคร", tone: "wait" });
+    assert.equal(coopProgress([{ status: "SENT_TO_COMPANY" }])?.label, "รอผลบริษัท");
+    assert.equal(coopProgress([{ status: "ACCEPTED", docStep: "NONE" }])?.label, "ผ่านแล้ว · รอหนังสือ");
+    assert.equal(coopProgress([{ status: "ACCEPTED", docStep: "REQUEST_LETTER" }])?.label, "ผ่านแล้ว · รอแบบตอบรับ");
+    assert.equal(coopProgress([{ status: "ACCEPTED", docStep: "ACCEPTANCE_FORM" }])?.key, "coop_accepted_docs");
+    assert.deepEqual(coopProgress([{ status: "ACCEPTED", docStep: "DISPATCH_LETTER" }]), { key: "coop_ready", label: "ผ่านการคัดเลือกแล้ว", tone: "done" });
+  });
+  test("ไม่มีใบที่ยังไม่จบ = null · ใบเก่าที่ไม่ผ่านไม่นับ · ค่าตัวกรองที่รับ", () => {
+    assert.equal(coopProgress([{ status: "REJECTED" }, { status: "CANCELLED" }]), null);
+    assert.equal(coopProgress([]), null);
+    assert.equal(coopProgress(undefined), null);
+    assert.equal(coopProgress([{ status: "REJECTED" }, { status: "ACCEPTED", docStep: null }])?.label, "ผ่านแล้ว · รอหนังสือ");
+    assert.equal(isCoopProgressKey("coop_ready"), true);
+    assert.equal(isCoopProgressKey("checklist_pending"), false);
   });
 });
