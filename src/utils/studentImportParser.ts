@@ -1,5 +1,5 @@
 import * as xlsx from "xlsx";
-import { normalizeMajor } from "./majors";
+import { findMajor, normalizeMajor } from "./majors";
 
 export interface ExtractedRowData {
   studentCode: string;
@@ -11,6 +11,11 @@ export interface ExtractedRowData {
   studentStatus: string;
   softSkillHours?: number | null;
   hardSkillHours?: number | null;
+  /** ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม): กิจกรรมมหาวิทยาลัย = Soft · กิจกรรมคณะ = Hard */
+  baseSoftHours?: number | null;
+  baseHardHours?: number | null;
+  /** คอลัมน์ "ปีการศึกษา" ของรายงาน (เก็บไว้อ้างอิงในรายการชั่วโมง) */
+  reportYear?: string;
 }
 
 export interface MatchedStudent {
@@ -25,6 +30,9 @@ export interface MatchedStudent {
   studentStatus: string;
   softSkillHours?: number | null;
   hardSkillHours?: number | null;
+  baseSoftHours?: number | null;
+  baseHardHours?: number | null;
+  reportYear?: string;
 }
 
 export interface SkippedStudent {
@@ -44,6 +52,20 @@ export interface ParseSpreadsheetResult {
   };
   matchedStudents: MatchedStudent[];
   skippedStudents: SkippedStudent[];
+}
+
+/**
+ * สาขามาตรฐานของแถวที่นำเข้า: คอลัมน์สาขาวิชา → คอลัมน์หลักสูตร (เช่น "หลักสูตร...สาขาวิชาวิศวกรรมคอมพิวเตอร์")
+ * → สาขาของผู้นำเข้า → ข้อความสาขาเดิมที่ตัดเลข/คำนำหน้าออก · ไม่มีข้อมูลเลย = "" (ให้ข้ามแถว)
+ */
+export function resolveImportMajor(major?: string | null, curriculum?: string | null, targetDepartment?: string | null): string {
+  return (
+    findMajor(major)?.name ||
+    findMajor(curriculum)?.name ||
+    findMajor(targetDepartment)?.name ||
+    normalizeMajor(major) ||
+    ""
+  );
 }
 
 /**
@@ -138,6 +160,10 @@ export function extractRowData(row: Record<string, any>): ExtractedRowData {
   const studentStatus = findVal(/สถานะ.*นิสิต|^สถานะ$/i);
   const softRaw = findVal(/soft.*skill|ชั่วโมง.*soft/i);
   const hardRaw = findVal(/hard.*skill|ชั่วโมง.*hard/i);
+  // รายงานสรุปชั่วโมงกิจกรรม: "ชั่วโมงกิจกรรมของมหาลัย" (= Soft) / "ชั่วโมงกิจกรรมของคณะ" (= Hard) — ไม่ใช้คอลัมน์ "รวม"
+  const baseSoftRaw = findVal(/ชั่วโมง.*กิจกรรม.*(มหาลัย|มหาวิทยาลัย)/);
+  const baseHardRaw = findVal(/ชั่วโมง.*กิจกรรม.*คณะ/);
+  const reportYearRaw = findVal(/^ปีการศึกษา$/);
 
   let gpa: number | null = null;
   if (gpaRaw) {
@@ -159,6 +185,15 @@ export function extractRowData(row: Record<string, any>): ExtractedRowData {
     if (!isNaN(parsedHard) && parsedHard >= 0) hardSkillHours = parsedHard;
   }
 
+  const parseHours = (raw: string): number | null => {
+    if (raw === "") return null;
+    const n = parseInt(raw, 10);
+    return !isNaN(n) && n >= 0 ? n : null;
+  };
+  const baseSoftHours = parseHours(baseSoftRaw);
+  const baseHardHours = parseHours(baseHardRaw);
+  const reportYear = /^25\d{2}$/.test(reportYearRaw) ? reportYearRaw : "";
+
   return {
     studentCode,
     nameTh,
@@ -169,6 +204,9 @@ export function extractRowData(row: Record<string, any>): ExtractedRowData {
     studentStatus,
     softSkillHours,
     hardSkillHours,
+    baseSoftHours,
+    baseHardHours,
+    reportYear,
   };
 }
 
@@ -250,6 +288,21 @@ export function parseStudentSpreadsheet(
       }
     }
 
+    // สาขา: คอลัมน์สาขาวิชา → คอลัมน์หลักสูตร → สาขาของผู้นำเข้า (อาจารย์ประจำวิชา)
+    // หาไม่ได้เลย = ข้ามแถวพร้อมเหตุผล (เดิมตั้งเป็น "วิศวกรรมซอฟต์แวร์" เงียบ ๆ ทำให้ทุกคนกลายเป็น SE)
+    // เจ้าหน้าที่ (allowAllMajors) ไม่ใช้สาขาของผู้นำเข้าเป็นค่าสำรอง — route ส่ง "วิศวกรรมซอฟต์แวร์" มาเป็นค่าเริ่มต้น
+    const major = resolveImportMajor(data.major, data.curriculum, allowAllMajors ? null : targetDepartment);
+    if (!major) {
+      skippedStudents.push({
+        rowNumber: i + 1,
+        studentCode: data.studentCode,
+        nameTh: data.nameTh || "-",
+        major: "ไม่ระบุ",
+        reason: "ไม่พบสาขาวิชา / หลักสูตร",
+      });
+      continue;
+    }
+
     // คำนวณชั้นปี
     const year = calculateStudentYear(data.admissionYear, data.studentCode, academicYear);
 
@@ -261,14 +314,16 @@ export function parseStudentSpreadsheet(
       nameTh: data.nameTh,
       nameEn: "-",
       year,
-      // ตัดเลขนำหน้า/คำนำหน้า เช่น "221 วิศวกรรมซอฟต์แวร์" -> "วิศวกรรมซอฟต์แวร์"
-      major: normalizeMajor(data.major || targetDepartment) || "วิศวกรรมซอฟต์แวร์",
+      major,
       curriculum: data.curriculum || undefined,
       gpa: data.gpa,
       email,
       studentStatus: data.studentStatus || "กำลังศึกษา",
       softSkillHours: data.softSkillHours ?? null,
       hardSkillHours: data.hardSkillHours ?? null,
+      baseSoftHours: data.baseSoftHours ?? null,
+      baseHardHours: data.baseHardHours ?? null,
+      reportYear: data.reportYear || undefined,
     });
   }
 

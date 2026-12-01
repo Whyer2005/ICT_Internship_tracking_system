@@ -79,7 +79,9 @@
       subParts.push(t.status === 'APPROVED' ? 'อัปโหลดโดยนิสิต · อาจารย์อนุมัติแล้ว' : t.status === 'REJECTED' ? 'อัปโหลดโดยนิสิต · ไม่ผ่านการตรวจ' : 'อัปโหลดโดยนิสิต · รออาจารย์ตรวจ');
       if (String(t.organizer || '').trim()) subParts.push(`ผู้จัด: ${String(t.organizer).trim()}`);
     } else {
-      subParts.push(t.source === 'ADMIN_IMPORT' ? 'อาจารย์ประจำวิชาเพิ่มให้' : 'นำเข้าโดยเจ้าหน้าที่คณะ');
+      // BASE_IMPORT = ชั่วโมงพื้นฐานจากรายงานสรุปชั่วโมงกิจกรรม (src/utils/baseTrainingHours.ts)
+      subParts.push(t.source === 'BASE_IMPORT' ? 'ชั่วโมงพื้นฐาน (รายงานกิจกรรม)' : t.source === 'ADMIN_IMPORT' ? 'อาจารย์ประจำวิชาเพิ่มให้' : 'นำเข้าโดยเจ้าหน้าที่คณะ');
+      if (t.source === 'BASE_IMPORT' && t.academicYear) subParts.push(`ปีการศึกษา ${t.academicYear}`);
     }
 
     // หมายเหตุที่ระบบเขียนเอง (Check-in) ถูกแยกเป็นวันที่/เวลาแล้ว → แสดงเฉพาะหมายเหตุที่มีความหมายเพิ่ม
@@ -110,7 +112,7 @@
       ? '<span class="trn-chip trn-chip--blue"><span class="material-icons">verified_user</span>Check-in</span>'
       : v.sourceKey === 'UPLOAD'
       ? '<span class="trn-chip trn-chip--amber"><span class="material-icons">upload_file</span>อัปโหลด Cert</span>'
-      : `<span class="trn-chip trn-chip--slate"><span class="material-icons">domain</span>${t.source === 'ADMIN_IMPORT' ? 'อาจารย์เพิ่มให้' : 'นำเข้าโดยคณะ'}</span>`;
+      : `<span class="trn-chip trn-chip--slate"><span class="material-icons">domain</span>${t.source === 'BASE_IMPORT' ? 'ชั่วโมงพื้นฐาน' : t.source === 'ADMIN_IMPORT' ? 'อาจารย์เพิ่มให้' : 'นำเข้าโดยคณะ'}</span>`;
   }
 
   function statusBadge(v) {
@@ -251,7 +253,7 @@
     const v = view(t);
     const row = (label, value) => `<div class="trn-detail-row"><div class="trn-detail-label">${label}</div><div class="trn-detail-value">${value}</div></div>`;
     const statusText = v.statusKey === 'APPROVED' ? 'ผ่าน' : v.statusKey === 'REJECTED' ? 'ไม่ผ่าน' : 'รอตรวจ';
-    const sourceText = v.sourceKey === 'CHECKIN' ? 'Check-in หน้างาน' : v.sourceKey === 'UPLOAD' ? 'นิสิตอัปโหลด Certificate' : (t.source === 'ADMIN_IMPORT' ? 'อาจารย์ประจำวิชาเพิ่มให้' : 'นำเข้าโดยเจ้าหน้าที่คณะ');
+    const sourceText = v.sourceKey === 'CHECKIN' ? 'Check-in หน้างาน' : v.sourceKey === 'UPLOAD' ? 'นิสิตอัปโหลด Certificate' : (t.source === 'BASE_IMPORT' ? 'ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม มหาวิทยาลัย / คณะ)' : t.source === 'ADMIN_IMPORT' ? 'อาจารย์ประจำวิชาเพิ่มให้' : 'นำเข้าโดยเจ้าหน้าที่คณะ');
     const certUrl = t.certificateFileUrl || '';
     const safeUrl = esc(certUrl);
     // แสดงเป็นรูป: PDF บน Cloudinary แปลงหน้าแรกเป็น .jpg (วิธีเดียวกับตัวอย่าง CV) → กดรูปเพื่อดูภาพใหญ่

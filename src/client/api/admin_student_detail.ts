@@ -321,7 +321,7 @@ function renderProfile(s) {
 let currentTrainings = [];
 
 function isFacultyTraining(t) {
-  return Boolean(t.source === 'STAFF_IMPORT' || t.source === 'ADMIN_IMPORT' || (t.title && /\[Check-in/i.test(t.title)));
+  return Boolean(t.source === 'STAFF_IMPORT' || t.source === 'ADMIN_IMPORT' || t.source === 'BASE_IMPORT' || (t.title && /\[Check-in/i.test(t.title)));
 }
 
 function renderTrainings(trainings, summary) {

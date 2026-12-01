@@ -43,6 +43,7 @@ import {
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
+import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
@@ -2130,7 +2131,7 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
       }
       if (typeof s.softSkillHours === "number") {
         const currentSoft = existing.trainingRecords
-          .filter((t) => t.skillType === "SOFT" && t.source === "STAFF_IMPORT")
+          .filter((t) => t.skillType === "SOFT" && isCoopHoursImportRecord(t))
           .reduce((sum, t) => sum + t.hours, 0);
         if (currentSoft !== s.softSkillHours) {
           changes.push(`ชั่วโมง Soft Skill (Co-op): ${currentSoft} -> ${s.softSkillHours} ชม.`);
@@ -2138,11 +2139,15 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
       }
       if (typeof s.hardSkillHours === "number") {
         const currentHard = existing.trainingRecords
-          .filter((t) => t.skillType === "HARD" && t.source === "STAFF_IMPORT")
+          .filter((t) => t.skillType === "HARD" && isCoopHoursImportRecord(t))
           .reduce((sum, t) => sum + t.hours, 0);
         if (currentHard !== s.hardSkillHours) {
           changes.push(`ชั่วโมง Hard Skill (Co-op): ${currentHard} -> ${s.hardSkillHours} ชม.`);
         }
+      }
+      // ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม: มหาวิทยาลัย = Soft · คณะ = Hard)
+      for (const a of planBaseHours(existing.trainingRecords, { SOFT: s.baseSoftHours, HARD: s.baseHardHours })) {
+        changes.push(`${BASE_HOURS_CHANGE_LABEL[a.skillType]}: ${currentBaseHours(existing.trainingRecords, a.skillType)} -> ${a.hours} ชม.`);
       }
 
       if (changes.length > 0) {
@@ -2177,6 +2182,11 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
     });
   }
 });
+
+/** รายการชั่วโมงที่มาจากคอลัมน์ Soft/Hard (ระบบ Co-op) ของไฟล์นำเข้า — แยกจาก Check-in / เจ้าหน้าที่เพิ่มเอง ที่ใช้ source STAFF_IMPORT เหมือนกัน */
+function isCoopHoursImportRecord(t: { source?: string | null; title?: string | null }): boolean {
+  return t.source === "STAFF_IMPORT" && String(t.title || "").includes("นำเข้าจากระบบ Co-op");
+}
 
 // POST /api/admin/students/import-confirm: ยืนยันบันทึกข้อมูลนิสิตลงฐานข้อมูล (Upsert โดยไม่ลบข้อมูลเดิม [REQ-02, REQ-03])
 router.post("/students/import-confirm", async (req: Request, res: Response) => {
@@ -2263,7 +2273,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
         // 3. หากในไฟล์มีชั่วโมงเตรียมความพร้อมจากระบบ Co-op (softSkillHours / hardSkillHours) ให้อัปเดตใน TrainingRecord (source: STAFF_IMPORT)
         if (typeof s.softSkillHours === "number" && s.softSkillHours >= 0) {
           const existingSoft = existing?.trainingRecords.find(
-            (t) => t.skillType === "SOFT" && t.source === "STAFF_IMPORT"
+            (t) => t.skillType === "SOFT" && isCoopHoursImportRecord(t)
           );
           if (!existingSoft && s.softSkillHours > 0) {
             await prisma.trainingRecord.create({
@@ -2295,7 +2305,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
 
         if (typeof s.hardSkillHours === "number" && s.hardSkillHours >= 0) {
           const existingHard = existing?.trainingRecords.find(
-            (t) => t.skillType === "HARD" && t.source === "STAFF_IMPORT"
+            (t) => t.skillType === "HARD" && isCoopHoursImportRecord(t)
           );
           if (!existingHard && s.hardSkillHours > 0) {
             await prisma.trainingRecord.create({
@@ -2322,6 +2332,38 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
               },
             });
             changes.push(`Hard Skill (Co-op): ${existingHard.hours} -> ${s.hardSkillHours} ชม.`);
+          }
+        }
+
+        // 4. ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม) — แยกจากชั่วโมงเสริม (นิสิตยื่นเอง / Check-in / เจ้าหน้าที่เพิ่ม)
+        const baseActions = planBaseHours(existing?.trainingRecords || [], {
+          SOFT: typeof s.baseSoftHours === "number" ? s.baseSoftHours : null,
+          HARD: typeof s.baseHardHours === "number" ? s.baseHardHours : null,
+        });
+        const reportYear = /^25\d{2}$/.test(String(s.reportYear || "")) ? String(s.reportYear) : null;
+        for (const a of baseActions) {
+          if (a.kind === "create") {
+            await prisma.trainingRecord.create({
+              data: {
+                studentId: studentRecord.id,
+                title: BASE_HOURS_TITLE[a.skillType],
+                skillType: a.skillType,
+                hours: a.hours,
+                organizer: a.skillType === "SOFT" ? "มหาวิทยาลัยพะเยา" : "คณะเทคโนโลยีสารสนเทศและการสื่อสาร",
+                academicYear: reportYear,
+                source: BASE_HOURS_SOURCE,
+                status: "APPROVED",
+                reviewedById: req.session.user!.id,
+                reviewedAt: new Date(),
+              },
+            });
+            if (existing) changes.push(`${BASE_HOURS_CHANGE_LABEL[a.skillType]}: 0 -> ${a.hours} ชม.`);
+          } else {
+            await prisma.trainingRecord.update({
+              where: { id: a.id },
+              data: { hours: a.hours, status: "APPROVED", academicYear: reportYear ?? undefined, reviewedById: req.session.user!.id, reviewedAt: new Date() },
+            });
+            changes.push(`${BASE_HOURS_CHANGE_LABEL[a.skillType]}: ${a.from} -> ${a.hours} ชม.`);
           }
         }
 

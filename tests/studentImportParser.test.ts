@@ -5,6 +5,8 @@ import {
   calculateCurrentAcademicYear,
   calculateStudentYear,
   parseCheckInSpreadsheet,
+  parseStudentSpreadsheet,
+  resolveImportMajor,
 } from "../src/utils/studentImportParser";
 import { normalizeMajor } from "../src/utils/majors";
 
@@ -91,3 +93,39 @@ describe("normalizeMajor", () => {
     assert.equal(normalizeMajor("123 สาขาอื่นๆ"), "อื่นๆ");
   });
 });
+
+// ไฟล์รูปแบบ "รายงานสรุปชั่วโมงกิจกรรม" (มีแค่คอลัมน์หลักสูตร ไม่มีคอลัมน์สาขาวิชา) — ข้อมูลสมมติ
+function reportBuffer(rows: any[][]): Buffer {
+  const header = ["ปีการศึกษา", "รหัสนิสิต", "ชื่อ-สกุล", "คณะ", "หลักสูตร", "สถานะนิสิต", "ชั่วโมงกิจกรรมของมหาลัย", "ชั่วโมงกิจกรรมของคณะ", "รวมชั่วโมงกิจกรรมทั้งหมด"];
+  const wb = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([header, ...rows]), "รายงาน");
+  return xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
+}
+
+describe("parseStudentSpreadsheet: รายงานสรุปชั่วโมงกิจกรรม", () => {
+  const FAC = "คณะเทคโนโลยีสารสนเทศและการสื่อสาร";
+  test("สาขามาจากคอลัมน์หลักสูตร (ไม่ตั้งเป็น SE ทุกคน) + ชั่วโมงพื้นฐาน มหาลัย=Soft คณะ=Hard", () => {
+    const buf = reportBuffer([
+      ["2567", "67000101", "ทดสอบ หนึ่ง", FAC, "หลักสูตรวิศวกรรมศาสตรบัณฑิต สาขาวิชาวิศวกรรมคอมพิวเตอร์", "กำลังศึกษา", 12, 20, 32],
+      ["2567", "67000102", "ทดสอบ สอง", FAC, "หลักสูตรศิลปกรรมศาสตรบัณฑิต สาขาวิชาคอมพิวเตอร์กราฟิกและมัลติมีเดีย", "กำลังศึกษา", 0, 8, 8],
+      ["2567", "67000103", "ทดสอบ สาม", FAC, "หลักสูตรวิทยาศาสตรบัณฑิต สาขาวิชาเทคโนโลยีสารสนเทศ และหลักสูตรศิลปศาสตรบัณฑิต สาขาวิชาภาษาอังกฤษ", "กำลังศึกษา", 12, 6, 18],
+    ]);
+    const r = parseStudentSpreadsheet(buf, 2569, { targetDepartment: "วิศวกรรมซอฟต์แวร์", allowAllMajors: true });
+    assert.deepEqual(r.matchedStudents.map((s) => s.major), ["วิศวกรรมคอมพิวเตอร์", "คอมพิวเตอร์กราฟิกและมัลติมีเดีย", "เทคโนโลยีสารสนเทศ"]);
+    assert.deepEqual(r.matchedStudents.map((s) => [s.baseSoftHours, s.baseHardHours]), [[12, 20], [0, 8], [12, 6]]);
+    assert.equal(r.matchedStudents[0].reportYear, "2567");
+    assert.equal(r.matchedStudents[0].softSkillHours, null); // คอลัมน์ Co-op ไม่มี → ไม่ปนกับชั่วโมงพื้นฐาน
+  });
+  test("เจ้าหน้าที่นำเข้าแถวที่ไม่มีทั้งสาขาและหลักสูตร → ข้ามพร้อมเหตุผล (ไม่ตั้งเป็น SE)", () => {
+    const buf = reportBuffer([["2567", "67000104", "ทดสอบ สี่", FAC, "", "กำลังศึกษา", 12, 18, 30]]);
+    const r = parseStudentSpreadsheet(buf, 2569, { targetDepartment: "วิศวกรรมซอฟต์แวร์", allowAllMajors: true });
+    assert.equal(r.matchedStudents.length, 0);
+    assert.equal(r.skippedStudents[0].reason, "ไม่พบสาขาวิชา / หลักสูตร");
+  });
+  test("resolveImportMajor: สาขาวิชา → หลักสูตร → สาขาผู้นำเข้า", () => {
+    assert.equal(resolveImportMajor("221 วิศวกรรมซอฟต์แวร์", "หลักสูตร...วิศวกรรมคอมพิวเตอร์"), "วิศวกรรมซอฟต์แวร์");
+    assert.equal(resolveImportMajor("", "หลักสูตรวิทยาศาสตรบัณฑิต สาขาวิชาภูมิสารสนเทศศาสตร์"), "ภูมิสารสนเทศศาสตร์");
+    assert.equal(resolveImportMajor("", "", "วิทยาการคอมพิวเตอร์"), "วิทยาการคอมพิวเตอร์");
+    assert.equal(resolveImportMajor("", "", null), "");
+  });
+});

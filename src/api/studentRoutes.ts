@@ -42,6 +42,7 @@ import { cleanOrganizer, isStudentUploadSource, normalizeHttpLink, studentCanEdi
 import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUsers } from "../utils/notifications";
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
+import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 
 const router = express.Router();
@@ -713,7 +714,7 @@ router.delete("/trainings/:id", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "ไม่พบรายการอบรมนี้" });
     }
 
-    if (training.source === "STAFF_IMPORT" || training.source === "ADMIN_IMPORT") {
+    if (isFacultyTrainingSource(training.source)) {
       return res.status(403).json({
         success: false,
         message: "ไม่สามารถลบรายการอบรมที่นำเข้าจากระบบคณะหรืออาจารย์ประจำวิชาได้",
