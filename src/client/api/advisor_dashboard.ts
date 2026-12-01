@@ -296,6 +296,8 @@ async function loadStudents() {
     const skillFilter = document.getElementById('skill-filter');
     if (statusFilter && statusFilter.value) url += `&statusFilter=${encodeURIComponent(statusFilter.value)}`;
     if (skillFilter && skillFilter.value) url += `&skillFilter=${encodeURIComponent(skillFilter.value)}`;
+    const programVal = (document.getElementById('program-filter') as HTMLSelectElement | null)?.value || '';
+    if (programVal) url += `&programPath=${encodeURIComponent(programVal)}`;
     const sortBy = (document.getElementById('sort-by') as HTMLSelectElement | null)?.value || 'critical';
     url += `&sortBy=${encodeURIComponent(sortBy)}`;
 
@@ -441,7 +443,7 @@ function renderStudentTable(students, total, page, totalPages) {
           ${s.roundInfo && s.roundInfo.currentRound >= 2 ? `<span class="adv-tag adv-tag--round" title="รอบที่ 2 (${s.roundInfo.currentTerm || ''})">รอบ 2</span>` : ''}
         </div>
       </td>
-      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a></td>
+      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a>${advisorProgramTagHtml(s.programPath)}</td>
       <td><span class="adv-major" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
       <td>
         <div class="flex flex-col items-start gap-1 py-0.5">
@@ -795,6 +797,8 @@ window.confirmExport = async function() {
       if (selectedSemester) params.set('semester', selectedSemester);
       if (statusFilter && statusFilter.value) params.set('statusFilter', statusFilter.value);
       if (skillFilter && skillFilter.value) params.set('skillFilter', skillFilter.value);
+      const exportProgram = (document.getElementById('program-filter') as HTMLSelectElement | null)?.value || '';
+      if (exportProgram) params.set('programPath', exportProgram);
       if (currentFilter) {
         params.set('chartType', currentFilter.chartType);
         params.set('chartKey', currentFilter.chartKey);
@@ -921,16 +925,18 @@ function updateFilterUI() {
   const statusVal = document.getElementById('status-filter')?.value;
   const skillVal = document.getElementById('skill-filter')?.value;
   const yearVal = document.getElementById('year-filter')?.value;
+  const programVal = document.getElementById('program-filter')?.value;
   const searchVal = document.getElementById('student-search')?.value?.trim();
 
-  const hasAnyFilter = currentFilter || statusVal || skillVal || yearVal || searchVal;
+  const hasAnyFilter = currentFilter || statusVal || skillVal || yearVal || programVal || searchVal;
 
-  if (currentFilter || statusVal || skillVal || yearVal) {
+  if (currentFilter || statusVal || skillVal || yearVal || programVal) {
     const parts = [];
     if (currentFilter) parts.push(`กราฟ: ${currentFilter.label}`);
     if (yearVal) parts.push(`ปี ${yearVal}`);
     if (statusVal) parts.push(document.getElementById('status-filter').selectedOptions[0]?.text);
     if (skillVal) parts.push(document.getElementById('skill-filter').selectedOptions[0]?.text);
+    if (programVal) parts.push(document.getElementById('program-filter').selectedOptions[0]?.text);
     if (badge) {
       badge.textContent = `กรอง: ${parts.join(', ')}`;
       badge.style.display = 'inline-block';
@@ -958,7 +964,7 @@ window.clearAllFilters = function() {
   currentFilter = null;
   currentPage = 1;
   document.querySelectorAll('.chart-status-row').forEach(r => r.classList.remove('bg-purple-100', 'font-bold'));
-  ['status-filter', 'skill-filter', 'year-filter', 'semester-filter'].forEach(id => {
+  ['status-filter', 'skill-filter', 'program-filter', 'year-filter', 'semester-filter'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -971,7 +977,7 @@ window.clearAllFilters = function() {
 };
 
 // Dropdown filter events (สถานะ, Skill)
-['status-filter', 'skill-filter', 'sort-by'].forEach(id => {
+['status-filter', 'skill-filter', 'program-filter', 'sort-by'].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener('change', () => {
@@ -1187,6 +1193,13 @@ window.addEventListener('app:data-updated', () => {
   loadDashboardSummary();
   loadStudents();
 });
+/** ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย */
+function advisorProgramTagHtml(path) {
+  if (path === 'COOP') return ' <span class="prog-tag prog-tag--coop" title="สหกิจศึกษา (มีใบสมัครสหกิจที่ยังไม่จบ)">สหกิจ</span>';
+  if (path === 'INTERNSHIP') return ' <span class="prog-tag prog-tag--intern" title="ฝึกงาน (ยื่นสถานประกอบการแล้ว)">ฝึกงาน</span>';
+  return '';
+}
+
 /** escape ข้อความในป้ายสหกิจ (ชื่อบริษัทมาจากประกาศ/นิสิต) */
 function advisorCoopEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

@@ -79,6 +79,30 @@ export function isActiveCoopApplication(status: string): boolean {
 }
 
 // ---------------------------------------------------------------------
+// เส้นทางของนิสิต (เลือกได้ทางเดียว) — ป้าย + ตัวกรอง "ประเภท" ในรายชื่อนิสิตของอาจารย์ / อาจารย์ประจำวิชา / เจ้าหน้าที่
+// ---------------------------------------------------------------------
+export type StudentProgramPath = "INTERNSHIP" | "COOP" | "NONE";
+
+export const STUDENT_PROGRAM_PATHS: StudentProgramPath[] = ["INTERNSHIP", "COOP", "NONE"];
+
+export function isStudentProgramPath(v: unknown): v is StudentProgramPath {
+  return STUDENT_PROGRAM_PATHS.includes(v as StudentProgramPath);
+}
+
+/**
+ * สหกิจ = มีใบสมัครสหกิจที่ยังไม่จบ · ฝึกงาน = ยื่นสถานประกอบการ (Checklist) แล้ว รอตรวจ/ผ่าน
+ * (เงื่อนไขเดียวกับที่ใช้ล็อกเส้นทางตอนสมัครสหกิจ) · นอกนั้น = ยังไม่เลือกเส้นทาง
+ */
+export function studentProgramPath(s: {
+  coopApplications?: Array<{ status: string }> | null;
+  companies?: Array<{ checklistStatus?: string | null }> | null;
+}): StudentProgramPath {
+  if ((s.coopApplications || []).some((a) => isActiveCoopApplication(a.status))) return "COOP";
+  if ((s.companies || []).some((c) => c.checklistStatus === "PENDING" || c.checklistStatus === "APPROVED")) return "INTERNSHIP";
+  return "NONE";
+}
+
+// ---------------------------------------------------------------------
 // ขั้นเอกสารหลังผ่านการคัดเลือก (เจ้าหน้าที่ออกเอกสารเอง — ระบบแสดงขั้น + ไฟล์แนบให้นิสิตดู)
 // ---------------------------------------------------------------------
 export type CoopDocStep = "NONE" | "REQUEST_LETTER" | "ACCEPTANCE_FORM" | "DISPATCH_LETTER";

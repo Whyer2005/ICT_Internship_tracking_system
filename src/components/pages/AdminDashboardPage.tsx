@@ -724,6 +724,10 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .adm-filter-field.is-active .adm-filter-label,
   #admin-dashboard .adm-filter-field.is-active .adm-filter-select { color: #1D4ED8; }
   #admin-dashboard .adm-filter-field.is-active .adm-filter-x { display: inline-flex; }
+  /* ป้ายเส้นทางข้างชื่อนิสิต: ฝึกงาน / สหกิจ (ยังไม่เลือก = ไม่มีป้าย) */
+  #admin-dashboard .prog-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 1px; }
+  #admin-dashboard .prog-tag--intern { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+  #admin-dashboard .prog-tag--coop { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
   @media (max-width: 640px) {
     #admin-dashboard .adm-sort { flex: 1 1 auto; }
     #admin-dashboard .adm-filter-field { flex-basis: calc(50% - 5px); }
@@ -1226,6 +1230,16 @@ ${thaiProvincesDataScript()}
                   <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
                 </select>
                 <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('skill-filter')" aria-label="ล้างตัวกรองชั่วโมง" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+              </div>
+              <div class="adm-filter-field" data-filter="program-filter">
+                <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">alt_route</span>ประเภท</span>
+                <select id="program-filter" class="adm-filter-select" aria-label="ประเภท ฝึกงาน หรือ สหกิจศึกษา" title="ฝึกงาน = ยื่นสถานประกอบการแล้ว · สหกิจ = มีใบสมัครสหกิจที่ยังไม่จบ">
+                  <option value="">ทั้งหมด</option>
+                  <option value="INTERNSHIP">ฝึกงาน</option>
+                  <option value="COOP">สหกิจศึกษา</option>
+                  <option value="NONE">ยังไม่เลือกเส้นทาง</option>
+                </select>
+                <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('program-filter')" aria-label="ล้างตัวกรองประเภท" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
               </div>
             </div>
           </div>

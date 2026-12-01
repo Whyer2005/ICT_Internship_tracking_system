@@ -1,6 +1,7 @@
 import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
+import { isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
 import { CV_STATE_LABEL, cvState, hasCv, uploadedAfterLastComment } from "../utils/cvReview";
 import requireAdvisor from "../auth/requireAdvisor";
@@ -294,6 +295,7 @@ router.get("/students", async (req: Request, res: Response) => {
         acceptanceFileName,
         acceptanceFileUrl,
         roundInfo: getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`),
+        programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coop: coopActive
           ? {
               companyName: coopActive.companyName,
@@ -423,6 +425,11 @@ router.get("/students", async (req: Request, res: Response) => {
           mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12 && (s.trainingApprovedHard || 0) < 18);
           break;
       }
+    }
+
+    // ตัวกรอง "ประเภท": ฝึกงาน / สหกิจ / ยังไม่เลือกเส้นทาง (studentProgramPath ใน src/utils/coopPostings.ts)
+    if (isStudentProgramPath(req.query.programPath)) {
+      mapped = mapped.filter((s) => s.programPath === req.query.programPath);
     }
 
     // สถิติสำหรับกราฟวงกลม: คำนวณจากข้อมูลที่ผ่าน filter ค้นหา/ปี/สถานะ/skill แล้ว
@@ -941,6 +948,7 @@ router.get("/export", async (req: Request, res: Response) => {
         },
         placement: true,
         advisor: true,
+        coopApplications: { select: { status: true } },
       },
       orderBy: { studentCode: "asc" },
     });
@@ -1045,6 +1053,7 @@ router.get("/export", async (req: Request, res: Response) => {
         checklistStatusKey: cStatus.key,
         checklistStatusCode: cStatus.status,
         readinessStatusKey: rStatus.key,
+        programPath: studentProgramPath(s),
       };
     });
 
@@ -1117,6 +1126,11 @@ router.get("/export", async (req: Request, res: Response) => {
             exportData = exportData.filter((s) => (s.softHours || 0) < 12 && (s.hardHours || 0) < 18);
             break;
         }
+      }
+
+      // กรองตาม "ประเภท" (ฝึกงาน / สหกิจ / ยังไม่เลือกเส้นทาง)
+      if (isStudentProgramPath(req.query.programPath)) {
+        exportData = exportData.filter((s) => s.programPath === req.query.programPath);
       }
 
       // กรองตาม chartType และ chartKey

@@ -5,7 +5,12 @@ import PageShell from "./PageShell";
 import { ictMajorsDataScript } from "../../utils/majors";
 
 const PAGE_TITLE = "Dashboard อาจารย์ที่ปรึกษา / อาจารย์นิเทศก์ - คณะ ICT ม.พะเยา";
-const PAGE_STYLES: string[] = [];
+const PAGE_STYLES: string[] = [`
+  /* ป้ายเส้นทางข้างชื่อนิสิต: ฝึกงาน / สหกิจ (ยังไม่เลือก = ไม่มีป้าย) — สีเดียวกับหน้าภาพรวมของอาจารย์ประจำวิชา/เจ้าหน้าที่ */
+  #adv-students .prog-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 2px; }
+  #adv-students .prog-tag--intern { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+  #adv-students .prog-tag--coop { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
+`];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/acceptance_review.js",
@@ -168,6 +173,13 @@ ${ictMajorsDataScript()}
             <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; 12 ชม.)</option>
             <option value="lack_hard">⚠️ ขาด Hard Skill (&lt; 18 ชม.)</option>
             <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
+          </select>
+
+          <select id="program-filter" class="input-field" aria-label="ประเภท ฝึกงาน หรือ สหกิจศึกษา" title="ฝึกงาน = ยื่นสถานประกอบการแล้ว · สหกิจ = มีใบสมัครสหกิจที่ยังไม่จบ">
+            <option value="">ทุกประเภท (ฝึกงาน + สหกิจ)</option>
+            <option value="INTERNSHIP">ฝึกงาน</option>
+            <option value="COOP">สหกิจศึกษา</option>
+            <option value="NONE">ยังไม่เลือกเส้นทาง</option>
           </select>
 
           <button type="button" id="btn-clear-filter" class="adv-clear" onclick="clearAllFilters()" style="display:none;">

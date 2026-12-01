@@ -43,6 +43,7 @@ import {
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
+import { isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
@@ -605,6 +606,7 @@ router.get("/students", async (req: Request, res: Response) => {
         placement: true,
         advisor: { include: { user: true } },
         supervisor: { include: { user: true } },
+        coopApplications: { select: { status: true } },
       },
       orderBy: { studentCode: "desc" },
     });
@@ -664,6 +666,7 @@ router.get("/students", async (req: Request, res: Response) => {
         isMatchedWithChecklist,
         hasChecklistApproved: (s.companies || []).some((c: any) => c.checklistStatus === "APPROVED"),
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
+        programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         roundInfo: {
           currentRound: studentRoundState.currentRound,
           currentTerm: studentRoundState.currentTerm,
@@ -832,6 +835,11 @@ router.get("/students", async (req: Request, res: Response) => {
           mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12 && (s.trainingApprovedHard || 0) < 18);
           break;
       }
+    }
+
+    // ตัวกรอง "ประเภท": ฝึกงาน / สหกิจ / ยังไม่เลือกเส้นทาง (studentProgramPath ใน src/utils/coopPostings.ts)
+    if (isStudentProgramPath(req.query.programPath)) {
+      mapped = mapped.filter((s) => s.programPath === req.query.programPath);
     }
 
     // สถิติสำหรับกราฟวงกลมทั้ง 4 อัน
@@ -1836,6 +1844,7 @@ router.get("/export", async (req: Request, res: Response) => {
         },
         placement: true,
         advisor: true,
+        coopApplications: { select: { status: true } },
       },
       orderBy: { studentCode: "asc" },
     });
@@ -1939,6 +1948,7 @@ router.get("/export", async (req: Request, res: Response) => {
         trainingCategory: cats.trainingCategory,
         cvCategory: cats.cvCategory,
         placementCategory: cats.placementCategory,
+        programPath: studentProgramPath(s),
       };
     });
 
@@ -2023,6 +2033,11 @@ router.get("/export", async (req: Request, res: Response) => {
             exportData = exportData.filter((s) => (s.softHours || 0) < 12 && (s.hardHours || 0) < 18);
             break;
         }
+      }
+
+      // กรองตาม "ประเภท" (ฝึกงาน / สหกิจ / ยังไม่เลือกเส้นทาง)
+      if (isStudentProgramPath(req.query.programPath)) {
+        exportData = exportData.filter((s) => s.programPath === req.query.programPath);
       }
 
       // กรองตาม chartType และ chartKey

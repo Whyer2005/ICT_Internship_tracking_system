@@ -10,6 +10,8 @@ import {
   parseCoopPostingSheet,
   parseSeats,
   validateCoopPostingInput,
+  isStudentProgramPath,
+  studentProgramPath,
 } from "../src/utils/coopPostings";
 import { THAI_PROVINCES, normalizeProvince } from "../src/utils/thaiProvinces";
 
@@ -120,5 +122,26 @@ describe("นำเข้า Excel", () => {
       ["Designer", "CREATE", undefined],
     ]);
     assert.deepEqual(plan.errors.map((e) => e.rowNumber), [4, 5, 6, 7]);
+  });
+});
+
+describe("เส้นทางนิสิต (ป้าย/ตัวกรอง ฝึกงาน · สหกิจ)", () => {
+  test("สหกิจ = มีใบสมัครที่ยังไม่จบ (ไม่ผ่าน/ยกเลิก ไม่นับ)", () => {
+    assert.equal(studentProgramPath({ coopApplications: [{ status: "SUBMITTED" }] }), "COOP");
+    assert.equal(studentProgramPath({ coopApplications: [{ status: "ACCEPTED" }] }), "COOP");
+    assert.equal(studentProgramPath({ coopApplications: [{ status: "REJECTED" }, { status: "CANCELLED" }] }), "NONE");
+  });
+  test("ฝึกงาน = ยื่น Checklist แล้ว รอตรวจ/ผ่าน · ไม่ผ่านอย่างเดียว = ยังไม่เลือก", () => {
+    assert.equal(studentProgramPath({ companies: [{ checklistStatus: "PENDING" }] }), "INTERNSHIP");
+    assert.equal(studentProgramPath({ companies: [{ checklistStatus: "REJECTED" }, { checklistStatus: "APPROVED" }] }), "INTERNSHIP");
+    assert.equal(studentProgramPath({ companies: [{ checklistStatus: "REJECTED" }] }), "NONE");
+    assert.equal(studentProgramPath({}), "NONE");
+  });
+  test("มีทั้งคู่ (ข้อมูลผิดปกติ) ยึดสหกิจ เหมือน Export Co-op 01 · ค่าตัวกรองที่รับ", () => {
+    assert.equal(studentProgramPath({ coopApplications: [{ status: "SENT_TO_COMPANY" }], companies: [{ checklistStatus: "APPROVED" }] }), "COOP");
+    assert.equal(isStudentProgramPath("COOP"), true);
+    assert.equal(isStudentProgramPath("NONE"), true);
+    assert.equal(isStudentProgramPath("coop"), false);
+    assert.equal(isStudentProgramPath(undefined), false);
   });
 });

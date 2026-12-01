@@ -327,6 +327,8 @@ async function loadStudents() {
     if (statusFilter && statusFilter.value) url += `&statusFilter=${encodeURIComponent(statusFilter.value)}`;
     if (advisorFilter && advisorFilter.value) url += `&advisorFilter=${encodeURIComponent(advisorFilter.value)}`;
     if (skillFilter && skillFilter.value) url += `&skillFilter=${encodeURIComponent(skillFilter.value)}`;
+    const programVal = (document.getElementById('program-filter') as HTMLSelectElement | null)?.value || '';
+    if (programVal) url += `&programPath=${encodeURIComponent(programVal)}`;
     const majorFilter = document.getElementById('major-filter');
     if (majorFilter && majorFilter.value && majorFilter.value !== 'ALL') url += `&major=${encodeURIComponent(majorFilter.value)}`;
     const sortBy = (document.getElementById('sort-by') as HTMLSelectElement | null)?.value || 'critical';
@@ -378,7 +380,7 @@ function renderStudentTable(students, total, page, totalPages) {
             <span class="inline-block px-1.5 py-0.2 text-[10.5px] font-semibold rounded bg-indigo-50 text-indigo-700 border border-indigo-200" title="รอบฝึกงาน: ${s.semester === 'SUMMER' ? 'Summer' : 'เทอม ' + (s.semester || '2')}">${(s.studentCode ? s.studentCode.substring(0, 2) : '67') + '/' + (s.semester || '2')}</span>
           </div>
         </td>
-        <td>${s.nameTh}</td>
+        <td>${s.nameTh}${programPathTagHtml(s.programPath)}</td>
         <td><span class="text-xs font-medium text-slate-700" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
         <td>
@@ -448,7 +450,7 @@ function renderStudentTable(students, total, page, totalPages) {
             ` : ''}
           </div>
         </td>
-        <td>${s.nameTh}${s.profileEditUnlocked ? `
+        <td>${s.nameTh}${programPathTagHtml(s.programPath)}${s.profileEditUnlocked ? `
           <div><span class="inline-flex items-center gap-1 px-1.5 py-0.5 mt-0.5 text-[10.5px] font-bold rounded bg-violet-50 text-violet-700 border border-violet-200" title="นิสิตแก้ ชื่อ-สกุล / GPAX ได้ 1 ครั้ง (ล็อกกลับเมื่อบันทึก)">✏️ เปิดแก้ข้อมูลอยู่</span></div>` : ''}</td>
         <td><span class="text-xs font-medium text-slate-700" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
@@ -1135,6 +1137,8 @@ window.confirmExport = async function() {
       if (statusFilter && (statusFilter as HTMLSelectElement).value) params.set('statusFilter', (statusFilter as HTMLSelectElement).value);
       if (advisorFilter && (advisorFilter as HTMLSelectElement).value) params.set('advisorFilter', (advisorFilter as HTMLSelectElement).value);
       if (skillFilter && (skillFilter as HTMLSelectElement).value) params.set('skillFilter', (skillFilter as HTMLSelectElement).value);
+      const exportProgram = (document.getElementById('program-filter') as HTMLSelectElement | null)?.value || '';
+      if (exportProgram) params.set('programPath', exportProgram);
       if (majorFilter && majorFilter.value && majorFilter.value !== 'ALL') params.set('major', majorFilter.value);
       url += params.toString();
     } else {
@@ -1307,8 +1311,8 @@ if (semesterFilterEl) {
   });
 }
 
-// Dropdown filter events (สถานะ, อาจารย์, Skill)
-['status-filter', 'advisor-filter', 'skill-filter', 'sort-by'].forEach(id => {
+// Dropdown filter events (สถานะ, อาจารย์, Skill, ประเภท ฝึกงาน/สหกิจ)
+['status-filter', 'advisor-filter', 'skill-filter', 'program-filter', 'sort-by'].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener('change', () => {
@@ -1535,6 +1539,13 @@ window.selectStatusFilter = function(value: string, label: string) {
   loadStudents();
 };
 
+// ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย
+function programPathTagHtml(path) {
+  if (path === 'COOP') return ' <span class="prog-tag prog-tag--coop" title="สหกิจศึกษา (มีใบสมัครสหกิจที่ยังไม่จบ)">สหกิจ</span>';
+  if (path === 'INTERNSHIP') return ' <span class="prog-tag prog-tag--intern" title="ฝึกงาน (ยื่นสถานประกอบการแล้ว)">ฝึกงาน</span>';
+  return '';
+}
+
 // ===== การ์ดตัวกรอง: ตัวที่ใช้งานอยู่ (ไม่ใช่ "ทั้งหมด") เป็นสีฟ้า + มีปุ่ม × =====
 function syncFilterChips() {
   document.querySelectorAll<HTMLElement>('#admin-dashboard .adm-filter-field[data-filter]').forEach(field => {
@@ -1583,7 +1594,9 @@ function updateFilterUI() {
   const statusVal = statusEl?.value;
   const advisorVal = (document.getElementById('advisor-filter') as HTMLSelectElement | null)?.value;
   const skillVal = (document.getElementById('skill-filter') as HTMLSelectElement | null)?.value;
-  const hasDropdownFilter = Boolean(statusVal || advisorVal || skillVal);
+  const programEl = document.getElementById('program-filter') as HTMLSelectElement | null;
+  const programVal = programEl?.value;
+  const hasDropdownFilter = Boolean(statusVal || advisorVal || skillVal || programVal);
 
   if (hasDropdownFilter) {
     const parts = [];
@@ -1593,6 +1606,7 @@ function updateFilterUI() {
     }
     if (advisorVal) parts.push(advisorVal);
     if (skillVal) parts.push((document.getElementById('skill-filter') as HTMLSelectElement).selectedOptions?.[0]?.text);
+    if (programVal) parts.push(programEl?.selectedOptions?.[0]?.text);
     if (badge) {
       badge.textContent = `กรอง: ${parts.join(', ')}`;
       badge.style.display = 'inline-block';
@@ -1607,7 +1621,7 @@ function updateFilterUI() {
 // Clear ALL filters
 window.clearAllFilters = function() {
   currentPage = 1;
-  ['status-filter', 'advisor-filter', 'skill-filter', 'year-filter'].forEach(id => {
+  ['status-filter', 'advisor-filter', 'skill-filter', 'program-filter', 'year-filter'].forEach(id => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (el) {
       el.value = '';
