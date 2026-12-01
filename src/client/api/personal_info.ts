@@ -29,8 +29,10 @@ fetch('/api/student/profile')
                 if (s.facebook) document.getElementById('facebook').value = s.facebook;
                 if (s.lineId) document.getElementById('lineId').value = s.lineId;
 
-                // [REQ-04] ล็อคข้อมูลทางวิชาการจาก REG ห้ามนิสิตแก้ไข (รหัสนิสิต, ชื่อ-สกุลไทย, ชั้นปี, GPAX)
-                const lockedRegFields = ['studentCode', 'nameTh', 'year', 'gpa'];
+                // [REQ-04] ล็อคข้อมูลทางวิชาการจาก REG (รหัสนิสิต, ชื่อ-สกุลไทย/อังกฤษ, ชั้นปี, GPAX)
+                // ล็อกเมื่อข้อมูลสำคัญครบแล้วเท่านั้น — ยังไม่ครบ นิสิตแก้เองได้ (กติกา: src/utils/profileLock.ts)
+                if (data.profileKeyEditable) showProfileKeyHint(data.profileMissingFields);
+                const lockedRegFields = data.profileKeyEditable ? [] : ['studentCode', 'nameTh', 'nameEn', 'year', 'gpa'];
                 lockedRegFields.forEach(id => {
                     const el = document.getElementById(id);
                     if (el && el.value) {
@@ -82,6 +84,19 @@ fetch('/api/student/profile')
         }
     })
     .catch(err => console.error('Load profile error:', err));
+
+// แถบแจ้ง: มีแถวนิสิตแล้วแต่ข้อมูลสำคัญยังไม่ครบ → แก้ได้จนกว่าจะครบ แล้วระบบจะล็อกตาม REG
+function showProfileKeyHint(missing) {
+    const form = document.getElementById('student-form');
+    if (!form || document.getElementById('profile-key-hint')) return;
+    const hint = document.createElement('div');
+    hint.id = 'profile-key-hint';
+    hint.setAttribute('role', 'note');
+    hint.style.cssText = 'margin-bottom:16px; padding:10px 14px; border:1px solid #FDE68A; background:#FFFBEB; border-radius:10px; color:#92400E; font-size:13.5px; line-height:1.6;';
+    const list = (missing || []).join(', ');
+    hint.textContent = `ข้อมูลสำคัญยังไม่ครบ${list ? ` (${list})` : ''} — กรอก/แก้ไขได้จนกว่าจะครบ หลังบันทึกครบแล้วระบบจะล็อกตามข้อมูล REG`;
+    form.prepend(hint);
+}
 
 // Submit Form
 document.getElementById('student-form').addEventListener('submit', async (e) => {

@@ -42,6 +42,7 @@ import { cleanOrganizer, isStudentUploadSource, normalizeHttpLink, studentCanEdi
 import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUsers } from "../utils/notifications";
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
+import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 
 const router = express.Router();
 
@@ -302,6 +303,9 @@ router.get("/profile", async (req: Request, res: Response) => {
       advisorEmail: student?.advisor?.user?.email || null,
       // admin เปิดให้แก้ ชื่อ-สกุล / GPAX (ล็อกกลับหลังนิสิตบันทึกยืนยัน 1 ครั้ง)
       profileEditUnlocked: Boolean(student && loadSuperAdminState().profileEditUnlocks?.[String(student.id)]),
+      // ข้อมูลสำคัญ (รหัส / ชื่อไทย / ชั้นปี) ยังไม่ครบ → นิสิตกรอก/แก้เองได้ (src/utils/profileLock.ts)
+      profileKeyEditable: isProfileKeyEditable(student),
+      profileMissingFields: missingProfileKeyFields(student).map((f) => PROFILE_KEY_FIELD_LABEL[f]),
       majorName: majorInfo ? majorInfo.name : null,
       degreeName: majorInfo ? ICT_DEGREES.find((d) => d.code === majorInfo.degreeCode)?.name || null : null,
     });
@@ -370,6 +374,29 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
       });
     }
 
+    // ข้อมูลสำคัญยังไม่ครบ (สร้างใหม่ / แถวเดิมที่ข้อมูลขาด) → รับ รหัส / ชื่อ / ชั้นปี / GPAX จากนิสิต — ตรวจรูปแบบก่อน
+    const keyEditable = isProfileKeyEditable(existingStudent);
+    const cleanCode = String(studentCode ?? "").trim();
+    if (keyEditable && studentCode !== undefined) {
+      if (!isValidStudentCode(cleanCode)) {
+        return res.status(400).json({ success: false, message: "รหัสนิสิตต้องเป็นตัวเลข 8 หลัก" });
+      }
+      const codeOwner = await prisma.student.findUnique({ where: { studentCode: cleanCode }, select: { userId: true } });
+      if (codeOwner && codeOwner.userId !== userId) {
+        return res.status(400).json({ success: false, message: `รหัสนิสิต ${cleanCode} มีในระบบแล้ว (บัญชีอื่น) — กรุณาตรวจสอบรหัส หรือติดต่อเจ้าหน้าที่` });
+      }
+    }
+    if (keyEditable && year !== undefined && String(year).trim() !== "" && parseStudentYear(year) === null) {
+      return res.status(400).json({ success: false, message: "ชั้นปีต้องเป็นตัวเลข 1 - 8" });
+    }
+    const gpaInput = String(gpa ?? "").trim();
+    const gpaInvalid = gpaInput !== "" && (!/^\d(\.\d{1,2})?$/.test(gpaInput) || Number(gpaInput) > 4);
+    // GPAX รับจากนิสิตเมื่อข้อมูลสำคัญยังไม่ครบ หรือยังไม่เคยมีค่า (มีค่าแล้วต้องให้เจ้าหน้าที่เปิดให้แก้)
+    const gpaAccepted = gpaInput !== "" && (keyEditable || existingStudent?.gpa === null);
+    if (gpaAccepted && gpaInvalid) {
+      return res.status(400).json({ success: false, message: "GPAX ต้องเป็นตัวเลข 0.00 - 4.00 (ทศนิยมไม่เกิน 2 ตำแหน่ง)" });
+    }
+
     let profileImageUrl: string | undefined = undefined;
     if (req.file) {
       profileImageUrl = await uploadToCloudinary(
@@ -398,6 +425,17 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
       if ((!currentNameEn || currentNameEn === "-") && nameEn && String(nameEn).trim() && String(nameEn).trim() !== "-") {
         updateData.nameEn = String(nameEn).replace(/\s+/g, " ").trim().slice(0, 200);
       }
+      if (keyEditable) {
+        // ข้อมูลสำคัญยังไม่ครบ → แก้เองได้ (บันทึกแล้วถ้าครบ จะล็อกตาม REG อัตโนมัติ)
+        if (studentCode !== undefined) updateData.studentCode = cleanCode;
+        const cleanNameTh = String(nameTh ?? "").replace(/\s+/g, " ").trim();
+        if (nameTh !== undefined && !isBlankProfileValue(cleanNameTh)) updateData.nameTh = cleanNameTh.slice(0, 200);
+        const cleanNameEnKey = String(nameEn ?? "").replace(/\s+/g, " ").trim();
+        if (nameEn !== undefined && !isBlankProfileValue(cleanNameEnKey)) updateData.nameEn = cleanNameEnKey.slice(0, 200);
+        const yearNum = parseStudentYear(year);
+        if (yearNum !== null) updateData.year = yearNum;
+      }
+      if (gpaAccepted) updateData.gpa = Number(gpaInput);
       if (advisorId !== undefined && !existingStudent.advisorId) {
         updateData.advisorId = advisorId ? parseInt(advisorId, 10) : null;
       }
@@ -455,13 +493,13 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
     } else {
       const createData: any = {
         userId,
-        studentCode: String(studentCode).trim(),
-        nameTh: String(nameTh).trim(),
-        nameEn: String(nameEn).trim(),
+        studentCode: cleanCode,
+        nameTh: String(nameTh).replace(/\s+/g, " ").trim().slice(0, 200),
+        nameEn: String(nameEn).replace(/\s+/g, " ").trim().slice(0, 200),
         nickname: nickname ? String(nickname).trim() : null,
-        year: year ? parseInt(year, 10) : 3,
+        year: parseStudentYear(year) ?? 3,
         major: major ? String(major).trim() : "วิศวกรรมซอฟต์แวร์",
-        gpa: gpa ? parseFloat(gpa) : null,
+        gpa: gpaAccepted ? Number(gpaInput) : null,
         phone: phone ? String(phone).trim() : null,
         lineId: lineId ? String(lineId).trim() : null,
         facebook: facebook ? String(facebook).trim() : null,

@@ -55,6 +55,46 @@ function renderOtherInfoLinks() {
 const PROFILE_UNLOCK_FIELDS = ['prof-nameTh', 'prof-nameEn', 'prof-gpa'];
 let profileEditUnlocked = false;
 
+// ===== ข้อมูลสำคัญ (รหัส / ชื่อไทย / ชั้นปี) ยังไม่ครบ หรือยังไม่มีแถวนิสิต → นิสิตกรอก/แก้เองได้ (src/utils/profileLock.ts) =====
+// ถ้าไม่มีข้อมูลพวกนี้ นิสิตจะไม่ขึ้นในตารางของอาจารย์/เจ้าหน้าที่ที่จะกด "เปิดให้แก้ไข" ให้ได้
+const PROFILE_KEY_FIELDS = ['prof-studentCode', 'prof-nameTh', 'prof-nameEn', 'prof-year', 'prof-gpa'];
+let profileKeyEditable = false;
+
+function openProfileField(id, title) {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  if (!el) return;
+  el.readOnly = false;
+  el.style.backgroundColor = '#FFFFFF';
+  el.style.cursor = '';
+  el.title = title;
+  if (el.value.trim() === '-') el.value = '';
+}
+
+function applyProfileKeyEditable(editable, missing) {
+  profileKeyEditable = editable;
+  if (!editable) return;
+  PROFILE_KEY_FIELDS.forEach((id) => {
+    openProfileField(id, 'ข้อมูลสำคัญยังไม่ครบ — กรอก/แก้ไขได้จนกว่าจะครบ');
+    const badge = document.querySelector(`label[for="${id}"] .student-profile-reg-badge`) as HTMLElement | null;
+    if (badge) {
+      badge.textContent = '✏️ กรอกได้';
+      badge.style.cssText = 'background:#FFFBEB; color:#92400E; border-color:#FDE68A;';
+    }
+  });
+  const tag = document.querySelector('.srs-reg-lock-tag') as HTMLElement | null;
+  if (tag) tag.textContent = '✏️ ข้อมูลสำคัญยังไม่ครบ — กรอกได้';
+  const body = document.getElementById('prof-nameTh')?.closest('.card-body');
+  if (body && !document.getElementById('profile-key-hint')) {
+    const hint = document.createElement('div');
+    hint.id = 'profile-key-hint';
+    hint.setAttribute('role', 'note');
+    hint.style.cssText = 'margin-bottom:16px; padding:10px 14px; border:1px solid #FDE68A; background:#FFFBEB; border-radius:10px; color:#92400E; font-size:13.5px; line-height:1.6;';
+    const list = (missing || []).join(', ');
+    hint.textContent = `ข้อมูลสำคัญยังไม่ครบ${list ? ` (${list})` : ''} — กรอก/แก้ไขได้จนกว่าจะครบ หลังบันทึกครบแล้วระบบจะล็อกตามข้อมูล REG`;
+    body.prepend(hint);
+  }
+}
+
 function applyProfileEditUnlock(unlocked) {
   profileEditUnlocked = unlocked;
   PROFILE_UNLOCK_FIELDS.forEach((id) => {
@@ -182,6 +222,11 @@ async function loadProfile() {
           nameEnEl.title = 'ยังไม่มีชื่อภาษาอังกฤษ กรอกได้ 1 ครั้ง';
           if (nameEnVal === '-') nameEnEl.value = '';
         }
+        // ยังไม่มี GPAX → กรอกครั้งแรกได้ (server รับเมื่อค่าเดิมว่าง)
+        const gpaEl = document.getElementById('prof-gpa') as HTMLInputElement | null;
+        if (gpaEl && !data.profileEditUnlocked && !gpaEl.value.trim()) {
+          openProfileField('prof-gpa', 'ยังไม่มี GPAX กรอกได้ 1 ครั้ง');
+        }
 
         if (s.profileImageUrl) {
           const preview = document.getElementById('profile-photo-preview');
@@ -189,7 +234,11 @@ async function loadProfile() {
           preview.style.display = 'block';
           document.getElementById('photo-prompt').style.display = 'none';
         }
+      } else {
+        // ยังไม่มีแถวนิสิต → เลือกอาจารย์ที่ปรึกษาได้ตอนกรอกครั้งแรก
+        await loadAdvisorOptions(null);
       }
+      applyProfileKeyEditable(Boolean(data.profileKeyEditable), data.profileMissingFields);
     }
   } catch (err) {
     console.error('Load profile error:', err);
@@ -308,6 +357,8 @@ if (saveProfileBtn) {
       const data = await res.json();
       if (data.success) {
         alert(wasUnlocked ? '✅ บันทึกข้อมูลส่วนตัวสำเร็จ ระบบล็อก ชื่อ-สกุล และ GPAX กลับแล้ว' : '✅ บันทึกข้อมูลส่วนตัวสำเร็จ');
+        // กรอกข้อมูลสำคัญ (ครั้งแรก/ยังไม่ครบ) → โหลดหน้าใหม่ทั้งหน้า ให้ส่วนอื่นเห็นข้อมูลนิสิตและล็อกตาม REG ถ้าครบแล้ว
+        if (profileKeyEditable) { window.location.reload(); return; }
         // เคยเปิดแก้ไข → โหลดใหม่ให้ช่องกลับเป็นล็อกตามค่าที่บันทึก
         if (wasUnlocked) await loadProfile();
       } else {
