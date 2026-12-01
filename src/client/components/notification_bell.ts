@@ -183,16 +183,19 @@
     }
   }
 
+  const EMPTY_HTML = '<li class="ict-ntf-empty"><span class="material-icons" aria-hidden="true">notifications_paused</span>ไม่มีการแจ้งเตือนใหม่</li>';
+
   async function loadDropdown() {
     const list = document.getElementById('ict-ntf-list');
     if (!list) return;
     list.innerHTML = '<li class="ict-ntf-skel"></li><li class="ict-ntf-skel"></li><li class="ict-ntf-skel"></li>';
     try {
-      const data = await api(`/api/notifications?pageSize=${DROPDOWN_LIMIT}`);
+      // dropdown แสดงเฉพาะที่ยังไม่อ่าน — อ่านแล้วหายจาก dropdown แต่ยังอยู่ในหน้า "การแจ้งเตือนทั้งหมด"
+      const data = await api(`/api/notifications?status=unread&pageSize=${DROPDOWN_LIMIT}`);
       setBadge(data.unread || 0);
       list.innerHTML = data.items.length
         ? data.items.map((n) => renderItem(n, { compact: true })).join('')
-        : '<li class="ict-ntf-empty"><span class="material-icons" aria-hidden="true">notifications_paused</span>ยังไม่มีการแจ้งเตือน</li>';
+        : EMPTY_HTML;
     } catch (_) {
       list.innerHTML = '<li class="ict-ntf-empty"><span class="material-icons" aria-hidden="true">cloud_off</span>โหลดการแจ้งเตือนไม่สำเร็จ</li>';
     }
@@ -262,6 +265,12 @@
     document.getElementById('ict-ntf-list').addEventListener('click', (e) => {
       const btn = e.target.closest('.ict-ntf-item');
       if (!btn) return;
+      // เอาออกจาก dropdown ทันที (อ่านแล้ว) + ลดตัวเลขบนกระดิ่ง
+      const li = btn.closest('li') || btn;
+      const list = document.getElementById('ict-ntf-list');
+      li.remove();
+      if (list && !list.querySelector('.ict-ntf-item')) list.innerHTML = EMPTY_HTML;
+      if (btn.classList.contains('is-unread')) setBadge(Math.max(0, state.unread - 1));
       openNotification(btn.dataset.id, btn.dataset.link);
     });
     document.addEventListener('click', (e) => {
