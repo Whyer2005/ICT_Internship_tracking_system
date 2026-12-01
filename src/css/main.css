@@ -2702,3 +2702,340 @@ a.pf-tag--edit:hover { background: #d1fae5; }
   #adv-students .adv-filter-row select.input-field { max-width: none; }
   #adv-students .adv-clear { margin-left: 0; }
 }
+
+/* =========================================================
+   admin-student-detail: ตรวจสอบข้อมูลนิสิตรายบุคคล
+   โครง sidebar + แผง ใช้ class ของ status-all (.status-all-*) — ที่นี่เป็นส่วนเฉพาะหน้า (prefix sd-)
+   ========================================================= */
+/* สเกลหน้า ×1.1 แบบเดียวกับ .student-scale (CSS zoom) — เฉพาะจอที่กว้างพอ (≥ 1320px) จอเล็กกว่านี้ไม่สเกล */
+@media (min-width: 1320px) {
+  .sd-scale { zoom: 1.1; }
+}
+
+.sd-brand { gap: 12px; }
+.sd-brand-photo { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #eef2ff; color: #4338ca; }
+.sd-brand-photo img { width: 100%; height: 100%; object-fit: cover; }
+.sd-brand-photo img[hidden], .sd-brand-photo .material-icons[hidden] { display: none; }
+.sd-brand .status-brand-title { font-size: 16px; }
+.sd-brand .status-brand-subtitle { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+
+#student-dropped-badge { margin-top: 4px; }
+
+/* ปุ่ม */
+.sd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 0 16px; border: 1px solid transparent; border-radius: 10px; font-family: inherit; font-size: 13.5px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background 0.15s ease, box-shadow 0.15s ease; }
+.sd-btn .material-icons { font-size: 18px; }
+.sd-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.sd-btn--sm { min-height: 32px; padding: 0 12px; font-size: 12.5px; }
+.sd-btn--sm .material-icons { font-size: 16px; }
+.sd-btn--primary { background: linear-gradient(135deg, #312e81 0%, #4338ca 100%); color: #fff; box-shadow: 0 2px 8px rgba(67, 56, 202, 0.25); }
+.sd-btn--primary:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(67, 56, 202, 0.35); }
+.sd-btn--ghost { border-color: #c7d2fe; background: #eef2ff; color: #3730a3; }
+.sd-btn--ghost:hover:not(:disabled) { background: #e0e7ff; }
+.sd-btn--ok { background: #10b981; color: #fff; }
+.sd-btn--ok:hover:not(:disabled) { background: #059669; }
+.sd-btn--bad { background: #ef4444; color: #fff; }
+.sd-btn--bad:hover:not(:disabled) { background: #dc2626; }
+.sd-spin { animation: map-picker-spin 1s linear infinite; }
+
+/* ป้ายสถานะ */
+.sd-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.sd-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: 1px solid #e2e8f0; border-radius: 999px; background: #f8fafc; color: #475569; font-size: 12.5px; font-weight: 700; line-height: 1.45; white-space: nowrap; }
+.sd-chip .material-icons { font-size: 15px; }
+.sd-chip--ok { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+.sd-chip--wait { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+.sd-chip--bad { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+.sd-chip--info { border-color: #c7d2fe; background: #eef2ff; color: #3730a3; }
+.sd-chip--warn { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
+.sd-chip--muted { color: #64748b; }
+.sd-muted { color: #64748b; font-size: 13px; }
+.sd-strong { color: #0f172a; font-weight: 700; }
+.sd-num { color: #64748b; font-variant-numeric: tabular-nums; }
+.sd-subtitle { margin: 4px 0 8px; color: #1e293b; font-size: 14.5px; font-weight: 800; }
+.sd-head-pill { padding: 4px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 12px; font-weight: 700; }
+
+.sd-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 16px; color: #64748b; text-align: center; }
+.sd-empty .material-icons { font-size: 40px; color: #cbd5e1; }
+.sd-empty b { color: #475569; font-size: 14px; }
+.sd-empty small { max-width: 460px; color: #94a3b8; font-size: 12.5px; }
+
+.sd-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; color: #475569; font-size: 13px; line-height: 1.6; }
+.sd-note .material-icons { font-size: 20px; color: #64748b; }
+.sd-note--coop { margin-bottom: 16px; border-color: #ddd6fe; background: #f5f3ff; color: #4c1d95; font-size: 14px; }
+.sd-note--coop .material-icons { color: #7c3aed; }
+
+/* ข้อมูลส่วนตัว: คอลัมน์รูปกว้างขึ้น (ข้อมูลการศึกษาเขยิบไปทางขวา) — เฉพาะหน้านี้ */
+.sd-shell .student-profile-top-grid { grid-template-columns: minmax(260px, 330px) minmax(0, 1fr); }
+
+/* ข้อมูลส่วนตัว: รูปนิสิต */
+.sd-photo { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 5; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 10px; background: #f1f5f9; }
+.sd-photo img { width: 100%; height: 100%; object-fit: cover; }
+.sd-photo-ph { color: #cbd5e1; font-size: 72px !important; }
+.sd-gpa { color: #4338ca !important; font-weight: 800; }
+
+/* ตาราง */
+.sd-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 14px; }
+.sd-table { min-width: 560px; }
+.sd-table thead th:first-child { border-top-left-radius: 14px; }
+.sd-table thead th:last-child { border-top-right-radius: 14px; }
+.sd-table tbody tr:last-child td { border-bottom: 0 !important; }
+.sd-table td { font-size: 14px !important; }
+.sd-review-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.sd-review-status-label { color: #475569; font-size: 13px; font-weight: 700; }
+
+/* ชั่วโมงอบรม: การ์ดสรุป */
+.sd-hours { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.sd-hour { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; --sd-tone: #4338ca; }
+.sd-hour--soft { --sd-tone: #7c3aed; }
+.sd-hour--hard { --sd-tone: #2563eb; }
+.sd-hour--total { --sd-tone: #0f766e; }
+.sd-hour--ok { border-color: #bbf7d0; background: #f0fdf4; --sd-tone: #16a34a; }
+.sd-hour--wait { border-color: #fde68a; background: #fffbeb; --sd-tone: #d97706; }
+.sd-hour--muted { --sd-tone: #94a3b8; }
+.sd-hour-top { display: flex; align-items: center; justify-content: space-between; color: #475569; font-size: 13px; font-weight: 700; }
+.sd-hour-top .material-icons { color: var(--sd-tone); font-size: 18px; }
+.sd-hour-val { color: #64748b; font-size: 13px; }
+.sd-hour-val b { color: var(--sd-tone); font-size: 24px; font-weight: 800; }
+.sd-hour-bar { height: 6px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+.sd-hour-bar span { display: block; height: 100%; border-radius: inherit; background: var(--sd-tone); }
+.sd-hour-sub { color: #94a3b8; font-size: 12px; }
+
+/* ชั่วโมงอบรม: แถบอนุมัติหลายรายการ */
+.sd-approve { flex-direction: column; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border: 1px solid #c7d2fe; border-radius: 14px; background: #f5f7ff; }
+.sd-approve-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sd-approve-head > .material-icons { color: #4338ca; font-size: 24px; }
+.sd-approve-head > div { flex: 1 1 240px; display: flex; flex-direction: column; }
+.sd-approve-head b { color: #1e1b4b; font-size: 14.5px; }
+.sd-approve-head small { color: #64748b; font-size: 12.5px; }
+.sd-approve-count { padding: 4px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #64748b; font-size: 12.5px; font-weight: 700; }
+.sd-approve-count.is-on { border-color: #4338ca; background: #4338ca; color: #fff; }
+.sd-approve-body { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+.sd-seg { display: inline-flex; flex: 0 0 auto; padding: 3px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.sd-seg-btn { display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border: 0; border-radius: 9px; background: transparent; color: #64748b; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.sd-seg-btn .material-icons { font-size: 17px; }
+.sd-seg-btn--ok.is-on { background: #10b981; color: #fff; }
+.sd-seg-btn--bad.is-on { background: #ef4444; color: #fff; }
+.sd-approve-note { flex: 1 1 260px; min-height: 42px; resize: vertical; padding: 9px 12px !important; font-size: 13px !important; background: #fff; }
+.sd-approve-note.is-required { border-color: #fca5a5 !important; }
+.sd-approve-error { padding: 8px 12px; border: 1px solid #fca5a5; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: 12.5px; font-weight: 600; }
+.sd-approve-error[hidden] { display: none; }
+#training-save-area { margin: -4px 0 16px; text-align: right; }
+.sd-shell .trn-filters { margin-bottom: 14px; }
+.sd-hours-summary { margin-bottom: 16px; }
+
+/* เอกสาร (CV / แบบตอบรับ): ตัวอย่างซ้าย + รายละเอียดขวา */
+.sd-doc { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.sd-doc-preview { min-width: 0; }
+.sd-doc-thumb { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.414; overflow: hidden; padding: 0; border: 1px solid #e2e8f0; border-radius: 12px; background: #f1f5f9; box-shadow: 0 8px 22px -14px rgba(15, 23, 42, 0.45); cursor: pointer; text-decoration: none; }
+.sd-doc-thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.sd-doc-thumb-overlay { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 8px; background: linear-gradient(transparent, rgba(15, 23, 42, 0.72)); color: #fff; font-size: 13px; font-weight: 700; opacity: 0; transition: opacity 0.15s ease; }
+.sd-doc-thumb-overlay .material-icons { font-size: 18px; }
+.sd-doc-thumb:hover .sd-doc-thumb-overlay, .sd-doc-thumb:focus-visible .sd-doc-thumb-overlay { opacity: 1; }
+.sd-doc-thumb-fallback { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #64748b; font-size: 13px; font-weight: 700; }
+.sd-doc-thumb-fallback .material-icons { font-size: 44px; color: #dc2626; }
+.sd-doc-thumb.is-broken img { display: none; }
+.sd-doc-thumb.is-broken .sd-doc-thumb-fallback { display: flex; }
+.sd-doc-info { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.sd-doc-meta { display: flex; flex-direction: column; gap: 6px; }
+.sd-doc-file { display: flex; align-items: center; gap: 6px; color: #0f172a; font-size: 15px; font-weight: 700; word-break: break-word; }
+.sd-doc-file .material-icons { color: #dc2626; font-size: 20px; }
+.sd-doc-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-ocr-reason { font-size: 12.5px; }
+
+/* ปุ่มไปหน้าตรวจ Checklist (ท้ายการ์ดสถานประกอบการ): สีตามผล */
+.sd-ckl-review { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 10px; font-size: 13.5px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: filter 0.15s ease, box-shadow 0.15s ease; }
+.sd-ckl-review .material-icons { font-size: 18px; }
+.sd-ckl-review:hover { filter: brightness(0.96); }
+.sd-ckl-review-sub { margin-left: 4px; padding-left: 8px; border-left: 1px solid currentColor; font-size: 12px; font-weight: 600; opacity: 0.85; }
+.sd-ckl-review--todo { background: linear-gradient(135deg, #312e81 0%, #4338ca 100%); color: #fff; box-shadow: 0 4px 12px -4px rgba(67, 56, 202, 0.55); }
+.sd-ckl-review--todo:hover { box-shadow: 0 6px 16px -4px rgba(67, 56, 202, 0.65); filter: none; }
+.sd-ckl-review--ok { border-color: #86efac; background: #dcfce7; color: #166534; }
+.sd-ckl-review--bad { border-color: #fca5a5; background: #fee2e2; color: #991b1b; }
+.sd-ckl-review--wait { border-color: #fcd34d; background: #fef3c7; color: #92400e; }
+
+/* กล่องดูไฟล์ CV เต็มจอ (แบบ #cv-modal หน้านิสิต) */
+.sd-cv-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(2px); cursor: zoom-out; }
+.sd-cv-modal[hidden] { display: none; }
+.sd-cv-modal-box { position: relative; display: flex; align-items: center; justify-content: center; width: 90%; height: 90%; cursor: default; }
+.sd-cv-modal-box img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; background: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
+.sd-cv-modal-box iframe { width: 100%; height: 100%; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
+.sd-cv-modal-box img[hidden], .sd-cv-modal-box iframe[hidden] { display: none; }
+.sd-cv-modal-tools { position: absolute; top: -42px; right: 0; display: flex; align-items: center; gap: 12px; }
+.sd-cv-modal-tools a, .sd-cv-modal-tools button { display: inline-flex; padding: 0; border: 0; background: none; color: #fff; cursor: pointer; }
+.sd-cv-modal-tools .material-icons { font-size: 30px; }
+
+/* CV (การ์ด .cv-doc ของหน้านิสิต) + ส่วนคอมเมนต์ของอาจารย์ */
+#admin-cv-section a.cv-doc-thumb { display: block; }
+#admin-cv-section .cv-doc-actions .cv-btn { text-decoration: none; }
+.sd-cv-comments { display: flex; flex-direction: column; gap: 8px; padding-top: 20px; border-top: 1px solid #e2e8f0; }
+.sd-cv-comments .sd-subtitle { margin: 0; }
+.sd-comments { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow: auto; }
+.sd-comment { padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.sd-comment--old { background: #f8fafc; }
+.sd-comment-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: #64748b; font-size: 12.5px; }
+.sd-comment-head strong { color: #334155; }
+.sd-comment-tag { margin-left: 4px; padding: 0 7px; border: 1px solid #cbd5e1; border-radius: 999px; background: #f1f5f9; font-size: 11px; }
+.sd-comment-text { margin-top: 4px; color: #1e293b; font-size: 14px; white-space: pre-wrap; }
+.sd-link-danger { border: 0; background: none; color: #dc2626; font-family: inherit; font-size: 12px; cursor: pointer; }
+.sd-comment-form { display: flex; flex-direction: column; gap: 6px; }
+.sd-comment-form label { color: #334155; font-size: 13.5px; font-weight: 700; }
+.sd-comment-form label small { color: #64748b; font-weight: 500; }
+.sd-comment-form textarea { width: 100%; resize: vertical; font-size: 14px !important; }
+.sd-comment-form .sd-btn { align-self: flex-end; }
+
+/* แบบตอบรับ: เอกสารซ้าย (พื้นฟ้าอ่อน) + รายละเอียดขวา */
+.sd-acc { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); overflow: hidden; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; }
+.sd-acc-doc { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px 20px; border-right: 1px solid #e2e8f0; background: #f5f8ff; }
+.sd-acc-thumb { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.414; overflow: hidden; padding: 0; border: 1px solid #e2e8f0 !important; border-radius: 12px; background: #fff; box-shadow: 0 14px 28px -16px rgba(15, 23, 42, 0.35); cursor: pointer; outline: none; text-decoration: none; transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.sd-acc-thumb:hover { transform: translateY(-3px); box-shadow: 0 20px 30px -16px rgba(15, 23, 42, 0.4); }
+.sd-acc-thumb:focus-visible { box-shadow: 0 0 0 3px #93c5fd; }
+.sd-acc-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.sd-acc-thumb-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: rgba(15, 23, 42, 0.45); color: #fff; font-size: 14px; font-weight: 700; opacity: 0; transition: opacity 0.15s ease; }
+.sd-acc-thumb:hover .sd-acc-thumb-overlay, .sd-acc-thumb:focus-visible .sd-acc-thumb-overlay { opacity: 1; }
+.sd-acc-thumb-fallback { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #64748b; font-size: 13px; font-weight: 700; }
+.sd-acc-thumb-fallback .material-icons { font-size: 44px; color: #dc2626; }
+.sd-acc-thumb.is-broken img { display: none; }
+.sd-acc-thumb.is-broken .sd-acc-thumb-fallback { display: flex; }
+.sd-acc-doc-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; }
+.sd-acc-doc-btns .cv-btn { flex: 1 1 110px; justify-content: center; text-decoration: none; }
+
+.sd-acc-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 24px 28px; }
+.sd-acc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9; }
+.sd-acc-head-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sd-acc-kicker { color: #64748b; font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.sd-acc-head .sd-plc-name { font-size: 19px; }
+.sd-acc-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: #64748b; font-size: 13px; }
+.sd-acc-file .material-icons { color: #dc2626; font-size: 17px; }
+.sd-dot { color: #cbd5e1; }
+.sd-acc-head > .sd-chip { font-size: 13px; padding: 5px 12px; }
+
+.sd-acc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.sd-acc-card { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
+.sd-acc-card-title { display: flex; align-items: center; gap: 6px; color: #1e293b; font-size: 14px; font-weight: 800; }
+.sd-acc-card-title .material-icons { color: #4338ca; font-size: 19px; }
+.sd-acc-card-note { margin: auto 0 0; color: #94a3b8; font-size: 11.5px; }
+
+/* ขั้นตอนการอนุมัติ: แนวตั้ง มีเส้นเชื่อม */
+.sd-vsteps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.sd-vstep { position: relative; display: flex; gap: 12px; padding-bottom: 16px; }
+.sd-vstep:last-child { padding-bottom: 0; }
+.sd-vstep:not(:last-child)::before { content: ""; position: absolute; top: 30px; bottom: 2px; left: 14px; width: 2px; border-radius: 2px; background: #e2e8f0; }
+.sd-vstep--done:not(:last-child)::before { background: #a7f3d0; }
+.sd-vstep-dot { position: relative; z-index: 1; flex: 0 0 auto; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 999px; background: #e2e8f0; color: #64748b; }
+.sd-vstep-dot .material-icons { font-size: 17px; }
+.sd-vstep--done .sd-vstep-dot { background: #10b981; color: #fff; }
+.sd-vstep--now .sd-vstep-dot { background: #f59e0b; color: #fff; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18); }
+.sd-vstep--bad .sd-vstep-dot { background: #ef4444; color: #fff; }
+.sd-vstep-text { min-width: 0; display: flex; flex-direction: column; padding-top: 4px; }
+.sd-vstep-text b { color: #0f172a; font-size: 13.5px; line-height: 1.35; }
+.sd-vstep-text small { color: #64748b; font-size: 12px; word-break: break-word; }
+.sd-vstep--now .sd-vstep-text b { color: #b45309; }
+.sd-vstep--bad .sd-vstep-text b { color: #b91c1c; }
+.sd-vstep--todo .sd-vstep-text b { color: #94a3b8; }
+
+/* ผล AI OCR */
+.sd-ocr { display: flex; flex-direction: column; gap: 8px; --sd-tone: #64748b; }
+.sd-ocr--ok { --sd-tone: #10b981; }
+.sd-ocr--bad { --sd-tone: #ef4444; }
+.sd-ocr--warn { --sd-tone: #d97706; }
+.sd-ocr-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sd-ocr-row b { color: var(--sd-tone); font-size: 18px; font-weight: 800; }
+.sd-ocr-row span { color: #475569; font-size: 12.5px; font-weight: 600; }
+.sd-ocr-bar { height: 8px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+.sd-ocr-bar span { display: block; height: 100%; border-radius: inherit; background: var(--sd-tone); }
+.sd-ocr-reason { margin: 0; color: #334155; font-size: 13px; line-height: 1.55; }
+.sd-ocr-empty { display: flex; flex-direction: column; gap: 2px; }
+.sd-ocr-empty b { color: #334155; font-size: 15px; }
+.sd-ocr-empty small { color: #64748b; font-size: 12.5px; }
+
+.sd-callout { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
+.sd-callout > .material-icons { font-size: 26px; }
+.sd-callout-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sd-callout-text b { font-size: 14px; }
+.sd-callout-text small { font-size: 12.5px; }
+.sd-callout--wait { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+.sd-callout--wait > .material-icons { color: #d97706; }
+.sd-callout--info { border-color: #c7d2fe; background: #eef2ff; color: #3730a3; }
+.sd-callout--info > .material-icons { color: #4338ca; }
+.sd-callout--ok { border-color: #6ee7b7; background: #ecfdf5; color: #065f46; }
+.sd-callout--ok > .material-icons { color: #059669; }
+.sd-callout--bad { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+.sd-callout--bad > .material-icons { color: #dc2626; }
+
+/* ข้อมูลสถานประกอบการ */
+.sd-plc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.sd-plc-head > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sd-plc-name { color: #0f172a; font-size: 17px; font-weight: 800; line-height: 1.35; word-break: break-word; }
+.sd-info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sd-info { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+.sd-info--full { grid-column: 1 / -1; }
+.sd-info > .material-icons { color: #4338ca; font-size: 20px; }
+.sd-info > div { min-width: 0; display: flex; flex-direction: column; }
+.sd-info small { color: #64748b; font-size: 12px; }
+.sd-info b { color: #0f172a; font-size: 14px; font-weight: 600; word-break: break-word; }
+
+/* สรุปความพร้อม */
+.sd-ready-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sd-ready-head > div:first-child { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sd-ready-score { display: flex; flex-direction: column; align-items: flex-end; }
+.sd-ready-score b { color: #4338ca; font-size: 28px; font-weight: 800; line-height: 1; }
+.sd-ready-score small { color: #64748b; font-size: 12px; }
+.sd-ready-bar { height: 8px; margin: 14px 0 16px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+.sd-ready-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #22c55e, #16a34a); }
+.sd-ready-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.sd-ready { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; font-family: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; --sd-tone: #94a3b8; }
+.sd-ready:hover { border-color: #c7d2fe; box-shadow: 0 6px 16px -12px rgba(67, 56, 202, 0.5); }
+.sd-ready--ok { --sd-tone: #16a34a; }
+.sd-ready--wait { --sd-tone: #d97706; }
+.sd-ready--bad { --sd-tone: #dc2626; }
+.sd-ready-icon { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: #f1f5f9; color: #475569; }
+.sd-ready-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sd-ready-text small { color: #64748b; font-size: 12px; }
+.sd-ready-text b { color: #0f172a; font-size: 14px; font-weight: 700; word-break: break-word; }
+.sd-ready-state { color: var(--sd-tone); font-size: 22px !important; }
+
+@media (max-width: 1100px) {
+  .sd-hours { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sd-acc-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+  .sd-acc { grid-template-columns: 1fr; }
+  .sd-acc-doc { border-right: 0; border-bottom: 1px solid #e2e8f0; }
+  .sd-acc-thumb { max-width: 260px; }
+  .sd-acc-main { padding: 20px; }
+}
+@media (max-width: 760px) {
+  .sd-doc { grid-template-columns: 1fr; }
+  .sd-doc-preview { max-width: 280px; margin: 0 auto; width: 100%; }
+  .sd-info-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .sd-hours { grid-template-columns: 1fr; }
+}
+
+/* =========================================================
+   admin-dashboard: อาจารย์รายวิชาฝึกงานแยกตามสาขา (การ์ดต่อสาขา)
+   ========================================================= */
+.ci-section { margin-top: 20px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc; }
+.ci-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 14px; }
+.ci-section-icon { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: #eef2ff; color: #4338ca; font-size: 20px; }
+.ci-section-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; }
+.ci-section-text b { color: #1e293b; font-size: 14px; font-weight: 800; }
+.ci-section-text small { color: #64748b; font-size: 12.5px; }
+.ci-count { padding: 4px 12px; border: 1px solid #fde68a; border-radius: 999px; background: #fffbeb; color: #b45309; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.ci-count.is-complete { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+
+#cfg-course-instructors.ci-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.ci-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid #e2e8f0; border-left: 3px solid #cbd5e1; border-radius: 12px; background: #fff; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.ci-card:focus-within { border-color: #a5b4fc; border-left-color: #4338ca; box-shadow: 0 6px 16px -12px rgba(67, 56, 202, 0.6); }
+.ci-card.is-filled { border-left-color: #22c55e; }
+.ci-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ci-code { flex: 0 0 auto; padding: 1px 8px; border-radius: 6px; background: #eef2ff; color: #4338ca; font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; }
+.ci-major { flex: 1; min-width: 0; overflow: hidden; color: #1e1b4b; font-size: 13.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.ci-state .material-icons { font-size: 18px; color: #cbd5e1; }
+.ci-card.is-filled .ci-state .material-icons { color: #22c55e; }
+.ci-field { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: text; transition: border-color 0.15s ease, background 0.15s ease; }
+.ci-field:focus-within { border-color: #6366f1; background: #fff; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12); }
+.ci-field .material-icons { flex: 0 0 auto; color: #94a3b8; font-size: 18px; }
+.ci-field:focus-within .material-icons { color: #4338ca; }
+#cfg-course-instructors .ci-field input { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; color: #0f172a; font-family: inherit; font-size: 13.5px; }
+#cfg-course-instructors .ci-field input::placeholder { color: #94a3b8; }

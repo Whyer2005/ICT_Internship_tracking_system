@@ -22,7 +22,8 @@ const urlParams = new URLSearchParams(window.location.search);
 const studentId = urlParams.get('id');
 
 if (!studentId) {
-  document.getElementById('student-header-name').textContent = 'ไม่พบ ID นิสิต';
+  const nameEl = document.getElementById('sd-side-name');
+  if (nameEl) nameEl.textContent = 'ไม่พบ ID นิสิต';
 }
 
 let currentUserRole = null;
@@ -60,23 +61,13 @@ async function initStudentDetail() {
         activeRole === 'STAFF' ||
         activeRoleMode === 'FACULTY_STAFF'
       );
-
-      const backBtn = document.querySelector('a[href*="dashboard"]');
-      if (backBtn) {
-        if (isActingAsAdvisor) {
-          backBtn.href = '/advisor-dashboard';
-          backBtn.innerHTML = '<span class="material-icons" style="font-size:18px;">arrow_back</span> กลับหน้า Dashboard ที่ปรึกษา';
-        } else {
-          backBtn.href = '/admin-dashboard';
-          backBtn.innerHTML = '<span class="material-icons" style="font-size:18px;">arrow_back</span> กลับหน้า Dashboard ภาพรวม';
-        }
-      }
     }
 
     const res = await fetch(`/api/admin/students/${studentId}`);
     const data = await res.json();
     if (!data.success) {
-      document.getElementById('student-header-name').textContent = 'ไม่พบข้อมูลนิสิต';
+      const nameEl = document.getElementById('sd-side-name');
+      if (nameEl) nameEl.textContent = 'ไม่พบข้อมูลนิสิต';
       return;
     }
 
@@ -85,11 +76,12 @@ async function initStudentDetail() {
     renderCv(data.cv, data.cvComments, data.canCommentCv);
     renderCompanies(data.companies, data.acceptanceWorkflow);
     renderSubmissions(data.companies);
-    renderPlacement(data.placement);
+    renderPlacement(data.placement, data);
     renderAcceptanceFormReview(data.acceptanceWorkflow);
     renderDocumentSummary(data);
     renderCoopSummary(data.coop);
     applyStudentPathLayout(data);
+    updateDetailNav(data);
     loadCohortInfo(studentId);
 
     // Multi-round history (SCRUM-73)
@@ -139,12 +131,6 @@ async function initStudentDetail() {
       }
     }
 
-    const btnGoToChecklist = document.getElementById('btn-goto-checklist-review') as HTMLAnchorElement | null;
-    if (btnGoToChecklist) {
-      btnGoToChecklist.href = `/advisor-checklist-review?studentId=${studentId}`;
-      btnGoToChecklist.innerHTML = `<span class="material-icons" style="font-size:18px;">${isActingAsAdvisor ? 'fact_check' : 'visibility'}</span> ${isActingAsAdvisor ? 'ตรวจประเมิน Checklist &amp; แบบตอบรับ' : 'ดูแบบประเมิน Checklist (อ่านอย่างเดียว)'}`;
-    }
-
     const trainingApproval = document.getElementById('training-approval-area');
     const trainingSave = document.getElementById('training-save-area');
     if (!isActingAsCourseAdmin) {
@@ -192,6 +178,14 @@ async function loadCohortInfo(studentId) {
       ? `รหัส ${info.cohortCode}${info.classYear ? ` · ปี ${info.classYear}` : ''}${info.cohortStatus === 'ARCHIVED' ? ` (ปิดรุ่นแล้ว${info.cohortAcademicYear ? ` · ปีการศึกษา ${info.cohortAcademicYear}` : ''})` :(info.cohortStatus ? '' : ' (ยังไม่มีในระบบ)')}`
       : '-';
     const w = info.window;
+    // วันเริ่ม/สิ้นสุดฝึกงาน (ตามรอบออกฝึกที่เจ้าหน้าที่กำหนด) → ช่องในการ์ดข้อมูลการฝึกงาน
+    const startEl = document.getElementById('d-internship-start');
+    const endEl = document.getElementById('d-internship-end');
+    if (startEl) startEl.value = w && w.internStartDate ? fmtWindowDate(w.internStartDate) : '';
+    if (endEl) endEl.value = w && w.internEndDate ? fmtWindowDate(w.internEndDate) : '';
+    // ช่วงเวลาฝึกงานในการ์ดสถานประกอบการ → วาดการ์ดซ้ำเมื่อได้วันที่
+    cohortWindowDates = w && w.internStartDate && w.internEndDate ? { start: w.internStartDate, end: w.internEndDate } : null;
+    if (lastPlacementArgs) renderPlacement(...lastPlacementArgs);
     const windowText = w
       ? `${w.term}${w.termType === 'SUMMER' ? ' (Summer)' : ''}${w.cohortCode !== info.cohortCode ? ` · รอบของรุ่น ${w.cohortCode}` : ''}
          <span style="font-size:11.5px; font-weight:600; color:#4338CA;"> — ${w.statusLabel}</span>
@@ -271,6 +265,19 @@ function renderProfile(s) {
     const img = document.getElementById('student-photo');
     img.src = s.profileImageUrl;
     img.style.display = 'block';
+    const ph = document.querySelector('.sd-photo-ph');
+    if (ph) ph.style.display = 'none';
+  }
+
+  // หัว sidebar: รูป + ชื่อ + รหัส/สาขา
+  setText('sd-side-name', s.nameTh || '-');
+  setText('sd-side-code', [s.studentCode, s.major ? ictMajorFullName(s.major) : ''].filter(Boolean).join(' · '));
+  const sidePhoto = document.getElementById('sd-side-photo');
+  const sidePh = document.getElementById('sd-side-photo-ph');
+  if (sidePhoto && s.profileImageUrl) {
+    sidePhoto.src = s.profileImageUrl;
+    sidePhoto.hidden = false;
+    if (sidePh) sidePh.hidden = true;
   }
   document.getElementById('student-detail-advisor').value = s.advisorName || '';
   document.getElementById('d-nameTh').value = s.nameTh || '';
@@ -283,6 +290,26 @@ function renderProfile(s) {
   document.getElementById('d-phone').value = s.phone || '';
   const elLine = document.getElementById('d-lineId'); if (elLine) elLine.value = s.lineId || '';
   const elFb = document.getElementById('d-facebook'); if (elFb) elFb.value = s.facebook || '';
+
+  // ข้อมูลที่เหลือของนิสิต (ช่องว่าง = "-")
+  setValue('d-curriculum', s.curriculum || '-');
+  setValue('d-faculty', s.faculty || 'คณะเทคโนโลยีสารสนเทศและการสื่อสาร');
+  setValue('d-student-status', s.studentStatus || '-');
+  const term = s.semester === 'SUMMER' ? 'ภาคฤดูร้อน' : s.semester ? `ภาคเรียนที่ ${s.semester}` : '';
+  setValue('d-term', [term, s.academicYear ? `ปีการศึกษา ${s.academicYear}` : ''].filter(Boolean).join(' / ') || '-');
+  setValue('d-internship-type', s.internshipType === 'RETEST' ? 'ตกค้าง (RETEST)' : 'ฝึกรอบแรก (NEW)');
+
+  // ข้อมูลผลงาน + ลิงก์ที่พบในข้อความ (textarea กดลิงก์ไม่ได้ → แสดงเป็นลิงก์ใต้ช่อง แบบหน้านิสิต)
+  setValue('d-other', s.otherInfo || '');
+  const linksBox = document.getElementById('d-other-links');
+  if (linksBox) {
+    const urls = window.IctText && s.otherInfo ? window.IctText.extractUrls(s.otherInfo) : [];
+    linksBox.hidden = urls.length === 0;
+    linksBox.innerHTML = urls.length
+      ? `<span class="student-profile-links-label"><span class="material-icons" aria-hidden="true">link</span>ลิงก์ในข้อความ:</span>`
+        + urls.map((u) => window.IctText.linkify(u)).join('')
+      : '';
+  }
 }
 
 // ==========================================
@@ -308,6 +335,7 @@ function renderTrainings(trainings, summary) {
   if (summaryEl) {
     summaryEl.textContent = `Soft: ${summary.approvedSoft}/${summary.totalSoft} ชม. | Hard: ${summary.approvedHard}/${summary.totalHard} ชม.`;
   }
+  renderTrainingHours(summary, currentTrainings);
 
   // หัวคอลัมน์สถานะ: อาจารย์ประจำวิชามีช่องเลือกทั้งหมด
   if (colHeader) {
@@ -319,6 +347,10 @@ function renderTrainings(trainings, summary) {
       : 'สถานะ';
   }
 
+  // รายการที่เลือกไว้ (ข้ามหน้าได้) — ตัดรายการที่ไม่มีแล้วออกเมื่อข้อมูลโหลดใหม่
+  const ids = new Set(currentTrainings.map((t) => String(t.id)));
+  [...selectedTrainingIds].forEach((id) => { if (!ids.has(id)) selectedTrainingIds.delete(id); });
+
   if (!currentTrainings.length) {
     tbody.innerHTML = `<tr class="trn-empty-row"><td colspan="7"><div class="trn-empty">
       <span class="material-icons">school</span>
@@ -326,6 +358,7 @@ function renderTrainings(trainings, summary) {
     </div></td></tr>`;
     if (approvalArea) approvalArea.style.display = 'none';
     if (saveArea) saveArea.style.display = 'none';
+    renderAdminTrainingsPagination(0, 1, 0, 0);
     return;
   }
 
@@ -335,26 +368,208 @@ function renderTrainings(trainings, summary) {
   if (approvalArea) approvalArea.style.display = showBulk ? 'flex' : 'none';
   if (saveArea) saveArea.style.display = showBulk ? 'block' : 'none';
 
-  tbody.innerHTML = currentTrainings.map((t, idx) => {
-    // checkbox เฉพาะรายการที่นิสิตอัปโหลดเอง (กิจกรรมคณะ/นำเข้า เปลี่ยนสถานะไม่ได้)
-    const checkbox = (isActingAsCourseAdmin && !isFacultyTraining(t))
-      ? `<input type="checkbox" class="training-cert-checkbox" data-id="${t.id}" aria-label="เลือกรายการนี้" style="width:16px; height:16px; cursor:pointer; accent-color:#2563eb;" />`
-      : '';
-    return window.TrainingView.rowHtml(t, idx + 1, { viewOnclick: `openAdminTrainingDetail(${t.id})`, statusPrefixHtml: checkbox });
-  }).join('');
+  renderAdminTrainingsPage();
+  if (isActingAsCourseAdmin) bindTrainingBatchUi();
+}
 
-  // ผูกการทำงาน Checkbox เลือกทั้งหมด (Select All) เฉพาะ Course Admin
+// ===== ตารางชั่วโมงอบรม: ค้นหา/ตัวกรอง + แบ่งหน้า (แบบเดียวกับหน้านิสิต status_all.ts) =====
+const ADMIN_TRAININGS_PAGE_SIZE = 9;
+let adminTrainingsPage = 1;
+const selectedTrainingIds = new Set();
+
+window.onAdminTrainingFilterChange = function() {
+  adminTrainingsPage = 1;
+  renderAdminTrainingsPage();
+};
+
+window.goAdminTrainingsPage = function(page) {
+  adminTrainingsPage = page;
+  renderAdminTrainingsPage();
+};
+
+function renderAdminTrainingsPage() {
+  const tbody = document.getElementById('admin-trainings-tbody');
+  if (!tbody || !currentTrainings.length) return;
+  const val = (id) => (document.getElementById(id)?.value || '').trim();
+  const f = { q: val('sd-trn-search').toLowerCase(), type: val('sd-trn-type'), source: val('sd-trn-source'), status: val('sd-trn-status') };
+
+  const rows = currentTrainings
+    .map((t, i) => ({ t, v: window.TrainingView.view(t), order: i + 1 }))
+    .filter(({ t, v }) =>
+      (!f.q || `${v.title} ${v.sub} ${t.title || ''}`.toLowerCase().includes(f.q)) &&
+      (!f.type || (f.type === 'HARD' ? t.skillType === 'HARD' : t.skillType !== 'HARD')) &&
+      (!f.source || v.sourceKey === f.source) &&
+      (!f.status || v.statusKey === f.status));
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / ADMIN_TRAININGS_PAGE_SIZE));
+  adminTrainingsPage = Math.min(Math.max(1, adminTrainingsPage), totalPages);
+  const start = (adminTrainingsPage - 1) * ADMIN_TRAININGS_PAGE_SIZE;
+  const pageItems = rows.slice(start, start + ADMIN_TRAININGS_PAGE_SIZE);
+
+  tbody.innerHTML = rows.length
+    ? pageItems.map(({ t, order }) => {
+        // checkbox เฉพาะรายการที่นิสิตอัปโหลดเอง (กิจกรรมคณะ/นำเข้า เปลี่ยนสถานะไม่ได้)
+        const checkbox = (isActingAsCourseAdmin && !isFacultyTraining(t))
+          ? `<input type="checkbox" class="training-cert-checkbox" data-id="${t.id}" ${selectedTrainingIds.has(String(t.id)) ? 'checked' : ''} aria-label="เลือกรายการนี้" style="width:16px; height:16px; cursor:pointer; accent-color:#2563eb;" />`
+          : '';
+        return window.TrainingView.rowHtml(t, order, { viewOnclick: `openAdminTrainingDetail(${t.id})`, statusPrefixHtml: checkbox });
+      }).join('')
+    : `<tr class="trn-empty-row"><td colspan="7"><div class="trn-empty">
+        <span class="material-icons">filter_alt_off</span>
+        <div class="trn-empty-title">ไม่พบรายการที่ตรงกับตัวกรอง</div>
+      </div></td></tr>`;
+
+  // เลือก/เลือกทั้งหมด (เฉพาะรายการในหน้านี้) — เก็บใน selectedTrainingIds เพื่อให้เลือกข้ามหน้าได้
   if (isActingAsCourseAdmin) {
+    const boxes = [...tbody.querySelectorAll('.training-cert-checkbox')];
+    boxes.forEach((cb) => cb.addEventListener('change', () => {
+      if (cb.checked) selectedTrainingIds.add(cb.dataset.id); else selectedTrainingIds.delete(cb.dataset.id);
+      syncTrainingSelectAll(boxes);
+      refreshTrainingBatchUi();
+    }));
     const selectAll = document.getElementById('training-select-all');
     if (selectAll) {
-      selectAll.checked = false;
       selectAll.onchange = function() {
-        document.querySelectorAll('.training-cert-checkbox').forEach(cb => {
+        boxes.forEach((cb) => {
           cb.checked = selectAll.checked;
+          if (cb.checked) selectedTrainingIds.add(cb.dataset.id); else selectedTrainingIds.delete(cb.dataset.id);
         });
+        refreshTrainingBatchUi();
       };
     }
+    syncTrainingSelectAll(boxes);
+    refreshTrainingBatchUi();
   }
+
+  renderAdminTrainingsPagination(rows.length, totalPages, start, pageItems.length);
+}
+
+function syncTrainingSelectAll(boxes) {
+  const selectAll = document.getElementById('training-select-all');
+  if (!selectAll) return;
+  const on = boxes.filter((cb) => cb.checked).length;
+  selectAll.checked = boxes.length > 0 && on === boxes.length;
+  selectAll.indeterminate = on > 0 && on < boxes.length;
+}
+
+function renderAdminTrainingsPagination(total, totalPages, start, shown) {
+  const bar = document.getElementById('sd-trainings-pagination');
+  if (!bar) return;
+  if (total === 0) {
+    bar.innerHTML = '';
+    bar.style.display = 'none';
+    return;
+  }
+  bar.style.display = '';
+  const navBtn = (label, target, disabled, iconFirst) => {
+    const icon = `<span class="material-icons">${iconFirst ? 'chevron_left' : 'chevron_right'}</span>`;
+    return `<button type="button" class="trn-page-btn trn-page-nav" ${disabled ? 'disabled' : `onclick="goAdminTrainingsPage(${target})"`}>${iconFirst ? icon + label : label + icon}</button>`;
+  };
+  let pages = '';
+  for (let p = 1; p <= totalPages; p++) {
+    const active = p === adminTrainingsPage;
+    pages += `<button type="button" class="trn-page-btn${active ? ' is-active' : ''}" ${active ? 'aria-current="page"' : `onclick="goAdminTrainingsPage(${p})"`}>${p}</button>`;
+  }
+  bar.innerHTML = `
+    <div class="trn-foot-count">
+      <span class="trn-dot trn-dot--green"></span>
+      แสดงผล <b>${start + 1}–${start + shown}</b> จากทั้งหมด <b>${total}</b> รายการ
+    </div>
+    ${totalPages > 1 ? `<div class="trn-pages">
+      ${navBtn('ก่อนหน้า', adminTrainingsPage - 1, adminTrainingsPage <= 1, true)}
+      ${pages}
+      ${navBtn('ถัดไป', adminTrainingsPage + 1, adminTrainingsPage >= totalPages, false)}
+    </div>` : ''}
+  `;
+}
+
+// การ์ดสรุปชั่วโมง (นับเฉพาะที่ "ผ่าน") + จำนวนรายการรอตรวจ
+function renderTrainingHours(summary, trainings) {
+  const box = document.getElementById('sd-hours');
+  if (!box || !summary) return;
+  // การ์ดแบบเดียวกับหน้านิสิต (renderTrainingSummary ใน status_all.ts — class .trn-stat)
+  const SOFT = 12, HARD = 18, TOTAL = 30;
+  const soft = Number(summary.approvedSoft) || 0;
+  const hard = Number(summary.approvedHard) || 0;
+  const total = soft + hard;
+  const pendingHours = (trainings || []).filter((t) => t.status !== 'APPROVED' && t.status !== 'REJECTED')
+    .reduce((s, t) => s + (Number(t.hours) || 0), 0);
+  const passed = soft >= SOFT && hard >= HARD;
+  const pct = (v, max) => (max > 0 ? Math.min(100, Math.round((v / max) * 100)) : 0);
+  // ภาพรวม: นับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น กัน Soft เกินไปชดเชย Hard ที่ยังขาด
+  const totalCapped = Math.min(soft, SOFT) + Math.min(hard, HARD);
+  const bar = (v, max, tone) => `<div class="trn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${v}"><span class="trn-bar-fill trn-bar-fill--${tone}" style="width:${pct(v, max)}%"></span></div>`;
+  const skillCard = (label, tone, value, max, hint) => `
+    <div class="trn-stat">
+      <div class="trn-stat-head">
+        <span class="trn-stat-label"><span class="trn-dot trn-dot--${tone}"></span>${label}</span>
+        <span class="trn-badge trn-badge--${value >= max ? 'pass' : 'muted'}">${value >= max ? '<span class="material-icons">check</span>ครบเกณฑ์' : `ขาดอีก ${max - value} ชม.`}</span>
+      </div>
+      <div class="trn-stat-value">${value}<span class="trn-stat-unit">/ เกณฑ์ ${max} ชม.</span></div>
+      <div class="trn-stat-row"><span>ความคืบหน้า</span><span class="trn-stat-pct trn-stat-pct--${tone}">${pct(value, max)}%</span></div>
+      ${bar(value, max, tone)}
+      <div class="trn-stat-hint">${hint}</div>
+    </div>`;
+
+  box.className = 'trn-summary sd-hours-summary';
+  box.innerHTML = `
+    <div class="trn-stat trn-stat--total">
+      <div class="trn-stat-head">
+        <span class="trn-stat-label"><span class="trn-dot trn-dot--green"></span>ชั่วโมงรวมสะสม</span>
+        <span class="trn-badge trn-badge--${passed ? 'pass' : 'warn'}">${passed ? '<span class="material-icons">check</span>ผ่านเกณฑ์' : 'ยังไม่ผ่านเกณฑ์'}</span>
+      </div>
+      <div class="trn-stat-value">${total}<span class="trn-stat-unit">/ เกณฑ์ ${TOTAL} ชม.</span></div>
+      <div class="trn-stat-row"><span>ความคืบหน้าภาพรวม</span><span class="trn-stat-pct trn-stat-pct--green">${pct(totalCapped, TOTAL)}%</span></div>
+      ${bar(totalCapped, TOTAL, 'green')}
+      <div class="trn-stat-hint">${pendingHours > 0 ? `มีอีก ${pendingHours} ชม. รออาจารย์ตรวจ (ยังไม่นับรวม)` : `ต้องผ่าน Soft ${SOFT} และ Hard ${HARD} ชม. ก่อนยื่นฝึกงาน`}</div>
+    </div>
+    ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
+    ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
+  `;
+}
+
+// แถบอนุมัติหลายรายการ: ปุ่มเลือกผล (ผ่าน/ไม่ผ่าน) — ผูกครั้งเดียว
+function bindTrainingBatchUi() {
+  const area = document.getElementById('training-approval-area');
+  if (!area || area.dataset.bound) return;
+  area.dataset.bound = '1';
+  const hidden = document.getElementById('training-batch-status');
+  area.querySelectorAll('[data-batch-status]').forEach((btn) => btn.addEventListener('click', () => {
+    if (hidden) hidden.value = btn.dataset.batchStatus;
+    area.querySelectorAll('[data-batch-status]').forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    refreshTrainingBatchUi();
+  }));
+  const note = document.getElementById('training-batch-note');
+  if (note) note.addEventListener('input', refreshTrainingBatchUi);
+}
+
+// จำนวนที่เลือก + เปิด/ปิดปุ่มบันทึก (ไม่ผ่าน = ต้องมีคอมเมนต์)
+function refreshTrainingBatchUi() {
+  const count = selectedTrainingIds.size;
+  const status = document.getElementById('training-batch-status')?.value || 'APPROVED';
+  const note = document.getElementById('training-batch-note');
+  const needNote = status === 'REJECTED' && !(note?.value || '').trim();
+  const countEl = document.getElementById('training-selected-count');
+  if (countEl) {
+    countEl.textContent = count ? `เลือกแล้ว ${count} รายการ` : 'ยังไม่ได้เลือก';
+    countEl.classList.toggle('is-on', count > 0);
+  }
+  if (note) note.classList.toggle('is-required', status === 'REJECTED' && needNote);
+  const btn = document.getElementById('training-batch-save');
+  if (btn && !btn.dataset.busy) {
+    btn.disabled = count === 0 || needNote;
+    btn.className = `sd-btn ${status === 'REJECTED' ? 'sd-btn--bad' : 'sd-btn--ok'}`;
+    btn.innerHTML = `<span class="material-icons">save</span> ${status === 'REJECTED' ? 'บันทึก "ไม่ผ่าน"' : 'บันทึก "ผ่าน"'}${count ? ` (${count} รายการ)` : ''}`;
+  }
+}
+
+function sdToast(message, type) {
+  if (window.IctAcceptanceReview && window.IctAcceptanceReview.toast) window.IctAcceptanceReview.toast(message, type);
+  else alert(message);
 }
 
 // หน้าต่างรายละเอียด (เหมือนฝั่งนิสิต) + อาจารย์ประจำวิชาตัดสิน ผ่าน/ไม่ผ่าน ได้ทันที
@@ -414,16 +629,31 @@ window.saveBatchTrainingStatus = async function() {
   const noteEl = document.getElementById('training-batch-note');
   const targetStatus = statusSelect ? statusSelect.value : 'APPROVED';
   const note = noteEl ? noteEl.value.trim() : '';
+  const errEl = document.getElementById('training-batch-error');
+  const saveBtn = document.getElementById('training-batch-save');
+  const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.hidden = !msg; } };
+  showErr('');
 
   // ดึงเฉพาะ Checkbox รายการที่อาจารย์ติ๊กเลือก
-  const selectedCheckboxes = document.querySelectorAll('.training-cert-checkbox:checked');
+  // รายการที่เลือกไว้ทุกหน้า (selectedTrainingIds)
+  const selectedCheckboxes = [...selectedTrainingIds].map((id) => ({ dataset: { id } }));
   if (selectedCheckboxes.length === 0) {
-    alert('กรุณาติ๊ก Checkbox เลือกรายการที่ต้องการเปลี่ยนสถานะอย่างน้อย 1 รายการ');
+    showErr('กรุณาติ๊กเลือกรายการในตารางอย่างน้อย 1 รายการ');
+    return;
+  }
+  if (targetStatus === 'REJECTED' && !note) {
+    showErr('กรุณาระบุเหตุผลที่ไม่ผ่าน ให้นิสิตรู้ว่าต้องแก้อะไร');
+    noteEl?.focus();
     return;
   }
 
   let successCount = 0;
   let failCount = 0;
+  if (saveBtn) {
+    saveBtn.dataset.busy = '1';
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="material-icons sd-spin">autorenew</span> กำลังบันทึก...';
+  }
 
   for (const cb of selectedCheckboxes) {
     const trainingId = cb.dataset.id;
@@ -436,6 +666,7 @@ window.saveBatchTrainingStatus = async function() {
       const data = await res.json();
       if (data.success) {
         successCount++;
+        selectedTrainingIds.delete(String(trainingId));
       } else {
         failCount++;
       }
@@ -444,12 +675,16 @@ window.saveBatchTrainingStatus = async function() {
     }
   }
 
+  if (saveBtn) delete saveBtn.dataset.busy;
   const statusLabel = targetStatus === 'APPROVED' ? 'ผ่าน (อนุมัติ)' : 'ไม่ผ่าน';
   if (successCount > 0) {
-    alert(`✅ บันทึกสถานะ "${statusLabel}" สำหรับ ${successCount} รายการที่เลือกเรียบร้อยแล้ว`);
+    sdToast(`บันทึกสถานะ "${statusLabel}" ${successCount} รายการแล้ว${failCount ? ` (ไม่สำเร็จ ${failCount} รายการ)` : ''}`, failCount ? 'error' : 'ok');
+    if (noteEl && !failCount) noteEl.value = '';
+    // เหลือเฉพาะรายการที่บันทึกไม่สำเร็จ ให้กดบันทึกซ้ำได้
     initStudentDetail();
   } else {
-    alert('เกิดข้อผิดพลาดในการอัปเดต');
+    showErr('บันทึกไม่สำเร็จ กรุณาลองใหม่');
+    refreshTrainingBatchUi();
   }
 };
 
@@ -459,7 +694,7 @@ window.saveBatchTrainingStatus = async function() {
 function renderCv(cv, comments, canComment) {
   const section = document.getElementById('admin-cv-section');
   if (!cv) {
-    section.innerHTML = '<p class="text-gray-400 text-center py-4">นิสิตยังไม่ได้อัปโหลด CV</p>';
+    section.innerHTML = sdEmpty('description', 'นิสิตยังไม่ได้อัปโหลด CV', 'เมื่อนิสิตอัปโหลด Resume จะแสดงตัวอย่างและช่องคอมเมนต์ที่นี่');
     return;
   }
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -467,52 +702,167 @@ function renderCv(cv, comments, canComment) {
   const list = Array.isArray(comments) ? comments : [];
 
   // CV ไม่มีการอนุมัติแล้ว — อาจารย์คอมเมนต์อย่างเดียว (นิสิตอ่านอย่างเดียว)
+  // ป้ายสถานะ: แบบเดียวกับการ์ด CV หน้านิสิต (status_all.ts)
   const statusBadge = cv.state === 'COMMENTED'
-    ? '<span style="background:#EEF2FF; color:#3730A3; border:1px solid #C7D2FE; border-radius:999px; padding:2px 10px; font-size:13px; font-weight:700;">💬 อาจารย์คอมเมนต์แล้ว</span>'
-    : '<span style="background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:999px; padding:2px 10px; font-size:13px; font-weight:700;">📄 อัปโหลดแล้ว • รอคอมเมนต์</span>';
+    ? '<span class="cv-doc-badge cv-doc-badge--pass"><span class="cv-doc-badge-dot"></span><span class="material-icons">forum</span> อาจารย์คอมเมนต์แล้ว</span>'
+    : '<span class="cv-doc-badge cv-doc-badge--wait"><span class="cv-doc-badge-dot"></span><span class="material-icons">check_circle</span> อัปโหลดแล้ว · รอคอมเมนต์</span>';
   const reuploadNote = cv.uploadedAfterComment
-    ? '<div style="margin-top:6px; font-size:13px; color:#B45309; font-weight:600;">นิสิตอัปโหลดไฟล์ใหม่หลังคอมเมนต์ล่าสุด</div>'
+    ? sdChip('warn', 'autorenew', 'นิสิตอัปโหลดไฟล์ใหม่หลังคอมเมนต์ล่าสุด')
     : '';
 
   const displayUrl = getCvDisplayUrl(cv);
-  const previewHtml = `<img src="${displayUrl}" alt="CV" style="max-width:450px; max-height:550px; border-radius:8px; border:1px solid #e2e8f0; cursor:pointer;" onclick="window.open('${cv.fileUrl}', '_blank')" />`;
+  const fileName = cv.fileName || 'CV';
+  const ext = ((fileName || cv.fileUrl).split('?')[0].split('.').pop() || '').toUpperCase();
+  const uploaded = cv.uploadedAt ? new Date(cv.uploadedAt) : null;
+  const docYear = uploaded && !isNaN(uploaded.getTime()) ? uploaded.getFullYear() + 543 : '';
+  const docCode = cv.id ? `CV-${docYear ? docYear + '-' : ''}${String(cv.id).padStart(4, '0')}` : '-';
+  const downloadUrl = cv.fileUrl.includes('cloudinary.com') && cv.fileUrl.includes('/upload/')
+    ? cv.fileUrl.replace('/upload/', '/upload/fl_attachment/')
+    : cv.fileUrl;
+  const latest = list[0];
+  const reviewerText = list.length ? `${list.length} คอมเมนต์ · ล่าสุด ${latest.authorName} (${latest.authorRoleLabel})` : 'ยังไม่มีคอมเมนต์';
+  const metaRow = (icon, label, value, extra = '', iconTone = '') => `
+    <div class="cv-doc-meta-row">
+      <span class="cv-doc-meta-icon${iconTone ? ` cv-doc-meta-icon--${iconTone}` : ''}"><span class="material-icons">${icon}</span></span>
+      <div class="cv-doc-meta-text">
+        <span class="cv-doc-meta-label">${label}</span>
+        <span class="cv-doc-meta-value"${icon === 'storage' ? ' id="admin-cv-size"' : ''}>${value}</span>
+      </div>
+      ${extra}
+    </div>`;
 
   const commentsHtml = list.length
     ? list.map((c) => `
-        <div style="padding:10px 12px; border:1px solid #E2E8F0; border-radius:10px; background:${c.forOlderFile ? '#F8FAFC' : '#FFFFFF'};">
-          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12.5px; color:#64748B;">
-            <span><strong style="color:#334155;">${esc(c.authorName)}</strong> (${esc(c.authorRoleLabel)}) · ${esc(fmt(c.createdAt))}
-              ${c.forOlderFile ? `<span style="margin-left:4px; background:#F1F5F9; border:1px solid #CBD5E1; border-radius:999px; padding:0 7px; font-size:11px;" title="${esc(c.cvFileName || '')}">เขียนถึงไฟล์ก่อนหน้า</span>` : ''}
+        <div class="sd-comment${c.forOlderFile ? ' sd-comment--old' : ''}">
+          <div class="sd-comment-head">
+            <span><strong>${esc(c.authorName)}</strong> (${esc(c.authorRoleLabel)}) · ${esc(fmt(c.createdAt))}
+              ${c.forOlderFile ? `<span class="sd-comment-tag" title="${esc(c.cvFileName || '')}">เขียนถึงไฟล์ก่อนหน้า</span>` : ''}
             </span>
-            ${c.mine ? `<button type="button" onclick="deleteCvComment(${c.id})" style="background:none; border:none; color:#DC2626; font-size:12px; cursor:pointer;">ลบ</button>` : ''}
+            ${c.mine ? `<button type="button" class="sd-link-danger" onclick="deleteCvComment(${c.id})">ลบ</button>` : ''}
           </div>
-          <div style="margin-top:4px; white-space:pre-wrap; font-size:14px; color:#1E293B;">${esc(c.message)}</div>
+          <div class="sd-comment-text">${esc(c.message)}</div>
         </div>`).join('')
-    : '<div style="font-size:13px; color:#94A3B8;">ยังไม่มีคอมเมนต์</div>';
+    : '<div class="sd-muted">ยังไม่มีคอมเมนต์</div>';
 
   const formHtml = canComment
-    ? `<div style="margin-top:10px;">
-        <label for="cv-comment-input" style="font-size:14px; font-weight:600; color:#334155;">เพิ่มคอมเมนต์ (นิสิตอ่านได้ ตอบกลับไม่ได้)</label>
-        <textarea id="cv-comment-input" class="input-field" rows="3" maxlength="2000" placeholder="เช่น ควรเพิ่มผลงาน/โปรเจกต์ที่เกี่ยวกับตำแหน่งที่สมัคร..." style="margin-top:4px; width:100%; resize:vertical; font-size:14px;"></textarea>
-        <button type="button" class="btn btn-primary btn-sm" id="cv-comment-submit" onclick="submitCvComment()" style="margin-top:6px;">💬 ส่งคอมเมนต์</button>
+    ? `<div class="sd-comment-form">
+        <label for="cv-comment-input">เพิ่มคอมเมนต์ <small>(นิสิตอ่านได้ ตอบกลับไม่ได้)</small></label>
+        <textarea id="cv-comment-input" class="input-field" rows="3" maxlength="2000" placeholder="เช่น ควรเพิ่มผลงาน/โปรเจกต์ที่เกี่ยวกับตำแหน่งที่สมัคร..."></textarea>
       </div>`
-    : `<div style="margin-top:10px; padding:8px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; font-size:13px; color:#64748B;">
-        ℹ️ คอมเมนต์ CV ได้เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนี้ หรืออาจารย์ประจำวิชา (ไม่มีการอนุมัติ CV)
-      </div>`;
+    : `<div class="sd-note"><span class="material-icons" aria-hidden="true">info</span><div>คอมเมนต์ CV ได้เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนี้ หรืออาจารย์ประจำวิชา (ไม่มีการอนุมัติ CV)</div></div>`;
 
+  // ซ้าย: ตัวอย่างหน้าเอกสาร / ขวา: รายละเอียดเอกสาร (โครงและ class เดียวกับหน้า status-all ของนิสิต)
   section.innerHTML = `
-    <div style="display:flex; justify-content:center; align-items:flex-start; gap:20px; flex-wrap:wrap; max-width:900px; margin:0 auto; padding:20px;">
-      <div>${previewHtml}</div>
-      <div style="flex:1; min-width:260px; max-width:440px;">
-        <p style="font-size:16px; margin-bottom:8px;"><strong>ไฟล์:</strong> ${esc(cv.fileName || 'CV')}</p>
-        <p style="font-size:14px; margin-bottom:8px; color:#64748B;">อัปโหลดเมื่อ ${esc(fmt(cv.uploadedAt))}</p>
-        <div style="margin-bottom:12px;">${statusBadge}${reuploadNote}</div>
-        <div style="font-size:15px; font-weight:700; color:#1E293B; margin-bottom:6px;">คอมเมนต์ (${list.length})</div>
-        <div style="display:flex; flex-direction:column; gap:8px; max-height:360px; overflow:auto;">${commentsHtml}</div>
-        ${formHtml}
+    <div class="cv-doc">
+      <div class="cv-doc-preview">
+        <a class="cv-doc-thumb" href="${esc(cv.fileUrl)}" target="_blank" rel="noopener noreferrer" title="คลิกเพื่อดูเต็มจอ" onclick="return openAdminCvModal(event)">
+          <img src="${esc(displayUrl)}" alt="ตัวอย่างหน้าเอกสาร CV" />
+          <div class="cv-doc-overlay">
+            <span class="material-icons">visibility</span>
+            <span>คลิกเพื่อดูเต็มจอ</span>
+          </div>
+        </a>
+        <p class="cv-doc-caption"><span class="material-icons">task</span> แสดงตัวอย่างหน้าเอกสารฉบับทางการ</p>
+      </div>
+
+      <div class="cv-doc-info">
+        <div class="cv-doc-main">
+          <div class="cv-doc-top">
+            <div class="sd-chips">${statusBadge}${reuploadNote}</div>
+            <span class="cv-doc-code">รหัสเอกสาร: ${esc(docCode)}</span>
+          </div>
+
+          <div>
+            <h3 class="cv-doc-title">รายละเอียดเอกสาร</h3>
+            <div class="cv-doc-title-bar"></div>
+          </div>
+
+          <div class="cv-doc-meta">
+            ${metaRow('description', 'ชื่อไฟล์', esc(fileName), `<span class="cv-doc-ext">${esc(ext && ext.length <= 5 ? ext : 'FILE')}</span>`, 'rose')}
+            ${metaRow('storage', 'ขนาดไฟล์', '-')}
+            ${metaRow('calendar_today', 'วันที่อัปโหลด', esc(fmt(cv.uploadedAt)) + ' น.')}
+            ${metaRow('contact_page', 'คอมเมนต์จากอาจารย์', esc(reviewerText), '', 'indigo')}
+          </div>
+
+          <div class="sd-cv-comments">
+            <div class="sd-subtitle">คอมเมนต์ (${list.length})</div>
+            <div class="sd-comments">${commentsHtml}</div>
+            ${formHtml}
+          </div>
+        </div>
+
+        <div class="cv-doc-actions">
+          <div class="cv-doc-actions-left">
+            <a class="cv-btn cv-btn-primary" href="${esc(cv.fileUrl)}" target="_blank" rel="noopener noreferrer" onclick="return openAdminCvModal(event)"><span class="material-icons">visibility</span> ดูไฟล์ CV</a>
+            <a class="cv-btn cv-btn-outline" href="${esc(downloadUrl)}" target="_blank" rel="noopener noreferrer" download><span class="material-icons">download</span> ดาวน์โหลด</a>
+          </div>
+          ${canComment ? '<button type="button" class="sd-btn sd-btn--primary" id="cv-comment-submit" onclick="submitCvComment()"><span class="material-icons">send</span> ส่งคอมเมนต์</button>' : ''}
+        </div>
       </div>
     </div>
   `;
+
+  adminCvModalFile = { fileUrl: cv.fileUrl, displayUrl, fileName };
+
+  // ขนาดไฟล์ไม่ได้เก็บใน DB → ถาม Content-Length จาก URL ไฟล์ (ไม่ได้ก็แสดง "-") แบบเดียวกับหน้านิสิต
+  fetch(cv.fileUrl, { method: 'HEAD' }).then((res) => {
+    const len = Number(res.ok ? res.headers.get('content-length') : 0);
+    const el = document.getElementById('admin-cv-size');
+    if (!el || !(len > 0)) return;
+    el.textContent = len < 1024 ? `${len} B` : len < 1024 * 1024 ? `${Math.round(len / 1024)} KB` : `${(len / (1024 * 1024)).toFixed(1)} MB`;
+  }).catch(() => {});
+}
+
+// ===== กล่องดูไฟล์ CV เต็มจอ (แบบเดียวกับ openCvModal หน้านิสิต) =====
+// รูป / PDF บน Cloudinary (getCvDisplayUrl แปลงเป็น .jpg) → แสดงเป็นรูป · PDF อื่น → iframe
+let adminCvModalFile = null;
+
+window.openAdminCvModal = function(event) {
+  const modal = document.getElementById('admin-cv-modal');
+  const f = adminCvModalFile;
+  if (!modal || !f) return true; // ไม่มีกล่อง → ปล่อยลิงก์เปิดแท็บใหม่ตามปกติ
+  if (event) event.preventDefault();
+  const img = document.getElementById('admin-cv-modal-img');
+  const pdf = document.getElementById('admin-cv-modal-pdf');
+  const open = document.getElementById('admin-cv-modal-open');
+  const isImage = /\.(png|jpe?g|gif|webp)(\?|$)/i.test(f.displayUrl || '');
+  if (isImage) {
+    img.src = f.displayUrl;
+    img.hidden = false;
+    pdf.hidden = true;
+    pdf.src = '';
+  } else {
+    pdf.src = `${f.fileUrl}#navpanes=0&view=Fit`;
+    pdf.hidden = false;
+    img.hidden = true;
+  }
+  if (open) open.href = f.fileUrl;
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  return false;
+};
+
+window.closeAdminCvModal = function() {
+  const modal = document.getElementById('admin-cv-modal');
+  if (!modal || modal.hidden) return;
+  modal.hidden = true;
+  document.body.style.overflow = '';
+  const pdf = document.getElementById('admin-cv-modal-pdf');
+  if (pdf) pdf.src = '';
+};
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.closeAdminCvModal(); });
+
+// ===== ตัวช่วยแสดงผล (ป้ายสถานะ / กล่องว่าง) — ใช้ทั้งหน้า =====
+function sdEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+/** tone: ok | wait | bad | info | warn | muted */
+function sdChip(tone, icon, text) {
+  return `<span class="sd-chip sd-chip--${tone}">${icon ? `<span class="material-icons" aria-hidden="true">${icon}</span>` : ''}${text}</span>`;
+}
+function sdEmpty(icon, title, desc) {
+  return `<div class="sd-empty"><span class="material-icons" aria-hidden="true">${icon}</span><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div>`;
 }
 
 window.submitCvComment = async function() {
@@ -520,7 +870,8 @@ window.submitCvComment = async function() {
   const btn = document.getElementById('cv-comment-submit');
   const message = input ? input.value.trim() : '';
   if (!message) {
-    alert('กรุณาพิมพ์คอมเมนต์');
+    sdToast('กรุณาพิมพ์คอมเมนต์', 'error');
+    input?.focus();
     return;
   }
   if (btn) btn.disabled = true;
@@ -567,58 +918,42 @@ function renderCompanies(companies, acceptanceWf) {
   const tbody = document.getElementById('admin-companies-tbody');
   const reviewStatusDiv = document.getElementById('checklist-review-status');
   const reviewBadge = document.getElementById('checklist-review-badge');
-  tbody.innerHTML = '';
   cachedCompanies = companies || [];
+  if (!tbody) return; // ตาราง Checklist ถูกเอาออกจากหน้าแล้ว (ใช้การ์ดสถานประกอบการ + ประวัติการยื่นแทน)
+  tbody.innerHTML = '';
 
   if (!companies || companies.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-gray-400">ยังไม่มีข้อมูล checklist</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="5">${sdEmpty('fact_check', 'ยังไม่มีข้อมูล Checklist', 'นิสิตยังไม่ได้ยื่นแบบสำรวจสถานประกอบการ')}</td></tr>`;
     if (reviewStatusDiv) reviewStatusDiv.style.display = 'none';
     return;
   }
 
   companies.forEach((c, idx) => {
-    let statusText = '☐ รอผล';
-    let statusStyle = 'color:#94a3b8;';
-    if (c.checklistStatus === 'APPROVED') {
-      statusText = '✓ ผ่าน';
-      statusStyle = 'color:#22c55e; font-weight:600;';
-    } else if (c.checklistStatus === 'REJECTED') {
-      statusText = '✗ ไม่ผ่าน';
-      statusStyle = 'color:#ef4444; font-weight:600;';
-    }
+    const statusChip = c.checklistStatus === 'APPROVED' ? sdChip('ok', 'check_circle', 'ผ่าน')
+      : c.checklistStatus === 'REJECTED' ? sdChip('bad', 'cancel', 'ไม่ผ่าน')
+      : sdChip('wait', 'hourglass_top', 'รอตรวจ');
 
     // สถานะแบบตอบรับของบริษัทนี้
-    let acceptanceBadge = '<span style="color:#94a3b8; font-size:14px;">-</span>';
+    let acceptanceBadge = '<span class="sd-muted">-</span>';
     if (acceptanceWf && acceptanceWf.companyResponseFileUrl) {
       const isTargetComp = (acceptanceWf.companyName && c.name && acceptanceWf.companyName.trim().toLowerCase() === c.name.trim().toLowerCase()) || companies.length === 1;
-      if (isTargetComp) {
-        const accStatus = acceptanceWf.companyResponseStatus;
-        if (accStatus === 'WAITING_ADVISOR_APPROVAL') {
-          acceptanceBadge = '<span style="color:#b45309; background:#fef3c7; border:1px solid #fde68a; font-size:12px; font-weight:700; padding:2px 8px; border-radius:6px; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:14px;">hourglass_top</span> รอที่ปรึกษาตรวจ</span>';
-        } else if (accStatus === 'ADVISOR_APPROVED') {
-          acceptanceBadge = '<span style="color:#047857; background:#dcfce7; border:1px solid #86efac; font-size:12px; font-weight:700; padding:2px 8px; border-radius:6px; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:14px;">check_circle</span> ที่ปรึกษาอนุมัติแล้ว</span>';
-        } else if (accStatus === 'ACCEPTED') {
-          acceptanceBadge = '<span style="color:#047857; background:#dcfce7; border:1px solid #86efac; font-size:12px; font-weight:700; padding:2px 8px; border-radius:6px; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:14px;">task_alt</span> ตอบรับเข้าฝึกงาน</span>';
-        } else if (accStatus === 'REJECTED') {
-          acceptanceBadge = '<span style="color:#b91c1c; background:#fee2e2; border:1px solid #fca5a5; font-size:12px; font-weight:700; padding:2px 8px; border-radius:6px; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:14px;">cancel</span> ไม่ผ่าน/ปฏิเสธ</span>';
-        }
-      }
+      if (isTargetComp) acceptanceBadge = acceptanceChip(acceptanceWf.companyResponseStatus);
     }
 
     // คอลัมน์การดำเนินการ:
     // ถ้าเป็นอาจารย์ที่ปรึกษา ให้กดเข้าไปหน้า checklist เพื่อตรวจประเมินได้ทันที
     // ถ้าเป็นอาจารย์ประจำวิชา / เจ้าหน้าที่ ให้เปิด modal ดูตัวอย่างแบบอ่านอย่างเดียว
     const actionHtml = isActingAsAdvisor
-      ? `<a href="/advisor-checklist-review?studentId=${studentId}&companyId=${c.id}" style="background:#4338CA; color:white; padding:6px 14px; border-radius:8px; font-size:12.5px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:4px; box-shadow:0 2px 4px rgba(67,56,202,0.2);"><span class="material-icons" style="font-size:15px;">fact_check</span> ตรวจ Checklist</a>`
-      : `<a href="#" onclick="openChecklistModal(${idx}); return false;" style="color:#2563eb; font-size:14px; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:16px;">visibility</span> ดูตัวอย่าง</a>`;
+      ? `<a href="/advisor-checklist-review?studentId=${studentId}&companyId=${c.id}" class="sd-btn sd-btn--primary sd-btn--sm"><span class="material-icons">fact_check</span> ตรวจ Checklist</a>`
+      : `<button type="button" class="sd-btn sd-btn--ghost sd-btn--sm" onclick="openChecklistModal(${idx})"><span class="material-icons">visibility</span> ดูตัวอย่าง</button>`;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td style="font-size:16px;">${idx + 1}</td>
-      <td style="font-size:16px;">${c.name}</td>
-      <td style="font-size:16px; ${statusStyle}">${statusText}</td>
-      <td style="font-size:14px; text-align:center;">${acceptanceBadge}</td>
-      <td style="text-align:center;">${actionHtml}</td>
+      <td class="sd-num">${idx + 1}</td>
+      <td class="sd-strong">${sdEsc(c.name)}</td>
+      <td>${statusChip}</td>
+      <td>${acceptanceBadge}</td>
+      <td class="text-right">${actionHtml}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -629,16 +964,25 @@ function renderCompanies(companies, acceptanceWf) {
     const hasRejected = companies.some(c => c.checklistStatus === 'REJECTED');
     const allPending = companies.every(c => !c.checklistStatus || c.checklistStatus === 'PENDING');
 
-    reviewStatusDiv.style.display = 'block';
+    reviewStatusDiv.style.display = 'flex';
 
     if (hasApproved) {
-      reviewBadge.innerHTML = '<span style="display:inline-block; padding:10px 32px; border-radius:8px; background:#22c55e; color:white; font-size:16px; font-weight:600;">อาจารย์รีวิวแล้ว</span>';
+      reviewBadge.innerHTML = sdChip('ok', 'verified', 'อาจารย์รีวิวแล้ว');
     } else if (hasRejected) {
-      reviewBadge.innerHTML = '<span style="display:inline-block; padding:10px 32px; border-radius:8px; background:#ef4444; color:white; font-size:16px; font-weight:600;">ไม่ผ่าน / ทำ checklist เพิ่ม</span>';
+      reviewBadge.innerHTML = sdChip('bad', 'cancel', 'ไม่ผ่าน / ทำ Checklist เพิ่ม');
     } else if (allPending) {
-      reviewBadge.innerHTML = '<span style="display:inline-block; padding:10px 32px; border-radius:8px; background:#f59e0b; color:white; font-size:16px ; font-weight:600;">รอผล</span>';
+      reviewBadge.innerHTML = sdChip('wait', 'hourglass_top', 'รอผล');
     }
   }
+}
+
+// ป้ายสถานะแบบตอบรับ (companyResponseStatus)
+function acceptanceChip(status) {
+  if (status === 'WAITING_ADVISOR_APPROVAL') return sdChip('wait', 'hourglass_top', 'รอที่ปรึกษาตรวจ');
+  if (status === 'ADVISOR_APPROVED') return sdChip('info', 'pending_actions', 'รอตรวจสอบจากแอดมิน');
+  if (status === 'ACCEPTED') return sdChip('ok', 'task_alt', 'อนุมัติแล้ว');
+  if (status === 'REJECTED') return sdChip('bad', 'cancel', 'ไม่ผ่าน / ปฏิเสธ');
+  return '<span class="sd-muted">-</span>';
 }
 
 // เปิด Modal ดูตัวอย่าง Checklist ของบริษัท (styling เหมือน checklist.html)
@@ -751,27 +1095,27 @@ function renderSubmissions(companies) {
   const approvedCompanies = companies.filter(c => c.checklistStatus === 'APPROVED');
 
   if (approvedCompanies.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" class="font-size-16 text-center py-4 text-gray-400">ยังไม่มีบริษัทที่ผ่าน checklist</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="3">${sdEmpty('send', 'ยังไม่มีบริษัทที่ผ่าน Checklist', 'นิสิตจะรายงานผลการยื่น/สัมภาษณ์ได้หลังอาจารย์อนุมัติ Checklist')}</td></tr>`;
     return;
   }
 
-  const statusLabels = {
-    NOT_SUBMITTED: 'ยังไม่ได้ยื่น',
-    SUBMITTED_WAITING: 'ยื่นแล้ว รอสัมภาษณ์',
-    INTERVIEWED_PENDING: 'สัมภาษณ์แล้ว รอผล',
-    INTERVIEW_PASSED: 'สัมภาษณ์ผ่านแล้ว',
-    INTERVIEW_FAILED_REAPPLIED: 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว',
+  const statusChips = {
+    NOT_SUBMITTED: ['muted', 'radio_button_unchecked', 'ยังไม่ได้ยื่น'],
+    SUBMITTED_WAITING: ['info', 'outgoing_mail', 'ยื่นแล้ว รอสัมภาษณ์'],
+    INTERVIEWED_PENDING: ['wait', 'hourglass_top', 'สัมภาษณ์แล้ว รอผล'],
+    INTERVIEW_PASSED: ['ok', 'check_circle', 'สัมภาษณ์ผ่านแล้ว'],
+    INTERVIEW_FAILED_REAPPLIED: ['bad', 'cancel', 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว'],
   };
 
   approvedCompanies.forEach((c, idx) => {
     const subStatus = c.submission ? c.submission.status : 'NOT_SUBMITTED';
-    const label = statusLabels[subStatus] || subStatus;
+    const chip = statusChips[subStatus] || ['muted', '', subStatus];
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td style="font-size:16px;">${idx + 1}</td>
-      <td style="font-size:16px;">${c.name}</td>
-      <td style="font-size:16px;">${label}</td>
+      <td class="sd-num">${idx + 1}</td>
+      <td class="sd-strong">${sdEsc(c.name)}</td>
+      <td>${sdChip(chip[0], chip[1], sdEsc(chip[2]))}</td>
     `;
     tbody.appendChild(tr);
   });
@@ -780,45 +1124,305 @@ function renderSubmissions(companies) {
 // ==========================================
 // 6. ข้อมูลสถานประกอบการจาก Checklist (อ่านอย่างเดียว)
 // ==========================================
-function renderPlacement(placement) {
+// การ์ดหน้าตาเดียวกับการ์ด "สถานประกอบการ" หน้านิสิต (renderChecklistCurrentCard ใน status_all.ts — class .ckl-*)
+// ช่วงเวลาฝึกงานมาจากรอบออกฝึก (loadCohortInfo) ซึ่งโหลดทีหลัง → เก็บอาร์กิวเมนต์ไว้วาดซ้ำ
+let lastPlacementArgs = null;
+let cohortWindowDates = null;
+let sdCklTimelineOpen = false;
+
+function sdThaiDate(v) {
+  const d = v ? new Date(v) : null;
+  if (!d || isNaN(d.getTime())) return '';
+  const m = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  return `${d.getDate()} ${m[d.getMonth()]} ${d.getFullYear() + 543}`;
+}
+function sdThaiDateTime(v) {
+  const d = v ? new Date(v) : null;
+  if (!d || isNaN(d.getTime())) return '-';
+  return `${sdThaiDate(v)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} น.`;
+}
+function sdCklInitials(name) {
+  const latin = String(name || '').match(/\b[A-Z][A-Z0-9]{1,5}\b/g);
+  if (latin && latin.length) return latin[latin.length - 1].slice(0, 6);
+  const clean = String(name || '').replace(/บริษัท|จำกัด|\(มหาชน\)|มหาชน|ห้างหุ้นส่วน|สำนักงาน|Co\.,?|Ltd\.?|Company|Limited/gi, ' ').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (!words.length) return '-';
+  if (/^[A-Za-z]/.test(words[0])) return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  return Array.from(words[0]).slice(0, 2).join('');
+}
+const sdCklText = (v) => { const s = String(v ?? '').trim(); return s && s !== '-' ? sdEsc(s) : '-'; };
+const sdCklField = (label, valueHtml) => `<div class="ckl-field"><span class="ckl-field-label">${label}</span><span class="ckl-field-value">${valueHtml}</span></div>`;
+
+function renderPlacement(placement, data) {
+  lastPlacementArgs = [placement, data];
   const section = document.getElementById('admin-placement-section');
   const body = document.getElementById('admin-placement-body');
   if (!section || !body) return;
 
-  if (!placement || !placement.companyNameTh) {
+  // เส้นทางสหกิจ: ซ่อนการ์ด (วาดซ้ำจาก loadCohortInfo / toggle ต้องไม่เปิดกลับมา)
+  if (isCoopPath(data)) {
     section.style.display = 'none';
     return;
   }
-
   section.style.display = 'block';
+  const companies = (data && data.companies) || [];
+  const advisorName = (data && data.student && data.student.advisorName) || 'อาจารย์ที่ปรึกษา';
+  const historyHtml = sdCklHistoryCard(data, advisorName);
 
-  body.innerHTML = `
-    <div style="margin-bottom:14px; padding:10px 16px; border-radius:10px; background:#F8FAFC; border:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <div style="font-size:12.5px; color:#475569;">
-        📌 ข้อมูลนี้ถูกดึงมาจากแบบประเมิน Checklist ที่นิสิตได้กรอกและยื่นผ่านระบบ
+  // คำขอปัจจุบัน = บริษัทล่าสุดใน Checklist (แบบเดียวกับหน้านิสิต) · ข้อมูลบริษัท/ผู้ติดต่อมาจาก placement เมื่อชื่อตรงกัน
+  const c = companies.length ? companies[companies.length - 1] : null;
+  if (!c && !(placement && placement.companyNameTh)) {
+    body.innerHTML = `
+      <div class="ckl-card">
+        <div class="ckl-empty">
+          <span class="ckl-empty-icon"><span class="material-icons">fact_check</span></span>
+          <p class="ckl-empty-title">นิสิตยังไม่ได้ยื่น Checklist</p>
+          <p class="ckl-empty-desc">เมื่อนิสิตยื่น Checklist สถานประกอบการ ข้อมูลจะแสดงที่นี่</p>
+        </div>
       </div>
-      <a href="/advisor-checklist-review?studentId=${studentId}" style="background:#EEF2FF; color:#312E81; border:1px solid #C7D2FE; padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
-        <span class="material-icons" style="font-size:16px;">${isActingAsAdvisor ? 'fact_check' : 'visibility'}</span>
-        ${isActingAsAdvisor ? 'ไปหน้าตรวจประเมิน Checklist' : 'ดูแบบประเมิน Checklist (อ่านอย่างเดียว)'}
-      </a>
+      ${historyHtml}`;
+    return;
+  }
+  const name = c ? c.name : placement.companyNameTh;
+  placement = placement && (!placement.companyNameTh || !name || placement.companyNameTh.trim() === name.trim()) ? placement : {};
+
+  const st = c ? c.checklistStatus : placement.status;
+  const pill = st === 'APPROVED' ? '<span class="ckl-pill ckl-pill--green"><span class="material-icons" aria-hidden="true">check_circle</span>อนุมัติ</span>'
+    : st === 'REJECTED' ? '<span class="ckl-pill ckl-pill--red"><span class="material-icons" aria-hidden="true">cancel</span>ไม่อนุมัติ</span>'
+    : '<span class="ckl-pill ckl-pill--amber"><span class="ckl-pill-spinner" aria-hidden="true"></span>รอผลการพิจารณา</span>';
+
+  const meta = [
+    `<span>ตำแหน่ง: <strong>${sdCklText(placement.position)}</strong></span>`,
+    `<span>จังหวัด: ${sdCklText(placement.province)}</span>`,
+    c && c.createdAt ? `<span>วันที่ยื่น: ${sdThaiDate(c.createdAt)}</span>` : '',
+  ].filter(Boolean).join('<span class="ckl-dot-sep" aria-hidden="true">·</span>');
+
+  const hr = [placement.contactPersonName, placement.contactPersonPosition ? `(${placement.contactPersonPosition})` : ''].filter(Boolean).join(' ');
+  const phones = [placement.companyPhone1, placement.companyPhone2].filter(Boolean).join(', ');
+  const site = String(placement.website || '').trim();
+  const website = site
+    ? `<a class="ckl-link" href="${sdEsc(/^https?:\/\//i.test(site) ? site : `https://${site}`)}" target="_blank" rel="noopener noreferrer">${sdEsc(site)}<span class="material-icons">open_in_new</span></a>`
+    : '-';
+  const w = cohortWindowDates;
+  let period = '-';
+  if (w && w.start && w.end) {
+    const months = Math.round((new Date(w.end).getTime() - new Date(w.start).getTime()) / 86400000 / 30.44);
+    period = `${sdThaiDate(w.start)} – ${sdThaiDate(w.end)}${months > 0 ? ` (${months} เดือน)` : ''}`;
+  }
+
+  const note = c && c.checklistNote;
+  const avatar = Array.from(String(advisorName).replace(/^((ผศ|รศ|ศ|อ|ดร)\.\s*)+/g, '').trim()).slice(0, 2).join('') || 'อ.';
+  const comment = note
+    ? `<div class="ckl-advisor">
+        <span class="ckl-avatar" aria-hidden="true">${sdEsc(avatar)}</span>
+        <div class="ckl-advisor-main">
+          <p class="ckl-advisor-name">${sdEsc(advisorName)} <span class="ckl-advisor-role">(อาจารย์ที่ปรึกษา)</span></p>
+          <div class="ckl-quote">"${sdEsc(note)}"</div>
+        </div>
+      </div>`
+    : '<p class="ckl-empty-inline">ยังไม่มีความเห็นจากอาจารย์ที่ปรึกษา</p>';
+
+  // ประวัติสถานะ (API ไม่มี log → สร้างจากวันยื่น / วันตรวจ) ใหม่สุดอยู่บน
+  const events = [];
+  if (c && c.createdAt) events.push({ tone: 'amber', action: 'ยื่นคำขอ Checklist', by: 'นิสิต', time: c.createdAt });
+  if (c && c.reviewedAt && c.checklistStatus === 'APPROVED') events.push({ tone: 'green', action: 'อาจารย์ที่ปรึกษาอนุมัติ Checklist', by: advisorName, time: c.reviewedAt, note });
+  if (c && c.reviewedAt && c.checklistStatus === 'REJECTED') events.push({ tone: 'red', action: 'อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist', by: advisorName, time: c.reviewedAt, note });
+  events.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  const timeline = events.length
+    ? `<ol class="ckl-timeline">${events.map((e) => `
+        <li class="ckl-tl-item">
+          <span class="ckl-tl-dot ckl-tl-dot--${e.tone}" aria-hidden="true"></span>
+          <div class="ckl-tl-body">
+            <div class="ckl-tl-head">
+              <span class="ckl-tl-action">${sdEsc(e.action)}</span>
+              ${e.by ? `<span class="ckl-tl-by">โดย ${sdEsc(e.by)}</span>` : ''}
+              <span class="ckl-tl-time">${sdThaiDateTime(e.time)}</span>
+            </div>
+            ${e.note ? `<p class="ckl-tl-note">${sdEsc(e.note)}</p>` : ''}
+          </div>
+        </li>`).join('')}</ol>`
+    : '<p class="ckl-empty-inline">ยังไม่มีประวัติสถานะ</p>';
+
+  const logo = sdCklInitials(name);
+  body.innerHTML = `
+    <div class="ckl-card">
+      <div class="ckl-head">
+        <div class="ckl-logo${logo.length > 4 ? ' ckl-logo--long' : ''}" aria-hidden="true">${sdEsc(logo)}</div>
+        <div class="ckl-head-main">
+          <div class="ckl-head-tags"><span class="ckl-tag">บริษัทปัจจุบันที่กำลังยื่น</span></div>
+          <h3 class="ckl-company">${sdCklText(name)}</h3>
+          <p class="ckl-meta">${meta}</p>
+        </div>
+        <div class="ckl-head-status">
+          <span class="ckl-head-status-label">สถานะคำขอ</span>
+          ${pill}
+        </div>
+      </div>
+
+      <div class="ckl-section">
+        <p class="ckl-section-title">ข้อมูลสถานประกอบการและผู้ประสานงาน</p>
+        <div class="ckl-info-grid">
+          <div class="ckl-info-box">
+            ${sdCklField('ที่อยู่บริษัท:', sdCklText(placement.companyAddress))}
+            ${sdCklField('เว็บไซต์บริษัท:', website)}
+            ${sdCklField('ช่วงเวลาฝึกงาน:', period)}
+          </div>
+          <div class="ckl-info-box">
+            ${sdCklField('ผู้ประสานงาน/HR:', sdCklText(hr))}
+            ${sdCklField('เบอร์โทรศัพท์:', sdCklText(phones))}
+            ${sdCklField('อีเมลติดต่อ:', placement.companyEmail ? `<a class="ckl-link" href="mailto:${sdEsc(placement.companyEmail)}">${sdEsc(placement.companyEmail)}</a>` : '-')}
+          </div>
+        </div>
+      </div>
+
+      <div class="ckl-panel">
+        <div class="ckl-panel-head">
+          <p class="ckl-panel-title"><span class="ckl-bullet" aria-hidden="true"></span>ความเห็นอาจารย์ที่ปรึกษา</p>
+          ${c && c.reviewedAt ? `<span class="ckl-panel-sub">ตรวจล่าสุด: ${sdThaiDateTime(c.reviewedAt)}</span>` : ''}
+        </div>
+        ${comment}
+      </div>
+
+      <div class="ckl-panel ckl-collapse${sdCklTimelineOpen ? ' is-open' : ''}">
+        <button type="button" class="ckl-collapse-btn" aria-expanded="${sdCklTimelineOpen}" onclick="toggleDetailCklTimeline()">
+          <span class="ckl-panel-title"><span class="material-icons ckl-panel-icon">schedule</span>ประวัติสถานะคำขอนี้</span>
+          <span class="ckl-collapse-meta">แสดงประวัติ (${events.length})<span class="material-icons ckl-chevron">expand_more</span></span>
+        </button>
+        <div class="ckl-collapse-body"${sdCklTimelineOpen ? '' : ' hidden'}>${timeline}</div>
+      </div>
+
+      <div class="ckl-foot">
+        <p class="ckl-foot-info"><span class="material-icons">info</span>ข้อมูลจากแบบประเมิน Checklist ที่นิสิตยื่น</p>
+        <div class="ckl-foot-actions">
+          ${sdCklReviewButton(st)}
+        </div>
+      </div>
     </div>
-    <div class="form-grid">
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">ตำแหน่งที่ฝึก</label><input class="input-field" value="${placement.position || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">ชื่อแหล่งฝึกงาน</label><input class="input-field" value="${placement.companyNameTh || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">บุคคลที่ให้ทำหนังสือ</label><input class="input-field" value="${placement.contactPersonName || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">ตำแหน่งบุคคล</label><input class="input-field" value="${placement.contactPersonPosition || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">ที่อยู่บริษัท</label><input class="input-field" value="${placement.companyAddress || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">เบอร์โทร 1</label><input class="input-field" value="${placement.companyPhone1 || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">เบอร์โทร 2</label><input class="input-field" value="${placement.companyPhone2 || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">Email</label><input class="input-field" value="${placement.companyEmail || '-'}" readonly /></div>
-      <div class="form-group"><label class="form-label" style="font-size:14px; font-weight:600;">จังหวัด</label><input class="input-field" value="${placement.province || '-'}" readonly /></div>
-    </div>
+    ${historyHtml}
   `;
 }
+
+// ปุ่มไปหน้าตรวจ Checklist: สี/คำตามผล — รอตรวจ = ม่วง "ตรวจประเมิน", ผ่าน = เขียว, ไม่ผ่าน = แดง
+function sdCklReviewButton(status) {
+  const href = `/advisor-checklist-review?studentId=${studentId}`;
+  if (status === 'APPROVED') {
+    return `<a class="sd-ckl-review sd-ckl-review--ok" href="${href}"><span class="material-icons">verified</span>ตรวจแล้ว · ผ่าน<span class="sd-ckl-review-sub">ดูผลการประเมิน</span></a>`;
+  }
+  if (status === 'REJECTED') {
+    return `<a class="sd-ckl-review sd-ckl-review--bad" href="${href}"><span class="material-icons">cancel</span>ตรวจแล้ว · ไม่ผ่าน<span class="sd-ckl-review-sub">ดูผลการประเมิน</span></a>`;
+  }
+  return isActingAsAdvisor
+    ? `<a class="sd-ckl-review sd-ckl-review--todo" href="${href}"><span class="material-icons">fact_check</span>ตรวจประเมิน Checklist</a>`
+    : `<a class="sd-ckl-review sd-ckl-review--wait" href="${href}"><span class="material-icons">hourglass_top</span>รออาจารย์ตรวจ<span class="sd-ckl-review-sub">ดูรายละเอียดคำขอ</span></a>`;
+}
+
+window.toggleDetailCklTimeline = function() {
+  sdCklTimelineOpen = !sdCklTimelineOpen;
+  if (lastPlacementArgs) renderPlacement(...lastPlacementArgs);
+};
+
+// ===== การ์ด "ประวัติการยื่นบริษัท" (แบบเดียวกับ renderChecklistHistoryCard หน้านิสิต) =====
+let sdCklHistoryOpen = false;
+const sdCklHistoryRows = new Set();
+
+function sdCklPill(key) {
+  const s = {
+    REJECTED: ['red', 'cancel', 'ไม่อนุมัติ'],
+    COMPANY_REJECTED: ['slate', 'block', 'บริษัทปฏิเสธ'],
+    CANCELLED: ['gray', 'do_not_disturb_on', 'ยกเลิกโดยนิสิต'],
+  }[key] || ['red', 'cancel', 'ไม่อนุมัติ'];
+  return `<span class="ckl-pill ckl-pill--${s[0]}"><span class="material-icons" aria-hidden="true">${s[1]}</span>${s[2]}</span>`;
+}
+
+function sdCklRequestNo(id, createdAt) {
+  if (!id) return '-';
+  const d = createdAt ? new Date(createdAt) : null;
+  return `#CKL-${d && !isNaN(d.getTime()) ? d.getFullYear() + 543 : '----'}-${String(id).padStart(4, '0')}`;
+}
+
+function sdCklHistoryCard(data, advisorName) {
+  const items = (data && data.archivedApplications || []).map((a) => {
+    // id รูปแบบ ARCH-xxxxxx-<companyId> (บาง Archive เป็น ARCH-xxxxxx ไม่มี companyId → ไม่มีเลขที่คำขอ)
+    const idParts = String(a.id || '').split('-');
+    const companyId = idParts.length >= 3 ? idParts[idParts.length - 1] : '';
+    const statusKey = a.reason === 'COMPANY_REJECTED' ? 'COMPANY_REJECTED' : a.reason === 'CANCELLED' ? 'CANCELLED' : 'REJECTED';
+    const reviewer = statusKey === 'REJECTED' ? advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
+    const submittedAt = a.createdAt || a.submittedAt || '';
+    return {
+      key: `a-${a.id}`, name: a.companyName, position: a.position,
+      requestNo: /^\d+$/.test(companyId) ? sdCklRequestNo(companyId, submittedAt || a.archivedAt) : '-',
+      submittedAt, statusKey, reason: a.note, reviewer, closedAt: a.archivedAt,
+    };
+  });
+  // บริษัทเก่าที่ยังอยู่ในรายการ (ไม่ใช่คำขอปัจจุบัน) และไม่อนุมัติแล้ว
+  const list = (data && data.companies) || [];
+  list.slice(0, -1).filter((c) => c.checklistStatus === 'REJECTED').forEach((c) => {
+    items.push({
+      key: `c-${c.id}`, name: c.name, position: '', requestNo: sdCklRequestNo(c.id, c.createdAt),
+      submittedAt: c.createdAt, statusKey: 'REJECTED', reason: c.checklistNote, reviewer: advisorName, closedAt: c.reviewedAt,
+    });
+  });
+  items.sort((x, y) => new Date(y.closedAt || 0).getTime() - new Date(x.closedAt || 0).getTime());
+
+  const rows = items.length
+    ? items.map((it) => {
+        const open = sdCklHistoryRows.has(it.key);
+        const logo = sdCklInitials(it.name);
+        return `
+        <div class="ckl-hrow${open ? ' is-open' : ''}">
+          <button type="button" class="ckl-hrow-btn" aria-expanded="${open}" data-key="${sdEsc(it.key)}" onclick="toggleDetailCklHistoryRow(this.dataset.key)">
+            <div class="ckl-logo ckl-logo--muted${logo.length > 4 ? ' ckl-logo--long' : ''}" aria-hidden="true">${sdEsc(logo)}</div>
+            <span class="ckl-hrow-company">
+              <span class="ckl-hrow-name">${sdCklText(it.name)}</span>
+              <span class="ckl-hrow-pos">ตำแหน่ง: ${sdCklText(it.position)}</span>
+            </span>
+            <span class="ckl-hrow-cell"><span class="ckl-hrow-label">เลขที่คำขอ</span>${it.requestNo}</span>
+            <span class="ckl-hrow-cell"><span class="ckl-hrow-label">วันที่ยื่น</span>${sdThaiDate(it.submittedAt) || '-'}</span>
+            <span class="ckl-hrow-status">${sdCklPill(it.statusKey)}</span>
+            <span class="material-icons ckl-chevron" aria-hidden="true">expand_more</span>
+          </button>
+          <div class="ckl-hrow-detail"${open ? '' : ' hidden'}>
+            <div class="ckl-hrow-grid">
+              ${sdCklField('เหตุผล:', sdCklText(it.reason))}
+              ${sdCklField('ผู้พิจารณา:', sdCklText(it.reviewer))}
+              ${sdCklField('วันที่ปิดคำขอ:', sdThaiDate(it.closedAt) || '-')}
+            </div>
+          </div>
+        </div>`;
+      }).join('')
+    : '<p class="ckl-empty-inline ckl-empty-inline--center">ยังไม่มีประวัติการยื่นก่อนหน้า</p>';
+
+  return `
+    <div class="ckl-card ckl-history">
+      <button type="button" class="ckl-acc-btn" aria-expanded="${sdCklHistoryOpen}" onclick="toggleDetailCklHistory()">
+        <span class="ckl-acc-icon" aria-hidden="true"><span class="material-icons">schedule</span></span>
+        <span class="ckl-acc-text">
+          <span class="ckl-acc-title">ประวัติการยื่นบริษัท</span>
+          <span class="ckl-acc-sub">รายการสถานประกอบการที่เคยยื่นและสรุปผลแล้วในภาคการศึกษานี้</span>
+        </span>
+        <span class="ckl-count">${items.length} รายการ</span>
+        <span class="material-icons ckl-chevron" aria-hidden="true">expand_more</span>
+      </button>
+      <div class="ckl-acc-body"${sdCklHistoryOpen ? '' : ' hidden'}>${rows}</div>
+    </div>`;
+}
+
+window.toggleDetailCklHistory = function() {
+  sdCklHistoryOpen = !sdCklHistoryOpen;
+  if (lastPlacementArgs) renderPlacement(...lastPlacementArgs);
+};
+
+window.toggleDetailCklHistoryRow = function(key) {
+  if (sdCklHistoryRows.has(key)) sdCklHistoryRows.delete(key);
+  else sdCklHistoryRows.add(key);
+  if (lastPlacementArgs) renderPlacement(...lastPlacementArgs);
+};
 
 // ==========================================
 // 7. ตรวจสอบเอกสารแบบตอบรับจากสถานประกอบการ (Acceptance Form Review)
 // ==========================================
+let lastAcceptanceFileUrl = '';
+
 function renderAcceptanceFormReview(wf) {
   const section = document.getElementById('admin-acceptance-section');
   const body = document.getElementById('admin-acceptance-body');
@@ -827,34 +1431,9 @@ function renderAcceptanceFormReview(wf) {
   section.style.display = 'block';
 
   if (!wf || !wf.companyResponseFileUrl) {
-    body.innerHTML = `
-      <div style="text-align:center; padding:28px 16px; color:#94A3B8;">
-        <span class="material-icons" style="font-size:42px; opacity:0.6; color:#CBD5E1;">hourglass_empty</span>
-        <p style="margin:8px 0 0 0; font-size:13.5px; font-weight:700; color:#64748B;">
-          นิสิตยังไม่ได้อัปโหลดเอกสารแบบตอบรับกลับมา
-        </p>
-        <p style="margin:4px 0 0 0; font-size:12px; color:#94A3B8;">
-          (จะปรากฏเมื่อนิสิตนำหนังสือขอความอนุเคราะห์ไปสัมภาษณ์และอัปโหลดแบบตอบรับกลับเข้าระบบ)
-        </p>
-      </div>
-    `;
+    body.innerHTML = sdEmpty('hourglass_empty', 'นิสิตยังไม่ได้อัปโหลดแบบตอบรับ',
+      'จะปรากฏเมื่อนิสิตนำหนังสือขอความอนุเคราะห์ไปยื่นบริษัทและอัปโหลดแบบตอบรับกลับเข้าระบบ');
     return;
-  }
-
-  const ocr = wf.companyResponseOcr;
-  let ocrBoxHtml = '';
-  if (ocr && ocr.status === 'DONE') {
-    const isAccepted = ocr.result === 'ACCEPTED';
-    const confPct = Math.round((Number(ocr.confidence) || 0.85) * 100);
-    ocrBoxHtml = `
-      <div style="background:${isAccepted ? '#ECFDF5' : '#FEF2F2'}; border:1px solid ${isAccepted ? '#6EE7B7' : '#FCA5A5'}; border-radius:10px; padding:10px 14px; margin:12px 0;">
-        <div style="font-size:13px; font-weight:800; color:${isAccepted ? '#065F46' : '#991B1B'}; display:flex; align-items:center; gap:6px;">
-          <span>🤖 ผลการวิเคราะห์ AI OCR:</span>
-          <span>คาดว่า "${isAccepted ? 'บริษัทตอบรับเข้าฝึกงาน' : 'บริษัทปฏิเสธ'}" (${confPct}%)</span>
-        </div>
-        ${(ocr.reasons && ocr.reasons[0]) ? `<div style="font-size:12px; color:${isAccepted ? '#047857' : '#B91C1C'}; margin-top:3px;">${ocr.reasons[0]}</div>` : ''}
-      </div>
-    `;
   }
 
   const status = wf.companyResponseStatus;
@@ -862,121 +1441,136 @@ function renderAcceptanceFormReview(wf) {
   const isAdvisorApproved = status === 'ADVISOR_APPROVED';
   const isAccepted = status === 'ACCEPTED';
   const isRejected = status === 'REJECTED';
+  const fmtDT = (v) => (v ? new Date(v).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.' : '');
 
+  // ตัวอย่างเอกสาร: PDF บน Cloudinary → รูปหน้าแรก (.jpg) แบบเดียวกับพรีวิว CV
+  const url = wf.companyResponseFileUrl;
+  lastAcceptanceFileUrl = url;
+  const isImage = /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
+  const thumbUrl = isImage ? url : (/cloudinary\.com/i.test(url) && /\.pdf(\?|$)/i.test(url) ? url.replace(/\.pdf(\?|$)/i, '.jpg$1') : '');
+
+  // ผล AI OCR (ใช้ค่าจริงจาก companyResponseOcr เท่านั้น)
+  const ocr = wf.companyResponseOcr;
+  let ocrHtml = `<div class="sd-ocr-empty"><b>ยังไม่มีผลวิเคราะห์</b><small>ตรวจจากเอกสารโดยตรง</small></div>`;
+  if (ocr && ocr.status === 'DONE') {
+    const conf = Number(ocr.confidence);
+    const pct = Number.isFinite(conf) ? Math.round(conf * 100) : null;
+    const label = ocr.result === 'ACCEPTED' ? 'บริษัทตอบรับ' : ocr.result === 'REJECTED' ? 'บริษัทปฏิเสธ' : 'ไม่แน่ใจ';
+    const tone = pct !== null && pct < 60 ? 'warn' : ocr.result === 'ACCEPTED' ? 'ok' : ocr.result === 'REJECTED' ? 'bad' : 'warn';
+    ocrHtml = `
+      <div class="sd-ocr sd-ocr--${tone}">
+        <div class="sd-ocr-row"><b>${label}</b><span>ความมั่นใจ ${pct !== null ? `${pct}%` : '-'}</span></div>
+        <div class="sd-ocr-bar"><span style="width:${pct || 0}%"></span></div>
+        ${ocr.reasons && ocr.reasons[0] ? `<p class="sd-ocr-reason">${sdEsc(ocr.reasons[0])}</p>` : ''}
+      </div>`;
+  }
+
+  // ไทม์ไลน์ 3 ขั้น (แนวตั้ง): นิสิตอัปโหลด → อาจารย์ที่ปรึกษาตรวจ → เจ้าหน้าที่ยืนยัน
+  const step = (state, icon, title, sub) => `
+    <li class="sd-vstep sd-vstep--${state}">
+      <span class="sd-vstep-dot"><span class="material-icons" aria-hidden="true">${icon}</span></span>
+      <div class="sd-vstep-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>
+    </li>`;
+  const advisorStep = isPendingAdvisor ? step('now', 'hourglass_top', 'อาจารย์ที่ปรึกษาตรวจ', 'กำลังรอตรวจ')
+    : isRejected ? step('bad', 'close', 'อาจารย์ที่ปรึกษาตรวจ', 'ไม่อนุมัติ / บริษัทปฏิเสธ')
+    : step('done', 'check', 'อาจารย์ที่ปรึกษาอนุมัติ', sdEsc([wf.advisorAcceptanceReviewedBy, fmtDT(wf.advisorAcceptanceReviewedAt)].filter(Boolean).join(' · ')));
+  const staffStep = isAccepted ? step('done', 'check', 'เจ้าหน้าที่ยืนยันแล้ว', sdEsc(fmtDT(wf.companyResponseConfirmedAt)))
+    : isAdvisorApproved ? step('now', 'pending_actions', 'เจ้าหน้าที่ยืนยัน', 'รอตรวจสอบจากแอดมิน')
+    : step('todo', 'more_horiz', 'เจ้าหน้าที่ยืนยัน', isRejected ? 'ไม่ต้องดำเนินการ' : 'รอขั้นก่อนหน้า');
+
+  // กล่องการดำเนินการ
+  let actionHtml = '';
+  if (isPendingAdvisor && isActingAsAdvisor) {
+    actionHtml = `
+      <div class="sd-callout sd-callout--wait">
+        <span class="material-icons" aria-hidden="true">rate_review</span>
+        <div class="sd-callout-text">
+          <b>รอคุณตรวจแบบตอบรับนี้</b>
+          <small>เปิดหน้าต่างตรวจเพื่อดูเอกสาร ผล AI OCR และเลือกอนุมัติ / ไม่อนุมัติ ได้ในที่เดียว</small>
+        </div>
+        <button type="button" class="sd-btn sd-btn--primary" onclick="openDetailAcceptanceReview()">
+          <span class="material-icons">fact_check</span> ตรวจและอนุมัติแบบตอบรับ
+        </button>
+      </div>`;
+  } else if (isPendingAdvisor) {
+    actionHtml = `<div class="sd-callout sd-callout--wait"><span class="material-icons" aria-hidden="true">hourglass_top</span>
+      <div class="sd-callout-text"><b>รออาจารย์ที่ปรึกษาตรวจประเมินแบบตอบรับ</b><small>การตรวจขั้นนี้เป็นหน้าที่ของอาจารย์ที่ปรึกษา (คุณดูได้อย่างเดียว)</small></div></div>`;
+  } else if (isAdvisorApproved) {
+    actionHtml = `<div class="sd-callout sd-callout--info"><span class="material-icons" aria-hidden="true">pending_actions</span>
+      <div class="sd-callout-text"><b>อาจารย์ที่ปรึกษาอนุมัติแล้ว · รอตรวจสอบจากแอดมิน</b>
+      <small>ส่งต่อไปยังเจ้าหน้าที่คณะเพื่อยืนยันและออกหนังสือส่งตัว${wf.advisorAcceptanceNote ? ` · หมายเหตุ: "${sdEsc(wf.advisorAcceptanceNote)}"` : ''}</small></div></div>`;
+  } else if (isAccepted) {
+    actionHtml = `<div class="sd-callout sd-callout--ok"><span class="material-icons" aria-hidden="true">task_alt</span>
+      <div class="sd-callout-text"><b>อนุมัติแล้ว</b><small>บริษัทตอบรับเข้าฝึกงานและเจ้าหน้าที่ยืนยันเรียบร้อยแล้ว</small></div></div>`;
+  } else if (isRejected) {
+    actionHtml = `<div class="sd-callout sd-callout--bad"><span class="material-icons" aria-hidden="true">highlight_off</span>
+      <div class="sd-callout-text"><b>แบบตอบรับไม่ผ่าน / บริษัทปฏิเสธ</b><small>บันทึกประวัติเข้า Archive แล้ว และปลดล็อกให้นิสิตยื่นสถานประกอบการแห่งใหม่</small></div></div>`;
+  }
+
+  const downloadUrl = /cloudinary\.com/i.test(url) && url.includes('/upload/') ? url.replace('/upload/', '/upload/fl_attachment/') : url;
+
+  // ซ้าย: ตัวอย่างเอกสาร (พื้นฟ้าอ่อนแบบการ์ด CV) / ขวา: หัวบริษัท → กล่องดำเนินการ → ขั้นตอนการอนุมัติ + ผล AI OCR
   body.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid #E2E8F0;">
-      <div>
-        <div style="font-size:15px; font-weight:800; color:#1E1B4B;">
-          🏢 สถานประกอบการ: ${wf.companyName || 'ไม่ระบุ'}
-        </div>
-        <div style="font-size:12px; color:#64748B; margin-top:2px;">
-          อัปโหลดเมื่อ: ${wf.companyResponseUploadedAt ? new Date(wf.companyResponseUploadedAt).toLocaleDateString('th-TH', { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : '-'}
+    <div class="sd-acc">
+      <div class="sd-acc-doc">
+        ${thumbUrl ? `
+          <button type="button" class="sd-acc-thumb" onclick="openDetailAcceptanceReview()" title="ดูเอกสาร">
+            <img src="${sdEsc(thumbUrl)}" alt="ตัวอย่างแบบตอบรับ" onerror="this.closest('.sd-acc-thumb').classList.add('is-broken')" />
+            <span class="sd-acc-thumb-fallback"><span class="material-icons">picture_as_pdf</span>แบบตอบรับ</span>
+            <span class="sd-acc-thumb-overlay"><span class="material-icons">zoom_in</span> ดูเอกสาร</span>
+          </button>` : `
+          <a class="sd-acc-thumb is-broken" href="${sdEsc(url)}" target="_blank" rel="noopener noreferrer">
+            <span class="sd-acc-thumb-fallback"><span class="material-icons">description</span>เปิดไฟล์</span>
+          </a>`}
+        <div class="sd-acc-doc-btns">
+          <a class="cv-btn cv-btn-outline" href="${sdEsc(url)}" target="_blank" rel="noopener noreferrer"><span class="material-icons">open_in_new</span> เปิดไฟล์</a>
+          <a class="cv-btn cv-btn-outline" href="${sdEsc(downloadUrl)}" target="_blank" rel="noopener noreferrer" download><span class="material-icons">download</span> ดาวน์โหลด</a>
         </div>
       </div>
-      <div>
-        <a href="${wf.companyResponseFileUrl}" target="_blank" rel="noopener" style="background:#EEF2FF; color:#312E81; border:1px solid #C7D2FE; padding:8px 16px; border-radius:10px; font-size:13px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 6px rgba(49,46,129,0.1);">
-          <span class="material-icons" style="font-size:18px;">visibility</span> 👁️ เปิดดูใบตอบรับที่นิสิตแนบ (${wf.companyResponseFileName || 'ไฟล์เอกสาร'})
-        </a>
+
+      <div class="sd-acc-main">
+        <div class="sd-acc-head">
+          <div class="sd-acc-head-text">
+            <span class="sd-acc-kicker">สถานประกอบการ</span>
+            <div class="sd-plc-name">${sdEsc(wf.companyName || 'สถานประกอบการ')}</div>
+            <div class="sd-acc-file"><span class="material-icons" aria-hidden="true">picture_as_pdf</span>${sdEsc(wf.companyResponseFileName || 'ไฟล์แบบตอบรับ')}${wf.companyResponseUploadedAt ? ` <span class="sd-dot">·</span> อัปโหลดเมื่อ ${sdEsc(fmtDT(wf.companyResponseUploadedAt))}` : ''}</div>
+          </div>
+          ${acceptanceChip(status)}
+        </div>
+
+        ${actionHtml}
+
+        <div class="sd-acc-grid">
+          <div class="sd-acc-card">
+            <div class="sd-acc-card-title"><span class="material-icons" aria-hidden="true">timeline</span> ขั้นตอนการอนุมัติ</div>
+            <ol class="sd-vsteps" aria-label="ขั้นตอนการอนุมัติแบบตอบรับ">
+              ${step('done', 'upload_file', 'นิสิตอัปโหลดแบบตอบรับ', sdEsc(fmtDT(wf.companyResponseUploadedAt)))}
+              ${advisorStep}
+              ${staffStep}
+            </ol>
+          </div>
+          <div class="sd-acc-card">
+            <div class="sd-acc-card-title"><span class="material-icons" aria-hidden="true">smart_toy</span> ผลวิเคราะห์ AI OCR</div>
+            ${ocrHtml}
+            <p class="sd-acc-card-note">ผล AI เป็นข้อเสนอแนะเบื้องต้น โปรดตรวจเอกสารก่อนยืนยันทุกครั้ง</p>
+          </div>
+        </div>
       </div>
-    </div>
-
-    ${ocrBoxHtml}
-
-    <div style="margin-top:14px;">
-      ${isPendingAdvisor ? (
-        isActingAsAdvisor ? `
-        <div style="padding:16px 20px; background:#FFFBEB; border:1.5px solid #FCD34D; border-radius:14px;">
-          <div style="font-size:13.5px; font-weight:800; color:#B45309; display:flex; align-items:center; gap:8px;">
-            <span class="material-icons" style="font-size:22px; color:#D97706;">hourglass_top</span>
-            <span>สถานะ: นิสิตอัปโหลดแบบตอบรับแล้ว — รออาจารย์ที่ปรึกษาตรวจประเมิน</span>
-          </div>
-          <p style="font-size:12px; color:#92400E; margin:4px 0 14px 30px;">
-            กรุณาเปิดตรวจสอบเอกสารใบตอบรับด้านบน หากถูกต้องให้อนุมัติเพื่อส่งต่อให้ Super Admin ดำเนินการออกหนังสือส่งตัว
-          </p>
-
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding-left:30px;">
-            <input type="text" id="admin-detail-acceptance-note" placeholder="หมายเหตุ / คำแนะนำ (ถ้ามี)..." class="input-field" style="flex:1; min-width:240px; font-size:12.5px; padding:8px 12px; background:white;" />
-            <button type="button" onclick="window.submitAdvisorAcceptanceReview('APPROVED')" style="background:#10B981; color:white; border:none; padding:9px 18px; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 6px rgba(16,185,129,0.3);">
-              <span class="material-icons" style="font-size:18px;">check_circle</span> ✓ อนุมัติแบบตอบรับ
-            </button>
-            <button type="button" onclick="window.submitAdvisorAcceptanceReview('REJECTED')" style="background:#EF4444; color:white; border:none; padding:9px 18px; border-radius:10px; font-size:13px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; box-shadow:0 2px 6px rgba(239,68,68,0.3);">
-              <span class="material-icons" style="font-size:18px;">cancel</span> ✗ ไม่อนุมัติ / บริษัทปฏิเสธ
-            </button>
-          </div>
-        </div>
-        ` : `
-        <div style="padding:14px 18px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:12px; display:flex; align-items:center; gap:10px;">
-          <span class="material-icons" style="color:#D97706; font-size:24px;">hourglass_top</span>
-          <div>
-            <div style="font-size:13.5px; font-weight:800; color:#B45309;">
-              ⏳ อยู่ระหว่างรออาจารย์ที่ปรึกษาตรวจประเมินแบบตอบรับ
-            </div>
-            <div style="font-size:12px; color:#92400E; margin-top:2px;">
-              นิสิตได้อัปโหลดเอกสารแบบตอบรับแล้ว การตรวจและอนุมัติแบบตอบรับในขั้นตอนนี้เป็นหน้าที่ของอาจารย์ที่ปรึกษา (สิทธิ์อ่านอย่างเดียว)
-            </div>
-          </div>
-        </div>
-        `
-      ) : isAdvisorApproved ? `
-        <div style="padding:14px 18px; background:#ECFDF5; border:1px solid #6EE7B7; border-radius:12px; display:flex; align-items:center; gap:10px;">
-          <span class="material-icons" style="color:#059669; font-size:24px;">verified</span>
-          <div>
-            <div style="font-size:13.5px; font-weight:800; color:#065F46;">
-              ✓ อาจารย์ที่ปรึกษาอนุมัติแบบตอบรับเรียบร้อยแล้ว
-            </div>
-            <div style="font-size:12px; color:#047857; margin-top:2px;">
-              ส่งต่อไปยังคิวของ Super Admin (พี่จอม) เพื่อออกหนังสือส่งตัวเรียบร้อยแล้ว
-              ${wf.advisorAcceptanceNote ? ` • หมายเหตุ: "${wf.advisorAcceptanceNote}"` : ''}
-            </div>
-          </div>
-        </div>
-      ` : isAccepted ? `
-        <div style="padding:14px 18px; background:#ECFDF5; border:1px solid #6EE7B7; border-radius:12px; display:flex; align-items:center; gap:10px;">
-          <span class="material-icons" style="color:#059669; font-size:24px;">task_alt</span>
-          <div style="font-size:13.5px; font-weight:800; color:#065F46;">
-            ✓ บริษัทตอบรับเข้าฝึกงานอย่างเป็นทางการและเจ้าหน้าที่ได้ยืนยันเรียบร้อยแล้ว
-          </div>
-        </div>
-      ` : isRejected ? `
-        <div style="padding:14px 18px; background:#FEF2F2; border:1px solid #FCA5A5; border-radius:12px; display:flex; align-items:center; gap:10px;">
-          <span class="material-icons" style="color:#DC2626; font-size:24px;">highlight_off</span>
-          <div>
-            <div style="font-size:13.5px; font-weight:800; color:#991B1B;">
-              ✗ แบบตอบรับไม่ผ่าน / บริษัทปฏิเสธ (บันทึกประวัติเข้า Archive แล้ว)
-            </div>
-            <div style="font-size:12px; color:#B91C1C; margin-top:2px;">
-              ระบบได้ปลดล็อกให้นิสิตยื่นขอฝึกงานกับสถานประกอบการแห่งใหม่แล้ว
-            </div>
-          </div>
-        </div>
-      ` : ''}
     </div>
   `;
 }
 
-window.submitAdvisorAcceptanceReview = async function(status) {
-  const noteEl = document.getElementById('admin-detail-acceptance-note') as HTMLInputElement | null;
-  const note = noteEl?.value?.trim() || '';
-  if (status === 'REJECTED' && !confirm('ยืนยันไม่อนุมัติแบบตอบรับนี้ใช่หรือไม่? ระบบจะบันทึกประวัติเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่')) {
+// เปิด Lightbox ตรวจแบบตอบรับ (components/acceptance_review.js) — อาจารย์ที่ปรึกษาอนุมัติ/ไม่อนุมัติได้ในหน้าต่างเดียว
+// บทบาทอื่น (อาจารย์ประจำวิชา/เจ้าหน้าที่) → เปิดไฟล์ในแท็บใหม่ (Lightbox ใช้ API ฝั่งอาจารย์ที่ปรึกษา)
+window.openDetailAcceptanceReview = function() {
+  if (!isActingAsAdvisor || !window.IctAcceptanceReview || !studentId) {
+    if (lastAcceptanceFileUrl) window.open(lastAcceptanceFileUrl, '_blank', 'noopener');
     return;
   }
-  try {
-    const res = await fetch('/api/advisor/documents/review-acceptance', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId, status, note }),
-    });
-    const data = await res.json();
-    if (data.success) {
-      alert('✅ ' + data.message);
-      initStudentDetail();
-    } else {
-      alert('เกิดข้อผิดพลาด: ' + (data.message || 'บันทึกไม่สำเร็จ'));
-    }
-  } catch (err) {
-    console.error(err);
-    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
-  }
+  window.IctAcceptanceReview.open({
+    studentId: Number(studentId),
+    onDone: () => initStudentDetail(),
+  });
 };
 
 // ==========================================
@@ -992,7 +1586,7 @@ function isCoopPath(data) {
 function applyStudentPathLayout(data) {
   const coop = isCoopPath(data);
   const note = document.getElementById('coop-path-note');
-  if (note) note.style.display = coop ? 'block' : 'none';
+  if (note) note.style.display = coop ? 'flex' : 'none';
   ['admin-checklist-section', 'admin-submissions-section', 'admin-acceptance-section'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = coop ? 'none' : '';
@@ -1010,48 +1604,196 @@ function renderDocumentSummary(data) {
   const companies = data.companies;
   const placement = data.placement;
 
-  // ✅ ผ่าน · ⏳ รอผล/กำลังดำเนินการ · ❌ ไม่ผ่าน/ไม่อนุมัติเท่านั้น · ยังไม่ถึงขั้น = ตัวสีเทา "–"
-  const notYet = (text) => `<span style="color:#94A3B8;">– ${text}</span>`;
-  const cvStatus = cv ? (cv.state === 'COMMENTED' ? '✅ อัปโหลดแล้ว · 💬 อาจารย์คอมเมนต์แล้ว' : '✅ อัปโหลดแล้ว · รอคอมเมนต์') : notYet('ยังไม่ได้อัปโหลด');
-  const trainingStatus = (ts.approvedSoft >= 12 && ts.approvedHard >= 18) ? '✅ ครบ 30 ชม.' : `⏳ Soft ${ts.approvedSoft}/12 | Hard ${ts.approvedHard}/18`;
+  // ok = ผ่าน · wait = รอผล/กำลังดำเนินการ · bad = ไม่ผ่าน · muted = ยังไม่ถึงขั้น
+  const cvRow = cv ? (cv.state === 'COMMENTED' ? ['ok', 'อัปโหลดแล้ว · อาจารย์คอมเมนต์แล้ว'] : ['ok', 'อัปโหลดแล้ว · รอคอมเมนต์']) : ['muted', 'ยังไม่ได้อัปโหลด'];
+  const trainingDone = ts.approvedSoft >= 12 && ts.approvedHard >= 18;
+  const trainingRow = trainingDone ? ['ok', 'ครบ 30 ชม.'] : ['wait', `Soft ${ts.approvedSoft}/12 · Hard ${ts.approvedHard}/18`];
   const checklistApproved = companies.filter(c => c.checklistStatus === 'APPROVED').length;
   const checklistPending = companies.filter(c => !c.checklistStatus || c.checklistStatus === 'PENDING').length;
   const checklistRejected = companies.filter(c => c.checklistStatus === 'REJECTED').length;
-  const checklistStatus = checklistApproved > 0 ? `✅ ${checklistApproved} บริษัท`
-    : checklistPending > 0 ? `⏳ รออาจารย์ตรวจ ${checklistPending} บริษัท`
-    : checklistRejected > 0 ? `❌ ไม่ผ่าน ${checklistRejected} บริษัท`
-    : notYet('ยังไม่ได้ยื่น');
+  const checklistRow = checklistApproved > 0 ? ['ok', `ผ่าน ${checklistApproved} บริษัท`]
+    : checklistPending > 0 ? ['wait', `รออาจารย์ตรวจ ${checklistPending} บริษัท`]
+    : checklistRejected > 0 ? ['bad', `ไม่ผ่าน ${checklistRejected} บริษัท`]
+    : ['muted', 'ยังไม่ได้ยื่น'];
   const interviewPassed = companies.filter(c => c.submission && c.submission.status === 'INTERVIEW_PASSED').length;
-  const interviewStatus = interviewPassed > 0 ? `✅ ${interviewPassed} บริษัท` : notYet('ยังไม่มีผล');
-  const placementStatus = placement ? (placement.status === 'APPROVED' ? '✅ อนุมัติแล้ว' : placement.status === 'REJECTED' ? '❌ ไม่อนุมัติ' : '⏳ รอผล') : notYet('ยังไม่ได้กรอก');
+  const interviewRow = interviewPassed > 0 ? ['ok', `ผ่าน ${interviewPassed} บริษัท`] : ['muted', 'ยังไม่มีผล'];
+  const wf = data.acceptanceWorkflow;
+  const accStatus = wf && wf.companyResponseFileUrl ? wf.companyResponseStatus : '';
+  const acceptanceRow = accStatus === 'ACCEPTED' ? ['ok', 'อนุมัติแล้ว']
+    : accStatus === 'ADVISOR_APPROVED' ? ['wait', 'รอตรวจสอบจากแอดมิน']
+    : accStatus === 'WAITING_ADVISOR_APPROVAL' ? ['wait', 'รอที่ปรึกษาตรวจ']
+    : accStatus === 'REJECTED' ? ['bad', 'ไม่ผ่าน / ปฏิเสธ']
+    : ['muted', 'ยังไม่ได้อัปโหลด'];
 
-  // เส้นทางสหกิจ: แทน 3 แถว Checklist ด้วยสถานะสหกิจ (ผ่านการคัดเลือก + ขั้นเอกสารล่าสุด)
+  // เส้นทางสหกิจ: แทนแถวของเส้นทาง Checklist ด้วยสถานะสหกิจ (ผ่านการคัดเลือก + ขั้นเอกสารล่าสุด)
   const coopApp = isCoopPath(data) ? data.coop.active : null;
-  const escText = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const lastDocStep = coopApp ? [...(coopApp.docSteps || [])].reverse().find(d => d.done) : null;
-  const pathRows = coopApp
-    ? `<tr><td style="font-weight:600;">เส้นทาง</td><td>สหกิจศึกษา · ${escText(coopApp.companyName)}</td></tr>
-        <tr><td style="font-weight:600;">สถานะสหกิจ</td><td>${coopApp.status === 'ACCEPTED' ? '✅' : '⏳'} ${escText(coopApp.statusLabel)}${lastDocStep ? ` · ${escText(lastDocStep.label)}` : ''}</td></tr>`
-    : `<tr><td style="font-weight:600;">Checklist ผ่าน</td><td>${checklistStatus}</td></tr>
-        <tr><td style="font-weight:600;">สัมภาษณ์ผ่าน</td><td>${interviewStatus}</td></tr>
-        <tr><td style="font-weight:600;">สถานะอนุมัติที่ฝึกงาน</td><td>${placementStatus}</td></tr>`;
+  const rows = [
+    ['description', 'Resume (CV)', cvRow, 'cv'],
+    ['school', 'ชั่วโมงอบรม (ที่ผ่านแล้ว)', trainingRow, 'training'],
+    ...(coopApp
+      ? [['handshake', 'สหกิจศึกษา', [coopApp.status === 'ACCEPTED' ? 'ok' : 'wait', `${coopApp.companyName} · ${coopApp.statusLabel}${lastDocStep ? ` · ${lastDocStep.label}` : ''}`], 'coop']]
+      : [
+          ['fact_check', 'Checklist สถานประกอบการ', checklistRow, 'checklist'],
+          ['send', 'สัมภาษณ์ผ่าน', interviewRow, 'submission'],
+          ['assignment_turned_in', 'แบบตอบรับ', acceptanceRow, 'acceptance'],
+        ]),
+  ];
+  const doneCount = rows.filter((r) => r[2][0] === 'ok').length;
+  const icon = { ok: 'check_circle', wait: 'hourglass_top', bad: 'cancel', muted: 'radio_button_unchecked' };
 
   body.innerHTML = `
-    <table class="data-table" style="font-size:16px;">
-      <tbody>
-        <tr><td style="font-weight:600; width:220px;">ชื่อ-สกุล</td><td>${s.nameTh} (${s.nameEn || '-'})</td></tr>
-        <tr><td style="font-weight:600;">รหัสนิสิต</td><td>${s.studentCode}</td></tr>
-        <tr><td style="font-weight:600;">สาขา / ชั้นปี</td><td>${s.major || '-'} / ปี ${s.year || '-'}</td></tr>
-        <tr><td style="font-weight:600;">GPA</td><td>${s.gpa ? Number(s.gpa).toFixed(2) : '-'}</td></tr>
-        <tr><td style="font-weight:600;">อาจารย์ที่ปรึกษา</td><td>${s.advisorName || '-'}</td></tr>
-        <tr><td colspan="2" style="padding-top:14px; border-top:2px solid #e2e8f0;"></td></tr>
-        <tr><td style="font-weight:600;">สถานะ CV</td><td>${cvStatus}</td></tr>
-        <tr><td style="font-weight:600;">ชั่วโมงอบรม (ที่ผ่านแล้ว)</td><td>${trainingStatus}</td></tr>
-        ${pathRows}
-      </tbody>
-    </table>
+    <div class="sd-ready-head">
+      <div>
+        <div class="sd-plc-name">${sdEsc(s.nameTh)} <span class="sd-muted">(${sdEsc(s.studentCode)})</span></div>
+        <div class="sd-muted">${sdEsc(s.major ? ictMajorFullName(s.major) : '-')} · ชั้นปี ${sdEsc(s.year || '-')} · GPAX ${s.gpa ? Number(s.gpa).toFixed(2) : '-'} · อาจารย์ที่ปรึกษา ${sdEsc(s.advisorName || '-')}</div>
+      </div>
+      <div class="sd-ready-score"><b>${doneCount}/${rows.length}</b><small>ขั้นตอนที่ผ่าน</small></div>
+    </div>
+    <div class="sd-ready-bar"><span style="width:${Math.round((doneCount / rows.length) * 100)}%"></span></div>
+    <div class="sd-ready-grid">
+      ${rows.map(([ic, label, [tone, text], tab]) => `
+        <button type="button" class="sd-ready sd-ready--${tone}" data-goto-tab="${tab}">
+          <span class="sd-ready-icon"><span class="material-icons" aria-hidden="true">${ic}</span></span>
+          <span class="sd-ready-text"><small>${label}</small><b>${sdEsc(text)}</b></span>
+          <span class="material-icons sd-ready-state" aria-hidden="true">${icon[tone]}</span>
+        </button>`).join('')}
+    </div>
   `;
+  body.querySelectorAll('[data-goto-tab]').forEach((b) => b.addEventListener('click', () => showDetailTab(b.dataset.gotoTab, true)));
 }
+
+// =====================================================================
+// Sidebar หมวดหมู่ (โครงเดียวกับหน้า status-all): สลับแผง + badge สถานะของแต่ละหมวด
+// =====================================================================
+const DETAIL_TABS = ['profile', 'training', 'cv', 'checklist', 'submission', 'acceptance', 'coop', 'summary'];
+
+function showDetailTab(tab, pushUrl) {
+  if (!DETAIL_TABS.includes(tab)) tab = 'profile';
+  const btn = document.querySelector(`#sd-nav .status-nav-item[data-tab="${tab}"]`);
+  if (!btn || btn.hidden) tab = 'profile';
+  document.querySelectorAll('#sd-nav .status-nav-item').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  document.querySelectorAll('.status-all-panel[data-panel]').forEach((p) => p.classList.toggle('is-active', p.dataset.panel === tab));
+  if (pushUrl) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.replaceState(null, '', url);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  closeDetailDrawer();
+}
+
+function setNavBadge(tab, text, tone, reason) {
+  const badge = document.querySelector(`[data-nav-badge="${tab}"]`);
+  if (badge) { badge.textContent = text; badge.dataset.tone = tone; }
+  const r = document.querySelector(`[data-nav-reason="${tab}"]`);
+  if (r) { r.textContent = reason || ''; r.hidden = !reason; }
+}
+
+function updateDetailNav(data) {
+  const ts = data.trainingSummary || {};
+  const trainings = data.trainings || [];
+  const companies = data.companies || [];
+  const coopPath = isCoopPath(data);
+
+  setNavBadge('profile', data.student?.isDropped ? 'ดรอป' : 'ดู', data.student?.isDropped ? 'fail' : 'muted');
+
+  const pendingTrn = trainings.filter((t) => t.status === 'PENDING').length;
+  const trainingDone = ts.approvedSoft >= 12 && ts.approvedHard >= 18;
+  if (pendingTrn) setNavBadge('training', `รอตรวจ ${pendingTrn}`, 'pending');
+  else setNavBadge('training', trainingDone ? 'ครบ' : `${(ts.approvedSoft || 0) + (ts.approvedHard || 0)}/30`, trainingDone ? 'done' : 'todo');
+
+  const cv = data.cv;
+  setNavBadge('cv', !cv ? 'ยังไม่ส่ง' : cv.state === 'COMMENTED' ? 'คอมเมนต์แล้ว' : 'รอคอมเมนต์', !cv ? 'muted' : cv.state === 'COMMENTED' ? 'done' : 'pending');
+
+  if (coopPath) {
+    ['checklist', 'submission', 'acceptance'].forEach((t) => setNavBadge(t, 'สหกิจ', 'muted'));
+  } else {
+    const ckPending = companies.filter((c) => !c.checklistStatus || c.checklistStatus === 'PENDING').length;
+    const ckApproved = companies.filter((c) => c.checklistStatus === 'APPROVED').length;
+    if (!companies.length) setNavBadge('checklist', 'ยังไม่ยื่น', 'muted');
+    else if (ckPending) setNavBadge('checklist', `รอตรวจ ${ckPending}`, 'pending');
+    else if (ckApproved) setNavBadge('checklist', `ผ่าน ${ckApproved}`, 'done');
+    else setNavBadge('checklist', 'ไม่ผ่าน', 'fail');
+
+    const passed = companies.filter((c) => c.submission && c.submission.status === 'INTERVIEW_PASSED').length;
+    const submitted = companies.filter((c) => c.submission && c.submission.status && c.submission.status !== 'NOT_SUBMITTED').length;
+    setNavBadge('submission', passed ? `ผ่าน ${passed}` : submitted ? `ยื่น ${submitted}` : '-', passed ? 'done' : submitted ? 'pending' : 'muted');
+
+    const wf = data.acceptanceWorkflow;
+    const st = wf && wf.companyResponseFileUrl ? wf.companyResponseStatus : '';
+    const acc = {
+      WAITING_ADVISOR_APPROVAL: ['รอตรวจ', 'pending'],
+      ADVISOR_APPROVED: ['รอแอดมิน', 'pending'],
+      ACCEPTED: ['อนุมัติแล้ว', 'done'],
+      REJECTED: ['ไม่ผ่าน', 'fail'],
+    }[st] || ['ยังไม่ส่ง', 'muted'];
+    setNavBadge('acceptance', acc[0], acc[1]);
+  }
+
+  // หมวดสหกิจ: แสดงเมื่อมีข้อมูลสหกิจ
+  const coop = data.coop;
+  const hasCoop = Boolean(coop && (coop.active || (coop.history || []).length));
+  const coopBtn = document.querySelector('#sd-nav .status-nav-item[data-tab="coop"]');
+  if (coopBtn) coopBtn.hidden = !hasCoop;
+  if (hasCoop) setNavBadge('coop', coop.active ? coop.active.statusLabel || 'มีใบสมัคร' : 'ประวัติ', coop.active?.status === 'ACCEPTED' ? 'done' : coop.active ? 'pending' : 'muted');
+
+  setNavBadge('summary', 'ดู', 'muted');
+
+  // เปิดหมวดตาม ?tab= (ครั้งแรกหลังข้อมูลมาแล้ว เพราะหมวดสหกิจซ่อน/แสดงตามข้อมูล)
+  if (!detailTabsResolved) {
+    detailTabsResolved = true;
+    const want = new URLSearchParams(window.location.search).get('tab');
+    if (want) showDetailTab(want, false);
+  }
+}
+let detailTabsResolved = false;
+
+// ลิ้นชักเมนู (จอ ≤ 900px) + ความสูง header สำหรับ sidebar
+function closeDetailDrawer() {
+  const shell = document.querySelector('.sd-shell');
+  if (!shell || !shell.classList.contains('is-drawer-open')) return;
+  shell.classList.remove('is-drawer-open');
+  document.documentElement.classList.remove('status-drawer-scroll-lock');
+  shell.querySelector('.status-drawer-handle')?.setAttribute('aria-expanded', 'false');
+}
+
+function initDetailTabs() {
+  const shell = document.querySelector('.sd-shell');
+  const nav = document.getElementById('sd-nav');
+  if (!shell || !nav) return;
+  nav.querySelectorAll('.status-nav-item').forEach((b) => b.addEventListener('click', () => showDetailTab(b.dataset.tab, true)));
+  const want = new URLSearchParams(window.location.search).get('tab');
+  showDetailTab(want && want !== 'coop' ? want : 'profile', false);
+
+  const headerEl = document.getElementById('header-placeholder');
+  if (headerEl) {
+    const sync = () => shell.style.setProperty('--status-header-height', `${headerEl.offsetHeight || 70}px`);
+    sync();
+    if (window.ResizeObserver) new ResizeObserver(sync).observe(headerEl);
+  }
+
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'status-drawer-handle';
+  handle.setAttribute('aria-label', 'เปิดเมนูหมวดหมู่');
+  handle.setAttribute('aria-controls', 'sd-sidebar');
+  handle.setAttribute('aria-expanded', 'false');
+  handle.innerHTML = '<span></span><span></span>';
+  const backdrop = document.createElement('div');
+  backdrop.className = 'status-drawer-backdrop';
+  backdrop.setAttribute('aria-hidden', 'true');
+  shell.append(handle, backdrop);
+  handle.addEventListener('click', () => {
+    shell.classList.add('is-drawer-open');
+    document.documentElement.classList.add('status-drawer-scroll-lock');
+    handle.setAttribute('aria-expanded', 'true');
+    nav.querySelector('.status-nav-item[aria-current="page"]')?.focus({ preventScroll: true });
+  });
+  backdrop.addEventListener('click', closeDetailDrawer);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDetailDrawer(); });
+}
+initDetailTabs();
 
 // เริ่มโหลด
 initStudentDetail();

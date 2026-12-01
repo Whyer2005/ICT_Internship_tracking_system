@@ -901,6 +901,8 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
         cv: true,
         trainingRecords: { orderBy: { createdAt: "asc" } },
         companies: {
+          // เรียงตามวันยื่น — หน้าดูข้อมูลนิสิตใช้รายการสุดท้ายเป็น "คำขอปัจจุบัน"
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           include: {
             answers: { include: { checklistItem: { include: { section: true } } } },
             submission: true,
@@ -950,6 +952,8 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
         phone: student.phone,
         lineId: student.lineId,
         facebook: student.facebook,
+        otherInfo: student.otherInfo,
+        semester: student.semester,
         profileImageUrl: student.profileImageUrl,
         stage: student.stage,
         email: student.user.email,
@@ -991,6 +995,10 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
           }
         : null,
       acceptanceWorkflow: state.docWorkflowMap[String(student.id)] || null,
+      // ประวัติการยื่นบริษัทที่ปิดไปแล้ว (Archive) — การ์ด "ประวัติการยื่นบริษัท" หน้าดูข้อมูลนิสิต
+      archivedApplications: state.archivedApplications.filter(
+        (a) => a.studentId === student.id || a.studentCode === student.studentCode
+      ),
       roundInfo: getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`),
       // สหกิจศึกษา (อ่านอย่างเดียว — เจ้าหน้าที่จัดการในแท็บประกาศสหกิจ)
       coop: coopSummaryForProfile(student.coopApplications),
