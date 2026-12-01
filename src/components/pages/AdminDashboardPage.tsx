@@ -1006,7 +1006,7 @@ ${thaiProvincesDataScript()}
             <span>แจ้งปัญหาจากนิสิต</span>
             <span id="badge-issue-open" class="admin-nav-badge" style="display:none;">0 ใหม่</span>
           </button>
-          
+
         </nav>
         <div class="admin-sidebar-note">
           <strong>ศูนย์กลางคณะ ICT</strong>
@@ -2038,9 +2038,16 @@ ${majorOptionsHtml("                    ")}
             </div>
           </div>
 
-          <div style="margin-top:16px;">
-            <div style="font-size:12.5px; font-weight:800; color:#334155; margin-bottom:6px;">อาจารย์รายวิชาฝึกงาน (ผู้ประสานงานในหนังสือขอความอนุเคราะห์) แยกตามสาขา</div>
-            <div id="cfg-course-instructors" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:8px;"></div>
+          <div class="ci-section">
+            <div class="ci-section-head">
+              <span class="ci-section-icon material-icons" aria-hidden="true">badge</span>
+              <div class="ci-section-text">
+                <b>อาจารย์รายวิชาฝึกงาน แยกตามสาขา</b>
+                <small>ชื่อและเบอร์โทรจะแสดงเป็นผู้ประสานงานในหนังสือขอความอนุเคราะห์ของนิสิตสาขานั้น</small>
+              </div>
+              <span class="ci-count" id="cfg-course-instructors-count"></span>
+            </div>
+            <div id="cfg-course-instructors" class="ci-grid"></div>
           </div>
         </div>
       </section>

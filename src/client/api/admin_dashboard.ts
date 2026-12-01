@@ -2477,15 +2477,49 @@ window.deleteAcademicSignature = async function(event) {
 function renderCourseInstructorInputs(map: Record<string, { name?: string; phone?: string }>) {
   const box = document.getElementById('cfg-course-instructors');
   if (!box) return;
+  // การ์ดต่อสาขา: หัวการ์ด (รหัส + ชื่อสาขา + สถานะกรอก) / ช่องชื่ออาจารย์ / ช่องเบอร์โทร
   box.innerHTML = getIctMajors().map(m => {
     const v = map[m.code] || {};
+    const filled = Boolean((v.name || '').trim());
     return `
-      <div data-major-code="${escapeHtmlText(m.code)}" style="display:grid; grid-template-columns:110px 1fr 140px; gap:6px; align-items:center; padding:6px 8px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px;">
-        <span style="font-size:12px; font-weight:700; color:#1E1B4B;" title="${escapeHtmlText(m.fullName)}">${escapeHtmlText(m.name)}</span>
-        <input type="text" class="input-field cfg-ci-name" maxlength="200" placeholder="ชื่ออาจารย์รายวิชา" value="${escapeHtmlText(v.name || '')}" style="font-size:12.5px; padding:6px 8px;" />
-        <input type="text" class="input-field cfg-ci-phone" maxlength="50" placeholder="เบอร์โทร" value="${escapeHtmlText(v.phone || '')}" style="font-size:12.5px; padding:6px 8px;" />
+      <div class="ci-card${filled ? ' is-filled' : ''}" data-major-code="${escapeHtmlText(m.code)}">
+        <div class="ci-head">
+          <span class="ci-code">${escapeHtmlText(m.code)}</span>
+          <span class="ci-major" title="${escapeHtmlText(m.fullName)}">${escapeHtmlText(m.name)}</span>
+          <span class="ci-state" aria-hidden="true"><span class="material-icons">${filled ? 'check_circle' : 'radio_button_unchecked'}</span></span>
+        </div>
+        <label class="ci-field">
+          <span class="material-icons" aria-hidden="true">person</span>
+          <input type="text" class="cfg-ci-name" maxlength="200" placeholder="ชื่ออาจารย์รายวิชา" aria-label="ชื่ออาจารย์รายวิชา สาขา${escapeHtmlText(m.name)}" value="${escapeHtmlText(v.name || '')}" />
+        </label>
+        <label class="ci-field">
+          <span class="material-icons" aria-hidden="true">call</span>
+          <input type="tel" class="cfg-ci-phone" maxlength="50" placeholder="เบอร์โทร" aria-label="เบอร์โทร สาขา${escapeHtmlText(m.name)}" value="${escapeHtmlText(v.phone || '')}" />
+        </label>
       </div>`;
   }).join('');
+  updateCourseInstructorCount();
+  // สถานะ "กรอกแล้ว" อัปเดตตามที่พิมพ์
+  box.querySelectorAll<HTMLInputElement>('.cfg-ci-name').forEach(input => {
+    input.addEventListener('input', () => {
+      const card = input.closest('.ci-card');
+      const on = Boolean(input.value.trim());
+      card?.classList.toggle('is-filled', on);
+      const icon = card?.querySelector('.ci-state .material-icons');
+      if (icon) icon.textContent = on ? 'check_circle' : 'radio_button_unchecked';
+      updateCourseInstructorCount();
+    });
+  });
+}
+
+// "กรอกแล้ว x/y สาขา" ที่หัวส่วนอาจารย์รายวิชา
+function updateCourseInstructorCount() {
+  const el = document.getElementById('cfg-course-instructors-count');
+  if (!el) return;
+  const cards = document.querySelectorAll('#cfg-course-instructors .ci-card');
+  const filled = document.querySelectorAll('#cfg-course-instructors .ci-card.is-filled').length;
+  el.textContent = `กรอกแล้ว ${filled}/${cards.length} สาขา`;
+  el.classList.toggle('is-complete', cards.length > 0 && filled === cards.length);
 }
 
 function collectCourseInstructorInputs(): Record<string, { name: string; phone: string }> {

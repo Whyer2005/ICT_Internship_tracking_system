@@ -3011,3 +3011,31 @@ a.pf-tag--edit:hover { background: #d1fae5; }
 @media (max-width: 480px) {
   .sd-hours { grid-template-columns: 1fr; }
 }
+
+/* =========================================================
+   admin-dashboard: อาจารย์รายวิชาฝึกงานแยกตามสาขา (การ์ดต่อสาขา)
+   ========================================================= */
+.ci-section { margin-top: 20px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc; }
+.ci-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 14px; }
+.ci-section-icon { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: #eef2ff; color: #4338ca; font-size: 20px; }
+.ci-section-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; }
+.ci-section-text b { color: #1e293b; font-size: 14px; font-weight: 800; }
+.ci-section-text small { color: #64748b; font-size: 12.5px; }
+.ci-count { padding: 4px 12px; border: 1px solid #fde68a; border-radius: 999px; background: #fffbeb; color: #b45309; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.ci-count.is-complete { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+
+#cfg-course-instructors.ci-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.ci-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid #e2e8f0; border-left: 3px solid #cbd5e1; border-radius: 12px; background: #fff; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.ci-card:focus-within { border-color: #a5b4fc; border-left-color: #4338ca; box-shadow: 0 6px 16px -12px rgba(67, 56, 202, 0.6); }
+.ci-card.is-filled { border-left-color: #22c55e; }
+.ci-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ci-code { flex: 0 0 auto; padding: 1px 8px; border-radius: 6px; background: #eef2ff; color: #4338ca; font-size: 11.5px; font-weight: 800; letter-spacing: 0.02em; }
+.ci-major { flex: 1; min-width: 0; overflow: hidden; color: #1e1b4b; font-size: 13.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.ci-state .material-icons { font-size: 18px; color: #cbd5e1; }
+.ci-card.is-filled .ci-state .material-icons { color: #22c55e; }
+.ci-field { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc; cursor: text; transition: border-color 0.15s ease, background 0.15s ease; }
+.ci-field:focus-within { border-color: #6366f1; background: #fff; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12); }
+.ci-field .material-icons { flex: 0 0 auto; color: #94a3b8; font-size: 18px; }
+.ci-field:focus-within .material-icons { color: #4338ca; }
+#cfg-course-instructors .ci-field input { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; color: #0f172a; font-family: inherit; font-size: 13.5px; }
+#cfg-course-instructors .ci-field input::placeholder { color: #94a3b8; }
