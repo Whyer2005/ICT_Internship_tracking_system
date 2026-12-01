@@ -119,8 +119,9 @@ async function initAdminDashboard() {
         if (btnSetSupervisor) btnSetSupervisor.style.display = 'inline-flex';
         if (btnDropStudent) btnDropStudent.style.display = 'inline-flex';
         if (btnManageStaffRoles) btnManageStaffRoles.style.display = 'inline-flex';
-        if (btnSetAdvisor) btnSetAdvisor.style.display = 'inline-flex';
-        if (btnSetStatus) btnSetStatus.style.display = 'inline-flex';
+        // ตั้งอาจารย์ที่ปรึกษา / ตั้งสถานะนิสิต เป็นงานของอาจารย์ประจำวิชา — เจ้าหน้าที่ไม่ใช้ (ผู้ใช้ขอเอาออก 1 ธ.ค. 2569)
+        if (btnSetAdvisor) btnSetAdvisor.style.display = 'none';
+        if (btnSetStatus) btnSetStatus.style.display = 'none';
 
         // ลิงก์จากการแจ้งเตือน เช่น /admin-dashboard?ws=issues → เปิดแท็บงานนั้นทันที
         const wsParam = urlParams.get('ws');

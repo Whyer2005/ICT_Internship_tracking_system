@@ -1070,10 +1070,11 @@ ${thaiProvincesDataScript()}
             <button id="btn-import-student" class="btn btn-sm" onclick="openImportModal()" style="background:#10B981; color:white; border:1px solid #10B981; font-size:12px; padding:7px 13px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-weight:600;">
               <span class="material-icons" style="font-size:15px;">upload_file</span> นำเข้ารายชื่อ (Excel)
             </button>
-            <button id="btn-set-advisor" class="btn btn-sm" onclick="openSetAdvisorModal()" style="background:#FFFFFF; color:#1E40AF; border:1px solid #BFDBFE; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-weight:600;">
+            <!-- ตั้งอาจารย์ที่ปรึกษา / ตั้งสถานะนิสิต: เฉพาะอาจารย์ประจำวิชา (เจ้าหน้าที่ไม่ใช้ — 1 ธ.ค. 2569) · แสดงใน initAdminDashboard -->
+            <button id="btn-set-advisor" class="btn btn-sm" onclick="openSetAdvisorModal()" style="background:#FFFFFF; color:#1E40AF; border:1px solid #BFDBFE; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:none; align-items:center; gap:4px; font-weight:600;">
               <span class="material-icons" style="font-size:15px;">person_add</span> ตั้งอาจารย์ที่ปรึกษา
             </button>
-            <button id="btn-set-status" class="btn btn-sm" onclick="openSetStatusModal()" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+            <button id="btn-set-status" class="btn btn-sm" onclick="openSetStatusModal()" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:none; align-items:center; gap:4px;">
               <span class="material-icons" style="font-size:15px;">edit_note</span> ตั้งสถานะนิสิต
             </button>
             <button id="btn-set-supervisor" class="btn btn-sm" onclick="openSetSupervisorModal()" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
