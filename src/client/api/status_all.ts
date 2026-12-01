@@ -518,7 +518,7 @@ function renderTrainingSummary(list) {
       <div class="trn-stat-value">${total}<span class="trn-stat-unit">/ เกณฑ์ ${TRAINING_CRITERIA_TOTAL} ชม.</span></div>
       <div class="trn-stat-row"><span>ความคืบหน้าภาพรวม</span><span class="trn-stat-pct trn-stat-pct--green">${pct(totalCapped, TRAINING_CRITERIA_TOTAL)}%</span></div>
       ${bar(totalCapped, TRAINING_CRITERIA_TOTAL, 'green')}
-      <div class="trn-stat-hint">${pendingHours > 0 ? `มีอีก ${pendingHours} ชม. รออาจารย์ตรวจ (ยังไม่นับรวม)` : `ต้องผ่าน Soft ${TRAINING_CRITERIA.soft} และ Hard ${TRAINING_CRITERIA.hard} ชม. ก่อนยื่นฝึกงาน`}</div>
+      <div class="trn-stat-hint">${pendingHours > 0 ? `มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)` : `ต้องผ่าน Soft ${TRAINING_CRITERIA.soft} และ Hard ${TRAINING_CRITERIA.hard} ชม. ก่อนยื่นฝึกงาน`}</div>
     </div>
     ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, TRAINING_CRITERIA.soft, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
     ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, TRAINING_CRITERIA.hard, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}

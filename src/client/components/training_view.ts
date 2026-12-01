@@ -76,7 +76,7 @@
       if (session) subParts.push(session);
       if (timeText) subParts.push(timeText);
     } else if (isStudentUpload) {
-      subParts.push(t.status === 'APPROVED' ? 'อัปโหลดโดยนิสิต · อาจารย์อนุมัติแล้ว' : t.status === 'REJECTED' ? 'อัปโหลดโดยนิสิต · ไม่ผ่านการตรวจ' : 'อัปโหลดโดยนิสิต · รออาจารย์ตรวจ');
+      subParts.push(t.status === 'APPROVED' ? 'อัปโหลดโดยนิสิต · อาจารย์ประจำวิชาอนุมัติแล้ว' : t.status === 'REJECTED' ? 'อัปโหลดโดยนิสิต · ไม่ผ่านการตรวจ' : 'อัปโหลดโดยนิสิต · รออาจารย์ประจำวิชาตรวจ');
       if (String(t.organizer || '').trim()) subParts.push(`ผู้จัด: ${String(t.organizer).trim()}`);
     } else {
       // BASE_IMPORT = ชั่วโมงพื้นฐานจากรายงานสรุปชั่วโมงกิจกรรม (src/utils/baseTrainingHours.ts)
