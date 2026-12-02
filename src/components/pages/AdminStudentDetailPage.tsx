@@ -410,16 +410,62 @@ ${ictMajorsDataScript()}
             <span class="material-icons header-icon">send</span>
             <h2 class="card-title">สถานะการสมัครและผลสัมภาษณ์ <span style="font-size:12px; color:#E0E7FF; font-weight:normal;">(นิสิตเป็นผู้รายงานผล)</span></h2>
           </div>
-          <div class="card-body">
-            <div class="sd-table-wrap">
-              <table class="data-table sd-table">
-                <thead>
-                  <tr><th style="width:60px;">ลำดับ</th><th>ชื่อสถานประกอบการ</th><th>ผลการยื่นสมัคร / สัมภาษณ์</th></tr>
-                </thead>
-                <tbody id="admin-submissions-tbody">
-                  <tr><td colspan="3" class="text-center py-4 text-gray-400">กำลังโหลด...</td></tr>
-                </tbody>
-              </table>
+          <!-- หน้าตาเดียวกับแท็บ "สถานะการยื่น" ของนิสิต (คลาส .sub-* ใน main.css) แต่ดูอย่างเดียว — renderSubmissions ใน admin_student_detail.ts -->
+          <div class="card-body sub-body">
+            <div class="sub-stats">
+              <div class="sub-stat">
+                <div>
+                  <p class="sub-stat-label">ยื่นทั้งหมด</p>
+                  <p class="sub-stat-value"><span class="sub-stat-num sub-stat-num--blue" id="adm-sub-stat-total">0</span> <span class="sub-stat-unit">แห่ง</span></p>
+                </div>
+                <span class="sub-stat-icon sub-stat-icon--blue"><span class="material-icons">inventory_2</span></span>
+              </div>
+              <div class="sub-stat">
+                <div>
+                  <p class="sub-stat-label">ไม่ผ่าน</p>
+                  <p class="sub-stat-value"><span class="sub-stat-num sub-stat-num--red" id="adm-sub-stat-failed">0</span> <span class="sub-stat-unit">แห่ง</span></p>
+                </div>
+                <span class="sub-stat-icon sub-stat-icon--red"><span class="material-icons">cancel</span></span>
+              </div>
+              <div class="sub-stat">
+                <div>
+                  <p class="sub-stat-label">ผ่านแล้ว</p>
+                  <p class="sub-stat-value"><span class="sub-stat-num sub-stat-num--green" id="adm-sub-stat-passed">0</span> <span class="sub-stat-unit">แห่ง</span></p>
+                </div>
+                <span class="sub-stat-icon sub-stat-icon--green"><span class="material-icons">check_circle</span></span>
+              </div>
+              <div class="sub-stat">
+                <div class="sub-stat-next">
+                  <p class="sub-stat-label">สัมภาษณ์ครั้งถัดไป <span class="sub-stat-badge" id="adm-sub-stat-next-badge" hidden></span></p>
+                  <p class="sub-stat-value sub-stat-value--date"><span class="sub-stat-date" id="adm-sub-stat-next-date">—</span> <span class="sub-stat-time" id="adm-sub-stat-next-time"></span></p>
+                </div>
+                <span class="sub-stat-icon sub-stat-icon--blue"><span class="material-icons">event</span></span>
+              </div>
+            </div>
+            <div class="sub-panel">
+              <div class="sub-panel-head">
+                <div>
+                  <h3 class="sub-panel-title">รายการสถานประกอบการที่ยื่นสมัคร</h3>
+                  <p class="sub-panel-desc">บริษัทที่ผ่านการอนุมัติ Checklist · นิสิตเป็นผู้อัปเดตสถานะและวันนัดสัมภาษณ์ (ดูอย่างเดียว)</p>
+                </div>
+                <span class="sub-panel-count" id="adm-sub-count-text"></span>
+              </div>
+              <div class="sub-table-wrap">
+                <table class="sub-table">
+                  <thead>
+                    <tr>
+                      <th class="sub-col-no">ลำดับ</th>
+                      <th>บริษัท</th>
+                      <th class="sub-col-status">สถานะ</th>
+                      <th class="sub-col-date">นัดสัมภาษณ์ / อัปเดตล่าสุด</th>
+                      <th>หมายเหตุ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="admin-submissions-tbody">
+                    <tr><td colspan="5" class="sub-empty">กำลังโหลด...</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>

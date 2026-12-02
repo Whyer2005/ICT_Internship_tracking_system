@@ -75,7 +75,7 @@ async function initStudentDetail() {
     renderTrainings(data.trainings, data.trainingSummary);
     renderCv(data.cv, data.cvComments, data.canCommentCv);
     renderCompanies(data.companies, data.acceptanceWorkflow);
-    renderSubmissions(data.companies);
+    renderSubmissions(data.companies, data.acceptanceWorkflow);
     renderPlacement(data.placement, data);
     renderAcceptanceFormReview(data.acceptanceWorkflow);
     renderDocumentSummary(data);
@@ -1090,37 +1090,125 @@ window.closeChecklistModal = function() {
 // ==========================================
 // 5. สถานะการยื่น (อ่านอย่างเดียว)
 // ==========================================
-function renderSubmissions(companies) {
+// สถานะการยื่น/สัมภาษณ์ — หน้าตาและกติกาเดียวกับแท็บ "สถานะการยื่น" ของนิสิต (status_all.ts) แต่ดูอย่างเดียว
+// - วัน/เวลานัดสัมภาษณ์ = submission.updatedAt (นิสิตตั้งจากปฏิทิน)
+// - เจ้าหน้าที่ยืนยันใบตอบรับแล้ว (ACCEPTED) → บริษัทที่ออกหนังสือถือว่า "สัมภาษณ์ผ่านแล้ว"
+// - หมายเหตุ (เอกสารราชการ/ใบตอบรับ) เป็นข้อมูลระดับนิสิต → แสดงที่แถวบริษัทที่ออกหนังสือ (ไม่พบใช้แถวแรก)
+const ADMIN_SUB_STATUS = {
+  NOT_SUBMITTED: { tone: 'gray', label: 'ยังไม่ได้ยื่น' },
+  SUBMITTED_WAITING: { tone: 'blue', label: 'ยื่นแล้ว รอสัมภาษณ์' },
+  INTERVIEWED_PENDING: { tone: 'amber', label: 'สัมภาษณ์แล้ว รอผล' },
+  INTERVIEW_PASSED: { tone: 'green', label: 'สัมภาษณ์ผ่านแล้ว' },
+  INTERVIEW_FAILED_REAPPLIED: { tone: 'red', label: 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว' },
+};
+
+function admSubDate(value) {
+  const d = value ? new Date(value) : null;
+  return d && !isNaN(d.getTime()) ? d : null;
+}
+function admSubDateText(d) {
+  return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function admSubTimeText(d) {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} น.`;
+}
+
+/** หมายเหตุเอกสารราชการ/ใบตอบรับ (จาก docWorkflow ของนิสิต) */
+function admSubNoteHtml(wf) {
+  const note = (tone, icon, text, extra = '') =>
+    `<div class="sub-note sub-note--${tone}"><span class="material-icons">${icon}</span><span>${text}${extra}</span></div>`;
+  if (!wf || !wf.requestLetterIssued) return note('amber', 'warning_amber', 'รอเจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์');
+  if (wf.dispatchLetterIssued) return note('green', 'task_alt', `ออกหนังสือส่งตัวแล้ว${wf.dispatchLetterDocNo ? ` (${sdEsc(wf.dispatchLetterDocNo)})` : ''}`);
+  if (wf.companyResponseStatus === 'ACCEPTED') return note('green', 'check_circle', 'เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว');
+  if (wf.companyResponseStatus === 'REJECTED') return note('red', 'cancel', 'บริษัทปฏิเสธ (ปลดล็อกให้ยื่นใหม่แล้ว)');
+  if (wf.companyResponseFileUrl || wf.companyResponseSubmittedByStudent) {
+    const link = /^https?:\/\//i.test(String(wf.companyResponseFileUrl || ''))
+      ? ` <a href="${sdEsc(wf.companyResponseFileUrl)}" target="_blank" rel="noopener noreferrer" class="sub-note-link">ดูไฟล์</a>`
+      : '';
+    const who = wf.companyResponseStatus === 'WAITING_ADVISOR_APPROVAL' ? 'รออาจารย์ที่ปรึกษาตรวจ'
+      : wf.companyResponseStatus === 'ADVISOR_APPROVED' ? 'อาจารย์ตรวจแล้ว · รอเจ้าหน้าที่ยืนยัน'
+      : 'รอเจ้าหน้าที่ยืนยัน';
+    return note('sky', 'info', `อัปโหลดใบตอบรับแล้ว (${who})`, link);
+  }
+  return note('sky', 'description', `ออกหนังสือขอความอนุเคราะห์แล้ว (${sdEsc(wf.requestLetterDocNo || '-')})`);
+}
+
+function renderSubmissions(companies, wf) {
   const tbody = document.getElementById('admin-submissions-tbody');
-  tbody.innerHTML = '';
+  if (!tbody) return;
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  const approved = (companies || []).filter(c => c.checklistStatus === 'APPROVED');
 
-  const approvedCompanies = companies.filter(c => c.checklistStatus === 'APPROVED');
+  const rawStatus = (c) => (c.submission && c.submission.status) || 'NOT_SUBMITTED';
+  const activeRaw = approved.filter(c => rawStatus(c) !== 'INTERVIEW_FAILED_REAPPLIED');
+  const accName = String(wf?.companyName || '').trim();
+  const docRow = (accName && activeRaw.find(c => String(c.name || '').trim() === accName)) || activeRaw[0] || null;
+  const lockedId = wf?.companyResponseStatus === 'ACCEPTED' && docRow ? docRow.id : null;
+  const status = (c) => (c.id === lockedId ? 'INTERVIEW_PASSED' : rawStatus(c));
 
-  if (approvedCompanies.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="3">${sdEmpty('send', 'ยังไม่มีบริษัทที่ผ่าน Checklist', 'นิสิตจะรายงานผลการยื่น/สัมภาษณ์ได้หลังอาจารย์อนุมัติ Checklist')}</td></tr>`;
+  // การ์ดสรุป
+  setText('adm-sub-stat-total', String(approved.filter(c => status(c) !== 'NOT_SUBMITTED').length));
+  setText('adm-sub-stat-failed', String(approved.filter(c => status(c) === 'INTERVIEW_FAILED_REAPPLIED').length));
+  setText('adm-sub-stat-passed', String(approved.filter(c => status(c) === 'INTERVIEW_PASSED').length));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const next = approved
+    .filter(c => status(c) !== 'NOT_SUBMITTED')
+    .map(c => admSubDate(c.submission?.updatedAt))
+    .filter(d => d && d.getTime() >= today.getTime())
+    .sort((x, y) => x.getTime() - y.getTime())[0];
+  const badge = document.getElementById('adm-sub-stat-next-badge');
+  if (next) {
+    const days = Math.round((new Date(next.getFullYear(), next.getMonth(), next.getDate()).getTime() - today.getTime()) / 86400000);
+    setText('adm-sub-stat-next-date', admSubDateText(next));
+    setText('adm-sub-stat-next-time', admSubTimeText(next));
+    if (badge) { badge.textContent = days === 0 ? 'วันนี้' : days === 1 ? 'พรุ่งนี้' : `อีก ${days} วัน`; badge.hidden = false; }
+  } else {
+    setText('adm-sub-stat-next-date', '—');
+    setText('adm-sub-stat-next-time', 'ยังไม่มีนัด');
+    if (badge) badge.hidden = true;
+  }
+
+  if (approved.length === 0) {
+    setText('adm-sub-count-text', '');
+    tbody.innerHTML = `<tr><td colspan="5">${sdEmpty('send', 'ยังไม่มีบริษัทที่ผ่าน Checklist', 'นิสิตจะรายงานผลการยื่น/สัมภาษณ์ได้หลังอาจารย์อนุมัติ Checklist')}</td></tr>`;
     return;
   }
 
-  const statusChips = {
-    NOT_SUBMITTED: ['muted', 'radio_button_unchecked', 'ยังไม่ได้ยื่น'],
-    SUBMITTED_WAITING: ['info', 'outgoing_mail', 'ยื่นแล้ว รอสัมภาษณ์'],
-    INTERVIEWED_PENDING: ['wait', 'hourglass_top', 'สัมภาษณ์แล้ว รอผล'],
-    INTERVIEW_PASSED: ['ok', 'check_circle', 'สัมภาษณ์ผ่านแล้ว'],
-    INTERVIEW_FAILED_REAPPLIED: ['bad', 'cancel', 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว'],
-  };
+  // กำลังดำเนินการก่อน แล้วตามด้วยที่สัมภาษณ์ไม่ผ่าน
+  const failed = approved.filter(c => status(c) === 'INTERVIEW_FAILED_REAPPLIED');
+  const rows = [...approved.filter(c => status(c) !== 'INTERVIEW_FAILED_REAPPLIED'), ...failed];
+  setText('adm-sub-count-text', `แสดงผล ${rows.length} บริษัท${failed.length ? ` (ไม่ผ่าน ${failed.length})` : ''}`);
+  const noteHtml = admSubNoteHtml(wf);
 
-  approvedCompanies.forEach((c, idx) => {
-    const subStatus = c.submission ? c.submission.status : 'NOT_SUBMITTED';
-    const chip = statusChips[subStatus] || ['muted', '', subStatus];
-
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td class="sd-num">${idx + 1}</td>
-      <td class="sd-strong">${sdEsc(c.name)}</td>
-      <td>${sdChip(chip[0], chip[1], sdEsc(chip[2]))}</td>
-    `;
-    tbody.appendChild(tr);
-  });
+  tbody.innerHTML = rows.map((c, idx) => {
+    const st = status(c);
+    const opt = ADMIN_SUB_STATUS[st] || ADMIN_SUB_STATUS.NOT_SUBMITTED;
+    const approvedAt = admSubDate(c.reviewedAt);
+    const when = st !== 'NOT_SUBMITTED' ? admSubDate(c.submission?.updatedAt) : null;
+    const isFuture = Boolean(when && when.getTime() >= today.getTime());
+    const locked = c.id === lockedId;
+    // ยืนยันใบตอบรับแล้ว = สีเขียวเหมือนผ่าน + ไอคอนกุญแจ (ฝั่งนิสิตใช้สีเทาเพราะสื่อว่าแก้ไม่ได้)
+    const statusHtml = `<span class="sub-status sub-status--${opt.tone}" style="cursor:default; box-shadow:none;"${locked ? ' title="เจ้าหน้าที่ยืนยันใบตอบรับแล้ว"' : ''}>
+            <span class="sub-status-dot"></span><span class="sub-status-label">${opt.label}</span>${locked ? '<span class="material-icons sub-status-caret">lock</span>' : ''}
+          </span>`;
+    const dateHtml = when
+      ? `<span class="sub-date" style="cursor:default;" title="${isFuture ? 'วันนัดสัมภาษณ์' : 'อัปเดตล่าสุด'}"><span class="material-icons">event</span>${admSubDateText(when)} · ${admSubTimeText(when)}</span>`
+      : '<span class="sub-date-empty">— <span class="sub-chip sub-chip--muted">ยังไม่ได้อัปเดต</span></span>';
+    return `
+      <tr class="${st === 'SUBMITTED_WAITING' ? 'sub-row--highlight' : ''}">
+        <td class="sub-col-no">${idx + 1}</td>
+        <td>
+          <div class="sub-company"><div class="sub-company-text">
+            <span class="sub-company-name">${sdEsc(c.name)}</span>
+            <span class="sub-company-sub">Checklist ผ่านการอนุมัติ${approvedAt ? ` · ${admSubDateText(approvedAt)}` : ''}</span>
+          </div></div>
+        </td>
+        <td>${statusHtml}</td>
+        <td>${dateHtml}</td>
+        <td>${docRow && c.id === docRow.id ? noteHtml : '<span class="sub-date-empty">—</span>'}</td>
+      </tr>`;
+  }).join('');
 }
 
 // ==========================================
