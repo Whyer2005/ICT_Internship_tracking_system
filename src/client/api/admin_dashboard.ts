@@ -90,6 +90,7 @@ async function initAdminDashboard() {
       const btnManageStaffRoles = document.getElementById('btn-manage-staff-roles');
       const btnSetAdvisor = document.getElementById('btn-set-advisor');
       const btnSetStatus = document.getElementById('btn-set-status');
+      const btnImportStudent = document.getElementById('btn-import-student');
 
       if (isCourseInstructor) {
         // === มุมมองอาจารย์ประจำวิชา (Course Instructor) ประจำสาขา ===
@@ -111,6 +112,8 @@ async function initAdminDashboard() {
         // 3. แสดงปุ่มหน้าที่หลักของอาจารย์ประจำวิชา
         if (btnSetAdvisor) btnSetAdvisor.style.display = 'inline-flex';
         if (btnSetStatus) btnSetStatus.style.display = 'inline-flex';
+        // นำเข้ารายชื่อ (Excel): ซ่อนไว้ก่อนสำหรับอาจารย์ประจำวิชา (ผู้ใช้ขอ 2 ธ.ค. 2569) — เจ้าหน้าที่ยังนำเข้าได้
+        if (btnImportStudent) btnImportStudent.style.display = 'none';
       } else {
         // === มุมมอง Super Admin / เจ้าหน้าที่ส่วนกลางทั้งคณะ (พี่จอม) ===
         if (adminSidebar) adminSidebar.style.display = 'flex';
@@ -122,6 +125,7 @@ async function initAdminDashboard() {
         // ตั้งอาจารย์ที่ปรึกษา / ตั้งสถานะนิสิต เป็นงานของอาจารย์ประจำวิชา — เจ้าหน้าที่ไม่ใช้ (ผู้ใช้ขอเอาออก 1 ธ.ค. 2569)
         if (btnSetAdvisor) btnSetAdvisor.style.display = 'none';
         if (btnSetStatus) btnSetStatus.style.display = 'none';
+        if (btnImportStudent) btnImportStudent.style.display = 'inline-flex';
 
         // ลิงก์จากการแจ้งเตือน เช่น /admin-dashboard?ws=issues → เปิดแท็บงานนั้นทันที
         const wsParam = urlParams.get('ws');

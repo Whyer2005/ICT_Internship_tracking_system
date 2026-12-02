@@ -495,11 +495,13 @@ updateStageWithDetails(currentStepIdx, data);
             if (r1Pos) r1Pos.textContent = r1.position || '-';
             if (r1Addr) r1Addr.textContent = `${r1.companyAddress || '-'} ${r1.province && r1.province !== '-' ? '(' + r1.province + ')' : ''}`;
             if (r1Contact) r1Contact.textContent = `${r1.phone || '-'} / ${r1.email || '-'}`;
+            // รอบ 1 เป็นสหกิจ (programType = COOP): ไม่มี Checklist — แสดงสถานะสหกิจแทน
+            const r1Coop = r1.programType === 'COOP';
             if (r1Checklist) {
-              r1Checklist.textContent = r1.checklistStatus === 'APPROVED' ? 'ผ่านครบทุกขั้นตอน' : (r1.checklistStatus || 'ผ่าน');
+              r1Checklist.textContent = r1Coop ? 'สหกิจศึกษา (ไม่ใช้ Checklist)' : r1.checklistStatus === 'APPROVED' ? 'ผ่านครบทุกขั้นตอน' : (r1.checklistStatus || 'ผ่าน');
             }
             if (r1Acceptance) {
-              r1Acceptance.textContent = r1.companyResponseStatus === 'ACCEPTED' ? 'ตอบรับเข้าฝึกงานเรียบร้อย' : (r1.companyResponseStatus || 'ตอบรับแล้ว');
+              r1Acceptance.textContent = r1Coop ? (r1.coopStatusLabel || 'ผ่านการคัดเลือก') : r1.companyResponseStatus === 'ACCEPTED' ? 'ตอบรับเข้าฝึกงานเรียบร้อย' : (r1.companyResponseStatus || 'ตอบรับแล้ว');
             }
 
             if (r1DocsList) {
@@ -532,6 +534,13 @@ updateStageWithDetails(currentStepIdx, data);
 
 // โหลดข้อมูลครั้งแรก
 loadDashboardData();
+
+// แถบทดสอบรอบฝึกงาน (TEST TOOLBAR): ซ่อนเป็นค่าเริ่มต้น — ทีมเปิดดูด้วย /dashboard?devtools=1
+// (เซิร์ฟเวอร์รับคำสั่งนี้เฉพาะตอนรัน dev หรือตั้ง ENABLE_DEV_TOOLS=true — ดู /round/dev-toggle-round)
+(function showDevRoundBarIfRequested() {
+  const bar = document.getElementById('dev-round-test-bar');
+  if (bar && new URLSearchParams(window.location.search).get('devtools') === '1') bar.style.display = 'flex';
+})();
 
 // ⚡ เมื่อมีสัญญาณ Real-time จาก Socket.io ให้อัปเดต Dashboard ทันที
 window.addEventListener('app:data-updated', () => {

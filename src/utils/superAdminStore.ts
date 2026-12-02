@@ -215,6 +215,13 @@ export interface InternshipRoundHistory {
   dispatchLetterIssued?: boolean;
   completedAt: string;
   note?: string;
+  /** เส้นทางของรอบนี้ — ไม่มีค่า = ฝึกงาน (ประวัติก่อน 2 ธ.ค. 2569) */
+  programType?: "INTERNSHIP" | "COOP";
+  /** สหกิจ: สถานะ/ขั้นเอกสารตอนจบรอบ เช่น "ผ่านการคัดเลือก · ออกหนังสือส่งตัวแล้ว" */
+  coopStatusLabel?: string;
+  /** สหกิจ: ใบสมัครที่ระบบตั้งเป็น "จบรอบแล้ว" ตอนเริ่มรอบที่ 2 + สถานะเดิม (ให้ปุ่ม Dev "รีเซ็ตรอบ 1" คืนค่าได้) */
+  coopApplicationId?: number;
+  coopStatusBefore?: string;
 }
 
 export interface StudentRoundState {

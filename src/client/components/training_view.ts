@@ -207,8 +207,10 @@
   }
 
   // ---------- Lightbox: รูปใหญ่บนพื้นหลังสีเทาเข้ม กดพื้นหลัง / ปุ่มปิด / Esc เพื่อปิด ----------
+  // src = รูปเดียว หรือหลายรูป (เช่น PDF หลายหน้า → เรียงลงมา เลื่อนดูได้)
   function openLightbox(src) {
-    if (!src) return;
+    const srcs = (Array.isArray(src) ? src : [src]).filter(Boolean);
+    if (!srcs.length) return;
     let box = document.getElementById('trn-lightbox');
     if (!box) {
       box = document.createElement('div');
@@ -217,13 +219,18 @@
       box.setAttribute('role', 'dialog');
       box.setAttribute('aria-modal', 'true');
       box.setAttribute('aria-label', 'รูป Certificate ขนาดใหญ่');
-      box.innerHTML = '<button type="button" class="trn-lightbox-close" aria-label="ปิด"><span class="material-icons">close</span></button><img alt="Certificate" />';
+      box.innerHTML = '<button type="button" class="trn-lightbox-close" aria-label="ปิด"><span class="material-icons">close</span></button>'
+        + '<div class="trn-lightbox-stage" style="width:min(1100px, 94vw); max-height:94vh; overflow-x:hidden; overflow-y:auto; display:flex; flex-direction:column; align-items:center; gap:14px;"></div>';
       box.addEventListener('click', (e) => {
-        if (e.target === box || e.target.closest('.trn-lightbox-close')) closeLightbox();
+        if (e.target === box || e.target.classList.contains('trn-lightbox-stage') || e.target.closest('.trn-lightbox-close')) closeLightbox();
       });
       document.body.appendChild(box);
     }
-    box.querySelector('img').src = src;
+    const stage = box.querySelector('.trn-lightbox-stage');
+    // หลายหน้า: เต็มความกว้าง เลื่อนลงดูทีละหน้า · หน้าเดียว: ย่อให้พอดีจอ (ตาม CSS เดิม)
+    const multi = srcs.length > 1;
+    stage.innerHTML = srcs.map((u, i) => `<img src="${esc(u)}" alt="Certificate${multi ? ` หน้า ${i + 1}` : ''}" style="flex:none; max-width:100%;${multi ? ' height:auto; max-height:none;' : ''}" />`).join('');
+    stage.scrollTop = 0;
     box.hidden = false;
   }
 

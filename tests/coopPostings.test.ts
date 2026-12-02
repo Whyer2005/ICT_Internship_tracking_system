@@ -14,6 +14,10 @@ import {
   studentProgramPath,
   coopProgress,
   isCoopProgressKey,
+  canChangeCoopStatus,
+  isActiveCoopApplication,
+  isCoopRoundFinished,
+  coopRoundHistoryFields,
 } from "../src/utils/coopPostings";
 import { THAI_PROVINCES, normalizeProvince } from "../src/utils/thaiProvinces";
 
@@ -164,5 +168,42 @@ describe("สถานะสหกิจแบบสั้น (คอลัม�
     assert.equal(coopProgress([{ status: "REJECTED" }, { status: "ACCEPTED", docStep: null }])?.label, "ผ่านแล้ว · รอหนังสือ");
     assert.equal(isCoopProgressKey("coop_ready"), true);
     assert.equal(isCoopProgressKey("checklist_pending"), false);
+  });
+});
+
+describe("สถานะ \"จบรอบแล้ว\" (COMPLETED) ตอนเริ่มฝึกรอบที่ 2", () => {
+  test("จบรอบแล้ว = เข้าประวัติ: ไม่นับเป็นใบที่ยังไม่จบ / ไม่เป็นเส้นทางสหกิจ / ไม่มีสถานะในคอลัมน์", () => {
+    assert.equal(isActiveCoopApplication("COMPLETED"), false);
+    assert.equal(studentProgramPath({ coopApplications: [{ status: "COMPLETED" }] }), "NONE");
+    assert.equal(coopProgress([{ status: "COMPLETED", docStep: "DISPATCH_LETTER" }]), null);
+  });
+  test("เจ้าหน้าที่ตั้ง/เปลี่ยนสถานะ จบรอบแล้ว เองไม่ได้", () => {
+    assert.equal(canChangeCoopStatus("ACCEPTED", "COMPLETED"), false);
+    assert.equal(canChangeCoopStatus("SUBMITTED", "COMPLETED"), false);
+    assert.equal(canChangeCoopStatus("COMPLETED", "ACCEPTED"), false);
+    assert.equal(canChangeCoopStatus("COMPLETED", "CANCELLED"), false);
+  });
+  test("เริ่มรอบที่ 2 ได้เมื่อผ่านการคัดเลือก + ออกหนังสือส่งตัวแล้ว", () => {
+    assert.equal(isCoopRoundFinished({ status: "ACCEPTED", docStep: "DISPATCH_LETTER" }), true);
+    assert.equal(isCoopRoundFinished({ status: "ACCEPTED", docStep: "ACCEPTANCE_FORM" }), false);
+    assert.equal(isCoopRoundFinished({ status: "SENT_TO_COMPANY", docStep: "NONE" }), false);
+    assert.equal(isCoopRoundFinished(null), false);
+  });
+  test("ประวัติรอบที่ 1 จากใบสมัครสหกิจ (ไม่ใส่ข้อมูลติดต่อ HR)", () => {
+    const at = new Date("2026-11-27T03:00:00Z");
+    const h = coopRoundHistoryFields({
+      id: 6, status: "ACCEPTED", docStep: "DISPATCH_LETTER", companyName: "บริษัท ทดสอบ จำกัด", positionTitle: "Full-Stack Developer",
+      requestLetterAt: at, acceptanceFormAt: at, acceptanceFormUrl: "https://example.com/a.pdf", acceptanceFormName: "a.pdf", dispatchLetterAt: at,
+      posting: { address: "123 ถ.ทดสอบ", province: "เชียงใหม่" },
+    });
+    assert.equal(h.programType, "COOP");
+    assert.equal(h.companyName, "บริษัท ทดสอบ จำกัด");
+    assert.equal(h.province, "เชียงใหม่");
+    assert.equal(h.phone, "-");
+    assert.equal(h.requestLetterIssued, true);
+    assert.equal(h.dispatchLetterIssued, true);
+    assert.equal(h.companyResponseFileUrl, "https://example.com/a.pdf");
+    assert.equal(h.coopStatusLabel, "ผ่านการคัดเลือก · ออกหนังสือส่งตัวแล้ว");
+    assert.deepEqual([h.coopApplicationId, h.coopStatusBefore], [6, "ACCEPTED"]);
   });
 });

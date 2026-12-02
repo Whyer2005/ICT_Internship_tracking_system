@@ -780,8 +780,76 @@ window.openTrainingModal = function(editId) {
 
 // ---- ตัวอย่างไฟล์ Certificate ในหน้าต่างเพิ่ม/แก้ไข (ให้นิสิตเห็นไฟล์ก่อนกดบันทึก) ----
 let trainingPreviewUrl = null;
+let trainingPreviewToken = 0; // เลือกไฟล์ใหม่ระหว่างกำลังวาด PDF → ทิ้งผลของไฟล์เก่า
+let trainingPreviewPdf: ArrayBuffer | null = null; // PDF ที่เลือกอยู่ (ไว้วาดใหม่ขนาดใหญ่ตอนกดดูภาพใหญ่)
+
+// ===== ตัวอย่าง PDF แบบรูป (ไม่มีแถบเครื่องมือ/กรอบดำของตัวดู PDF ใน browser) =====
+// pdf.js จาก cdnjs (เวอร์ชันตายตัว) — โหลดเฉพาะตอนเลือกไฟล์ PDF · ไฟล์อยู่ในเครื่องนิสิต ไม่ได้ส่งไปไหน
+const PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.124';
+const PDF_PREVIEW_MAX_PAGES = 5;
+let pdfjsLoading: Promise<any> | null = null;
+
+function loadPdfJs(): Promise<any> {
+  if (!pdfjsLoading) {
+    pdfjsLoading = import(/* webpackIgnore: true */ `${PDFJS_BASE}/pdf.min.mjs`)
+      .then((lib) => {
+        lib.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}/pdf.worker.min.mjs`;
+        return lib;
+      })
+      .catch((err) => { pdfjsLoading = null; throw err; });
+  }
+  return pdfjsLoading;
+}
+
+/** วาด PDF (ไม่เกิน 5 หน้า) เป็นรูปเต็มความกว้าง — สำเร็จคืน element ที่มีรูป, ไม่สำเร็จคืน null (ให้ใช้ตัวดู PDF แทน) */
+async function renderPdfPagesAsImages(data: Uint8Array, width: number): Promise<HTMLElement | null> {
+  try {
+    const lib = await loadPdfJs();
+    const pdf = await lib.getDocument({ data, isEvalSupported: false }).promise;
+    const wrap = document.createElement('div');
+    const pages = Math.min(pdf.numPages, PDF_PREVIEW_MAX_PAGES);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (let i = 1; i <= pages; i++) {
+      const page = await pdf.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: (width / base.width) * dpr });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', `หน้า ${i} ของ PDF ที่เลือก`);
+      canvas.style.cssText = `display:block; width:100%; height:auto; background:#ffffff;${i > 1 ? ' border-top:1px solid #e2e8f0;' : ''}`;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      wrap.appendChild(canvas);
+    }
+    if (pdf.numPages > pages) {
+      wrap.insertAdjacentHTML('beforeend', `<div style="padding:6px 10px; font-size:12px; color:#64748B; text-align:center;">แสดง ${pages} จาก ${pdf.numPages} หน้า</div>`);
+    }
+    pdf.destroy();
+    return wrap;
+  } catch (err) {
+    console.warn('PDF preview (pdf.js) failed, fallback to browser viewer:', err);
+    return null;
+  }
+}
+
+/** กดตัวอย่าง PDF → วาดใหม่เต็มจอแล้วเปิดใน lightbox (หลายหน้าเลื่อนดูได้) */
+async function openTrainingPdfLightbox() {
+  if (!trainingPreviewPdf) return;
+  document.body.style.cursor = 'progress';
+  try {
+    const width = Math.min(1100, Math.round(window.innerWidth * 0.94));
+    const pages = await renderPdfPagesAsImages(new Uint8Array(trainingPreviewPdf.slice(0)), width);
+    const urls = pages ? [...pages.querySelectorAll('canvas')].map((c) => (c as HTMLCanvasElement).toDataURL('image/jpeg', 0.92)) : [];
+    if (urls.length) window.TrainingView.openLightbox(urls);
+  } finally {
+    document.body.style.cursor = '';
+  }
+}
+window.openTrainingPdfLightbox = openTrainingPdfLightbox;
 
 function releaseTrainingPreviewUrl() {
+  trainingPreviewPdf = null;
   if (trainingPreviewUrl) {
     URL.revokeObjectURL(trainingPreviewUrl);
     trainingPreviewUrl = null;
@@ -802,25 +870,54 @@ function renderTrainingFilePreview(file, editing) {
   const isImage = file ? (/^image\/(png|jpe?g)$/.test(file.type) || /\.(png|jpe?g)$/.test(name)) : false;
 
   let label = '';
+  const token = ++trainingPreviewToken;
   if (file && (isPdf || isImage) && file.size <= TRAINING_CERT_MAX) {
     trainingPreviewUrl = URL.createObjectURL(file);
     label = 'ตัวอย่างไฟล์ที่เลือก (ยังไม่อัปโหลด)';
-    box.innerHTML = isImage
-      ? `<img src="${trainingPreviewUrl}" alt="ตัวอย่าง Certificate ที่เลือก" />`
-      : `<iframe src="${trainingPreviewUrl}" title="ตัวอย่าง PDF ที่เลือก"></iframe>`;
+    if (isImage) {
+      box.innerHTML = `<img src="${trainingPreviewUrl}" alt="ตัวอย่าง Certificate ที่เลือก" title="คลิกเพื่อดูภาพใหญ่" style="cursor:zoom-in;" onclick="TrainingView.openLightbox(this.src)" />`;
+    } else {
+      // PDF: วาดเป็นรูปเต็ม ๆ (เลื่อนดูได้) — วาดไม่ได้ (เช่น ออฟไลน์) ใช้ตัวดู PDF ของ browser แบบซ่อนแถบเครื่องมือ
+      box.innerHTML = `<div class="trn-pdf-pages" style="max-height:420px; overflow-y:auto; background:#ffffff;">
+        <div style="padding:24px 12px; text-align:center; font-size:12.5px; color:#64748B;">กำลังแสดงตัวอย่าง PDF…</div>
+      </div>`;
+      const pagesEl = box.querySelector('.trn-pdf-pages') as HTMLElement | null;
+      const pdfUrl = trainingPreviewUrl;
+      file.arrayBuffer()
+        .then((buf) => {
+          if (token === trainingPreviewToken) trainingPreviewPdf = buf;
+          // ส่งสำเนาให้ pdf.js (buffer ที่ส่งเข้า worker จะใช้ซ้ำไม่ได้)
+          return renderPdfPagesAsImages(new Uint8Array(buf.slice(0)), (pagesEl?.clientWidth || 480));
+        })
+        .then((images) => {
+          if (token !== trainingPreviewToken || !pagesEl) return;
+          pagesEl.innerHTML = '';
+          if (images) {
+            pagesEl.appendChild(images);
+            // กดที่ภาพ → ดูภาพใหญ่เต็มจอ
+            pagesEl.style.cursor = 'zoom-in';
+            pagesEl.title = 'คลิกเพื่อดูภาพใหญ่';
+            pagesEl.setAttribute('role', 'button');
+            pagesEl.tabIndex = 0;
+            pagesEl.onclick = () => openTrainingPdfLightbox();
+            pagesEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTrainingPdfLightbox(); } };
+          } else pagesEl.innerHTML = `<iframe src="${pdfUrl}#toolbar=0&navpanes=0&view=FitH" title="ตัวอย่าง PDF ที่เลือก" style="display:block; width:100%; height:420px; border:0;"></iframe>`;
+        });
+    }
   } else if (!file && editing && editing.certificateFileUrl) {
     const url = escapeStudentHtml(editing.certificateFileUrl);
     const img = getCertificateImageUrl(editing.certificateFileUrl);
     label = 'ไฟล์เดิม (ไม่แนบไฟล์ใหม่ = ใช้ไฟล์นี้)';
     box.innerHTML = img
-      ? `<img src="${escapeStudentHtml(img)}" alt="Certificate ไฟล์เดิม" />`
+      ? `<img src="${escapeStudentHtml(img)}" alt="Certificate ไฟล์เดิม" title="คลิกเพื่อดูภาพใหญ่" style="cursor:zoom-in;" onclick="TrainingView.openLightbox(this.src)" />`
       : `<iframe src="${url}" title="Certificate ไฟล์เดิม"></iframe>`;
   }
   if (!box.innerHTML) {
     box.hidden = true;
     return;
   }
-  box.insertAdjacentHTML('afterbegin', `<div class="trn-pick-preview-label">${label}</div>`);
+  const zoomHint = (isImage || isPdf || box.querySelector('img')) ? ' · คลิกที่ภาพเพื่อดูขนาดใหญ่' : '';
+  box.insertAdjacentHTML('afterbegin', `<div class="trn-pick-preview-label">${label}${zoomHint}</div>`);
   box.hidden = false;
 }
 

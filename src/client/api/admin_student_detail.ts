@@ -105,8 +105,10 @@ async function initStudentDetail() {
           if (compPosEl) compPosEl.textContent = r1.position || '-';
           if (compAddrEl) compAddrEl.textContent = `${r1.companyAddress || '-'} ${r1.province && r1.province !== '-' ? '(' + r1.province + ')' : ''}`;
           if (compContactEl) compContactEl.textContent = `${r1.phone || '-'} / ${r1.email || '-'}`;
-          if (checklistBadgeEl) checklistBadgeEl.textContent = r1.checklistStatus === 'APPROVED' ? 'ผ่านครบทุกขั้นตอน' : (r1.checklistStatus || 'ผ่าน');
-          if (acceptanceInfoEl) acceptanceInfoEl.textContent = r1.companyResponseStatus === 'ACCEPTED' ? 'ตอบรับเข้าฝึกงานเรียบร้อย' : (r1.companyResponseStatus || 'ตอบรับแล้ว');
+          // รอบ 1 เป็นสหกิจ (programType = COOP): ไม่มี Checklist — แสดงสถานะสหกิจแทน
+          const r1Coop = r1.programType === 'COOP';
+          if (checklistBadgeEl) checklistBadgeEl.textContent = r1Coop ? 'สหกิจศึกษา (ไม่ใช้ Checklist)' : r1.checklistStatus === 'APPROVED' ? 'ผ่านครบทุกขั้นตอน' : (r1.checklistStatus || 'ผ่าน');
+          if (acceptanceInfoEl) acceptanceInfoEl.textContent = r1Coop ? (r1.coopStatusLabel || 'ผ่านการคัดเลือก') : r1.companyResponseStatus === 'ACCEPTED' ? 'ตอบรับเข้าฝึกงานเรียบร้อย' : (r1.companyResponseStatus || 'ตอบรับแล้ว');
 
           if (docsListEl) {
             const docs = [];
@@ -1810,7 +1812,7 @@ function renderCoopSummary(coop) {
   if (!section || !body || !coop || (!coop.active && !(coop.history || []).length)) return;
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const thDate = (v) => (v ? new Date(v).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const color = { SUBMITTED: '#92400E', SENT_TO_COMPANY: '#075985', ACCEPTED: '#166534', REJECTED: '#991B1B', CANCELLED: '#475569' };
+  const color = { SUBMITTED: '#92400E', SENT_TO_COMPANY: '#075985', ACCEPTED: '#166534', REJECTED: '#991B1B', CANCELLED: '#475569', COMPLETED: '#3730A3' };
   let html = '';
   const a = coop.active;
   if (a) {
@@ -1832,7 +1834,7 @@ function renderCoopSummary(coop) {
   const history = coop.history || [];
   if (history.length) {
     html += `<details style="margin-top:${a ? 10 : 0}px;" ${a ? '' : 'open'}>
-      <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#475569;">ประวัติใบสมัครสหกิจ (ไม่ผ่าน / ยกเลิก) (${history.length})</summary>
+      <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#475569;">ประวัติใบสมัครสหกิจ (ไม่ผ่าน / ยกเลิก / จบรอบแล้ว) (${history.length})</summary>
       ${history.map((h) => `<div style="margin-top:6px; padding:8px 12px; border:1px solid #E2E8F0; border-radius:10px; background:#F8FAFC; font-size:12.5px;">
         <strong>${esc(h.companyName)}</strong> · ${esc(h.positionTitle)} · <span style="font-weight:700; color:${color[h.status] || '#334155'};">${esc(h.statusLabel)}</span>
         <span style="color:#94A3B8;">(สมัคร ${esc(thDate(h.createdAt))})</span>

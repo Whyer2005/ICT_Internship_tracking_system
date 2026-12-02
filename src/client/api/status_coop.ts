@@ -49,6 +49,7 @@
     ACCEPTED: { bg: '#DCFCE7', color: '#166534', border: '#86EFAC', icon: 'verified' },
     REJECTED: { bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5', icon: 'cancel' },
     CANCELLED: { bg: '#F1F5F9', color: '#475569', border: '#CBD5E1', icon: 'block' },
+    COMPLETED: { bg: '#EEF2FF', color: '#3730A3', border: '#C7D2FE', icon: 'task_alt' },
   };
 
   function periodText(r: Round): string {
@@ -205,12 +206,12 @@
   function historyHtml(): string {
     if (!history.length) return '';
     return `<details style="margin-top:12px;">
-      <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#475569;">ประวัติใบสมัคร (ไม่ผ่าน / ยกเลิก) (${history.length})</summary>
+      <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:#475569;">ประวัติใบสมัคร (ไม่ผ่าน / ยกเลิก / จบรอบแล้ว) (${history.length})</summary>
       <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">
         ${history.map((h) => `<div style="padding:8px 12px; border:1px solid #E2E8F0; border-radius:10px; background:#F8FAFC; font-size:12.5px; color:#334155;">
           <strong>${esc(h.companyName)}</strong> · ${esc(h.positionTitle)} <span style="color:#94A3B8;">(สมัคร ${esc(thaiDateTime(h.createdAt))})</span>
           <span style="font-weight:700; color:${(APP_STYLE[h.status] || APP_STYLE.REJECTED).color};">· ${esc(h.statusLabel)}</span>
-          ${h.statusNote ? `<div style="color:${h.status === 'CANCELLED' ? '#475569' : '#991B1B'};">เหตุผล: ${esc(h.statusNote)}</div>` : ''}
+          ${h.statusNote ? `<div style="color:${h.status === 'REJECTED' ? '#991B1B' : '#475569'};">${h.status === 'COMPLETED' ? 'หมายเหตุ' : 'เหตุผล'}: ${esc(h.statusNote)}</div>` : ''}
         </div>`).join('')}
       </div>
     </details>`;

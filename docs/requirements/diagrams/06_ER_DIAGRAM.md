@@ -144,7 +144,7 @@ erDiagram
         INT postingId FK "ประกาศ (CoopPosting)"
         INT positionId FK "ตำแหน่ง (CoopPosition)"
         INT windowId FK "รอบออกฝึก (InternshipWindow)"
-        CoopApplicationStatus status "SUBMITTED/SENT_TO_COMPANY/ACCEPTED/REJECTED/CANCELLED"
+        CoopApplicationStatus status "SUBMITTED/SENT_TO_COMPANY/ACCEPTED/REJECTED/CANCELLED/COMPLETED"
         CoopDocStep docStep "ขั้นเอกสารหลังผ่าน"
     }
     CompanySubmission {

@@ -551,6 +551,7 @@
     ACCEPTED: { bg: '#DCFCE7', color: '#166534', border: '#86EFAC' },
     REJECTED: { bg: '#FEE2E2', color: '#991B1B', border: '#FCA5A5' },
     CANCELLED: { bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' },
+    COMPLETED: { bg: '#EEF2FF', color: '#3730A3', border: '#C7D2FE' },
   };
   const APP_STATUS_SHORT: Record<string, string> = {
     SUBMITTED: 'รอพิจารณา',
@@ -558,6 +559,7 @@
     ACCEPTED: 'ผ่านการคัดเลือก',
     REJECTED: 'ไม่ผ่าน',
     CANCELLED: 'ยกเลิก',
+    COMPLETED: 'จบรอบแล้ว',
   };
   // ต้องตรงกับ COOP_STATUS_TRANSITIONS / canChangeCoopStatus ใน src/utils/coopPostings.ts (เซิร์ฟเวอร์ตรวจซ้ำ)
   const APP_TRANSITIONS: Record<string, string[]> = {
@@ -566,8 +568,9 @@
     ACCEPTED: ['SENT_TO_COMPANY', 'REJECTED', 'CANCELLED'],
     REJECTED: [],
     CANCELLED: [],
+    COMPLETED: [], // ระบบตั้งให้ตอนนิสิตเริ่มรอบที่ 2 — เจ้าหน้าที่เปลี่ยนไม่ได้
   };
-  const isFinalApp = (status: string) => status === 'REJECTED' || status === 'CANCELLED';
+  const isFinalApp = (status: string) => status === 'REJECTED' || status === 'CANCELLED' || status === 'COMPLETED';
   /** ผ่านแล้วและเริ่มขั้นเอกสารแล้ว -> เหลือแค่ยกเลิก (ต้องย้อนขั้นเอกสารเป็น "ยังไม่เริ่ม" ก่อนจึงย้อนสถานะได้) */
   function nextStatuses(a: any): string[] {
     const next = APP_TRANSITIONS[a.status] || [];

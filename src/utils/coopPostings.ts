@@ -29,7 +29,7 @@ export function coopPostingStatus(p: { isClosed: boolean }): CoopPostingStatus {
 // ---------------------------------------------------------------------
 // ใบสมัครสหกิจ (CoopApplication)
 // ---------------------------------------------------------------------
-export type CoopApplicationStatus = "SUBMITTED" | "SENT_TO_COMPANY" | "ACCEPTED" | "REJECTED" | "CANCELLED";
+export type CoopApplicationStatus = "SUBMITTED" | "SENT_TO_COMPANY" | "ACCEPTED" | "REJECTED" | "CANCELLED" | "COMPLETED";
 
 export const COOP_APPLICATION_STATUS_LABEL: Record<CoopApplicationStatus, string> = {
   SUBMITTED: "ส่งใบสมัครแล้ว (รอพิจารณา)",
@@ -37,10 +37,14 @@ export const COOP_APPLICATION_STATUS_LABEL: Record<CoopApplicationStatus, string
   ACCEPTED: "ผ่านการคัดเลือก",
   REJECTED: "ไม่ผ่านการคัดเลือก",
   CANCELLED: "ยกเลิกใบสมัคร",
+  COMPLETED: "จบรอบแล้ว",
 };
 
-/** สถานะที่จบแล้ว (เก็บเข้าประวัติ เปลี่ยนต่อไม่ได้) — นิสิตสมัครที่อื่นหรือไปยื่นฝึกงานได้ */
-export const COOP_FINAL_STATUSES: CoopApplicationStatus[] = ["REJECTED", "CANCELLED"];
+/**
+ * สถานะที่จบแล้ว (เก็บเข้าประวัติ เปลี่ยนต่อไม่ได้) — นิสิตสมัครที่อื่นหรือไปยื่นฝึกงานได้
+ * COMPLETED = ระบบตั้งให้ตอนนิสิตเริ่มฝึกรอบที่ 2 (ใบของรอบก่อน) — เจ้าหน้าที่ตั้งเองไม่ได้
+ */
+export const COOP_FINAL_STATUSES: CoopApplicationStatus[] = ["REJECTED", "CANCELLED", "COMPLETED"];
 
 /** สถานะที่เจ้าหน้าที่ต้องใส่เหตุผล */
 export const COOP_STATUSES_NEED_NOTE: CoopApplicationStatus[] = ["REJECTED", "CANCELLED"];
@@ -56,6 +60,7 @@ export const COOP_STATUS_TRANSITIONS: Record<CoopApplicationStatus, CoopApplicat
   ACCEPTED: ["SENT_TO_COMPANY", "REJECTED", "CANCELLED"],
   REJECTED: [],
   CANCELLED: [],
+  COMPLETED: [],
 };
 
 /**
@@ -73,9 +78,14 @@ export function canStudentCancelCoop(status: string): boolean {
   return status === "SUBMITTED";
 }
 
-/** ใบสมัครที่ยังไม่จบ (ไม่ผ่าน / ยกเลิก = จบแล้ว เข้าประวัติ) — นิสิตมีได้ทีละ 1 ใบ */
+/** ใบสมัครที่ยังไม่จบ (ไม่ผ่าน / ยกเลิก / จบรอบแล้ว = เข้าประวัติ) — นิสิตมีได้ทีละ 1 ใบ */
 export function isActiveCoopApplication(status: string): boolean {
   return !COOP_FINAL_STATUSES.includes(status as CoopApplicationStatus);
+}
+
+/** สหกิจรอบนี้จบครบแล้ว (ผ่านการคัดเลือก + ออกหนังสือส่งตัว) — เริ่มฝึกรอบที่ 2 ได้ */
+export function isCoopRoundFinished(a: { status: string; docStep?: string | null } | null | undefined): boolean {
+  return Boolean(a && a.status === "ACCEPTED" && a.docStep === "DISPATCH_LETTER");
 }
 
 // ---------------------------------------------------------------------
@@ -211,6 +221,42 @@ export function coopDocStepsView(a: Record<string, any>) {
       name: a[f.name] || "",
     };
   });
+}
+
+/**
+ * ข้อมูล "ประวัติรอบที่ 1" ของนิสิตสหกิจ (ตอนเริ่มรอบที่ 2) — ใช้ช่องเดียวกับประวัติฝึกงานเพื่อให้การ์ดเดิมแสดงได้
+ * ไม่ใส่ข้อมูลติดต่อ HR (นิสิตไม่เห็นข้อมูล HR ของประกาศสหกิจ)
+ */
+export function coopRoundHistoryFields(a: Record<string, any> & {
+  id: number;
+  status: string;
+  companyName: string;
+  positionTitle: string;
+  posting?: { address?: string | null; province?: string | null } | null;
+}) {
+  const steps = coopDocStepsView(a);
+  const done = (step: CoopDocStep) => Boolean(steps.find((s) => s.step === step)?.done);
+  const last = [...steps].reverse().find((s) => s.done);
+  const statusLabel = COOP_APPLICATION_STATUS_LABEL[a.status as CoopApplicationStatus] || a.status;
+  return {
+    programType: "COOP" as const,
+    companyName: a.companyName,
+    position: a.positionTitle,
+    companyAddress: a.posting?.address || "-",
+    province: a.posting?.province || "-",
+    contactPersonName: "-",
+    phone: "-",
+    email: "-",
+    checklistStatus: "COOP",
+    requestLetterIssued: done("REQUEST_LETTER"),
+    companyResponseStatus: done("ACCEPTANCE_FORM") ? "ACCEPTED" : undefined,
+    companyResponseFileUrl: a.acceptanceFormUrl || undefined,
+    companyResponseFileName: a.acceptanceFormName || undefined,
+    dispatchLetterIssued: done("DISPATCH_LETTER"),
+    coopStatusLabel: last ? `${statusLabel} · ${last.label}` : statusLabel,
+    coopApplicationId: a.id,
+    coopStatusBefore: a.status,
+  };
 }
 
 export const COOP_FILE_MAX_BYTES = 10 * 1024 * 1024;

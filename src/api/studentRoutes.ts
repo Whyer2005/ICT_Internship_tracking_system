@@ -36,7 +36,7 @@ import {
   validateIssueInput,
 } from "../utils/issueReports";
 import { studentCoopRouter } from "./coopRoutes";
-import { COOP_FINAL_STATUSES } from "../utils/coopPostings";
+import { COOP_FINAL_STATUSES, coopRoundHistoryFields, isCoopRoundFinished } from "../utils/coopPostings";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
 import { cleanOrganizer, isStudentUploadSource, normalizeHttpLink, studentCanEditTraining, trainingEvidenceError } from "../utils/trainingEvidence";
 import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUsers } from "../utils/notifications";
@@ -2027,7 +2027,9 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     const isPlacementApproved = Boolean(student.placement && student.placement.status === "APPROVED");
     const docWf = state.docWorkflowMap?.[String(student.id)];
     const hasDispatchLetter = Boolean(docWf?.dispatchLetterIssued);
-    const canCompleteRound1 = isPlacementApproved || hasDispatchLetter || roundState.isRound1Completed;
+    // สหกิจ: ผ่านการคัดเลือก + ออกหนังสือส่งตัวแล้ว ก็จบรอบที่ 1 ได้ (2 ธ.ค. 2569)
+    const coopFinished = roundState.currentRound === 1 && isCoopRoundFinished(await findActiveCoopApplication(student.id));
+    const canCompleteRound1 = isPlacementApproved || hasDispatchLetter || coopFinished || roundState.isRound1Completed;
 
     // Dashboard: ชื่อผู้ตรวจที่ฝึกงาน — reviewedById = User.id (ไม่ใช่ Staff.id)
     // แสดงเฉพาะเมื่อผู้ตรวจเป็นอาจารย์ (เจ้าหน้าที่ที่อนุมัติผ่านการออกหนังสือส่งตัวไม่นับเป็นผู้ตรวจ → หน้าเว็บใช้อาจารย์ที่ปรึกษาแทน)
@@ -2124,6 +2126,15 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
 // ==========================================
 // 9. การจัดการรอบการฝึกงาน (SCRUM-73: Multi-Round Internship)
 // ==========================================
+/** ใบสมัครสหกิจที่ยังไม่จบ (ใบล่าสุด) ของนิสิต — ใช้เช็ค/ปิดตอนเริ่มรอบที่ 2 */
+function findActiveCoopApplication(studentId: number) {
+  return prisma.coopApplication.findFirst({
+    where: { studentId, status: { notIn: COOP_FINAL_STATUSES } },
+    orderBy: { createdAt: "desc" },
+    include: { posting: { select: { address: true, province: true } } },
+  });
+}
+
 router.post("/round/complete-round-1", async (req: Request, res: Response) => {
   try {
     const student = await getStudentByUserId(req.session.user!.id);
@@ -2141,10 +2152,14 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
     const docWf = state.docWorkflowMap?.[String(student.id)];
     const approvedComp = student.companies.find((c) => c.checklistStatus === "APPROVED");
 
-    // ต้องจบขั้นตอนรอบที่ 1 ก่อน (ได้หนังสือส่งตัว / สถานที่ฝึกได้รับอนุมัติ)
+    // ใบสหกิจที่ยังไม่จบของรอบที่ 1 — เริ่มรอบ 2 แล้วเก็บเข้าประวัติ (สถานะ "จบรอบแล้ว")
+    const activeCoop = await findActiveCoopApplication(student.id);
+
+    // ต้องจบขั้นตอนรอบที่ 1 ก่อน (ได้หนังสือส่งตัว / สถานที่ฝึกได้รับอนุมัติ / สหกิจออกหนังสือส่งตัวแล้ว)
     const canCompleteRound1 =
       Boolean(student.placement && student.placement.status === "APPROVED") ||
       Boolean(docWf?.dispatchLetterIssued) ||
+      isCoopRoundFinished(activeCoop) ||
       roundState.isRound1Completed;
     if (!canCompleteRound1) {
       return res.status(400).json({ success: false, message: "ยังไม่สามารถเริ่มรอบที่ 2 ได้ (ต้องได้หนังสือส่งตัวรอบที่ 1 ก่อน)" });
@@ -2175,7 +2190,18 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
       : [];
 
     // 1. บันทึกข้อมูลของรอบที่ 1 เข้า historyRounds (ถ้ายังไม่เคยบันทึก)
-    if (roundState.historyRounds.length === 0) {
+    //    เส้นทางสหกิจ (มีใบที่ยังไม่จบ) → ประวัติจากใบสมัครสหกิจ · นอกนั้น = ฝึกงาน (Checklist / ที่ฝึกงาน / หนังสือ)
+    if (roundState.historyRounds.length === 0 && activeCoop) {
+      roundState.historyRounds.push({
+        round: 1,
+        term: roundState.currentTerm || defaultTerm,
+        internshipWindowId: activeCoop.windowId ?? student.internshipWindowId ?? null,
+        academicYear: student.academicYear || "2568",
+        semester: student.semester || "2",
+        ...coopRoundHistoryFields(activeCoop),
+        completedAt: new Date().toISOString(),
+      });
+    } else if (roundState.historyRounds.length === 0) {
       roundState.historyRounds.push({
         round: 1,
         term: roundState.currentTerm || defaultTerm,
@@ -2209,6 +2235,12 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
       });
     }
 
+    // 2. ใบสหกิจที่ยังไม่จบของรอบก่อน → "จบรอบแล้ว" (เข้าประวัติ ไม่ล็อกการเลือกสถานประกอบการ/สหกิจของรอบใหม่)
+    await prisma.coopApplication.updateMany({
+      where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
+      data: { status: "COMPLETED", statusNote: "จบรอบที่ 1 — เริ่มฝึกรอบที่ 2", statusUpdatedAt: new Date(), statusUpdatedBy: "ระบบ (เริ่มรอบที่ 2)" },
+    });
+
     roundState.currentRound = 2;
     roundState.currentTerm = term;
     roundState.isRound1Completed = true;
@@ -2235,7 +2267,7 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
       state.docWorkflowMap[String(student.id)] = {
         studentId: student.id,
         studentCode: student.studentCode,
-        companyName: docWf?.companyName || approvedComp?.name || student.placement?.companyNameTh || "ยังไม่ยื่นบริษัท",
+        companyName: activeCoop?.companyName || docWf?.companyName || approvedComp?.name || student.placement?.companyNameTh || "ยังไม่ยื่นบริษัท",
         interviewDate: "",
         requestLetterIssued: false,
         companyResponseStatus: "NOT_SENT",
@@ -2321,6 +2353,11 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
 
 // เครื่องมือสำหรับ Developer / Tester ในการจำลองจบรอบหรือรีเซ็ตกลับรอบ 1
 router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
+  // เครื่องมือทดสอบ: ใช้ได้เฉพาะตอนรัน dev (npm run dev) หรือตั้ง ENABLE_DEV_TOOLS=true — บน Vercel (production) ปิด
+  // กันนิสิตจำลองผ่านรอบ 1 / สร้างข้อมูลบริษัทตัวอย่างใส่ข้อมูลจริงของตัวเอง
+  if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEV_TOOLS !== "true") {
+    return res.status(403).json({ success: false, message: "เครื่องมือทดสอบปิดอยู่บนระบบจริง" });
+  }
   try {
     const student = await getStudentByUserId(req.session.user!.id);
     if (!student) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
@@ -2340,8 +2377,22 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
       roundState.historyRounds = [];
       saveStudentRoundState(student.id, roundState);
 
+      // รอบ 1 เป็นสหกิจ → คืนใบสมัครที่ระบบตั้งเป็น "จบรอบแล้ว" กลับเป็นสถานะเดิม (ไม่กู้ข้อมูลฝึกงานตัวอย่าง)
+      const wasCoop = hist?.programType === "COOP";
+      if (wasCoop && hist?.coopApplicationId) {
+        await prisma.coopApplication.updateMany({
+          where: { id: hist.coopApplicationId, studentId: student.id, status: "COMPLETED" },
+          data: {
+            status: (hist.coopStatusBefore as any) || "ACCEPTED",
+            statusNote: null,
+            statusUpdatedAt: new Date(),
+            statusUpdatedBy: "Dev: รีเซ็ตรอบ 1",
+          },
+        });
+      }
+
       // ถ้าในตารางไม่มีบริษัท (เนื่องจากก่อนหน้านี้กดเปลี่ยนที่ใหม่แล้วลบไป) -> กู้คืนบริษัทและ placement ของรอบ 1 ให้
-      if (!student.companies || student.companies.length === 0) {
+      if (!wasCoop && (!student.companies || student.companies.length === 0)) {
         const comp = await prisma.company.create({
           data: {
             studentId: student.id,
@@ -2410,10 +2461,17 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
 
       const state = loadSuperAdminState();
       if (!state.docWorkflowMap) state.docWorkflowMap = {};
+      if (wasCoop) {
+        // สหกิจ: เอกสารอยู่ในใบสมัครสหกิจ — คิวหนังสือฝึกงานกลับเป็นยังไม่เริ่ม
+        delete state.docWorkflowMap[String(student.id)];
+        saveSuperAdminState(state);
+        return res.json({ success: true, message: "รีเซ็ตกลับรอบที่ 1 และคืนใบสมัครสหกิจเรียบร้อยแล้ว", roundState });
+      }
       state.docWorkflowMap[String(student.id)] = {
         studentId: student.id,
         studentCode: student.studentCode,
-        companyName: hist?.companyName || "บริษัท กสิกร บิซิเนส-เทคโนโลยี กรุ๊ป (KBTG)",
+        // ใช้ชื่อบริษัทจริงของนิสิตก่อน (เดิมไม่มีประวัติ = ใส่ KBTG ตัวอย่าง ทั้งที่บริษัทจริงเป็นที่อื่น)
+        companyName: hist?.companyName || student.placement?.companyNameTh || student.companies?.[0]?.name || "บริษัท กสิกร บิซิเนส-เทคโนโลยี กรุ๊ป (KBTG)",
         interviewDate: "2026-02-15",
         requestLetterIssued: true,
         requestLetterDocNo: hist?.requestLetterDocNo || "อว 7316/ว 253",

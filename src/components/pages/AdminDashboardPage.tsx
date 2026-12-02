@@ -1067,7 +1067,8 @@ ${thaiProvincesDataScript()}
             <span id="active-filter-badge" style="display:none; background:#FEF3C7; color:#B45309; font-size:12px; padding:2px 10px; border-radius:999px; font-weight:600;"></span>
           </div>
           <div id="active-action-buttons" style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button id="btn-import-student" class="btn btn-sm" onclick="openImportModal()" style="background:#10B981; color:white; border:1px solid #10B981; font-size:12px; padding:7px 13px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; font-weight:600;">
+            <!-- นำเข้ารายชื่อ: เฉพาะเจ้าหน้าที่ (อาจารย์ประจำวิชาซ่อนไว้ก่อน — 2 ธ.ค. 2569) · แสดงใน initAdminDashboard -->
+            <button id="btn-import-student" class="btn btn-sm" onclick="openImportModal()" style="background:#10B981; color:white; border:1px solid #10B981; font-size:12px; padding:7px 13px; border-radius:8px; cursor:pointer; display:none; align-items:center; gap:4px; font-weight:600;">
               <span class="material-icons" style="font-size:15px;">upload_file</span> นำเข้ารายชื่อ (Excel)
             </button>
             <!-- ตั้งอาจารย์ที่ปรึกษา / ตั้งสถานะนิสิต: เฉพาะอาจารย์ประจำวิชา (เจ้าหน้าที่ไม่ใช้ — 1 ธ.ค. 2569) · แสดงใน initAdminDashboard -->
@@ -1960,6 +1961,7 @@ ${majorOptionsHtml("                    ")}
               <option value="ACCEPTED">ผ่านการคัดเลือก</option>
               <option value="REJECTED">ไม่ผ่าน (ประวัติ)</option>
               <option value="CANCELLED">ยกเลิก (ประวัติ)</option>
+              <option value="COMPLETED">จบรอบแล้ว (ประวัติ · เริ่มรอบที่ 2)</option>
               <option value="">ทุกสถานะ</option>
             </select>
             <select id="coop-app-posting" class="input-field" onchange="window.renderCoopApplications()" aria-label="กรองบริษัท" style="width:auto; max-width:260px; margin:0; font-size:13px;">

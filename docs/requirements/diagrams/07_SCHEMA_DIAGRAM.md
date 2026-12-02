@@ -305,7 +305,7 @@ erDiagram
 | `SkillType` | SOFT, HARD |
 | `ChecklistVersionStatus` | DRAFT, ACTIVE, ARCHIVED |
 | `SubmissionStatus` | NOT_SUBMITTED, SUBMITTED_WAITING, INTERVIEWED_PENDING, INTERVIEW_PASSED, INTERVIEW_FAILED_REAPPLIED |
-| `CoopApplicationStatus` | SUBMITTED (ส่งใบสมัครแล้ว), SENT_TO_COMPANY (คณะส่งเอกสารให้บริษัทแล้ว), ACCEPTED (ผ่านการคัดเลือก), REJECTED (ไม่ผ่าน = ประวัติ), CANCELLED (ยกเลิก = ประวัติ) |
+| `CoopApplicationStatus` | SUBMITTED (ส่งใบสมัครแล้ว), SENT_TO_COMPANY (คณะส่งเอกสารให้บริษัทแล้ว), ACCEPTED (ผ่านการคัดเลือก), REJECTED (ไม่ผ่าน = ประวัติ), CANCELLED (ยกเลิก = ประวัติ), COMPLETED (จบรอบแล้ว = ประวัติ — ระบบตั้งตอนเริ่มรอบที่ 2) |
 | `NotificationPriority` | LOW (ทั่วไป), NORMAL (ปกติ), HIGH (ด่วน) |
 | `CoopDocStep` | NONE (ยังไม่เริ่ม), REQUEST_LETTER (ออกหนังสือขอความอนุเคราะห์แล้ว), ACCEPTANCE_FORM (ได้รับแบบตอบรับแล้ว), DISPATCH_LETTER (ออกหนังสือส่งตัวแล้ว) |
 
@@ -639,7 +639,7 @@ erDiagram
 | `transcriptUrl` / `transcriptName` | TEXT |  | ✓ (ชื่อ) | ไฟล์ Transcript |
 | `portfolioUrl` / `portfolioName` | TEXT |  | ✓ | ไฟล์ Portfolio (ไม่บังคับ) |
 | `portfolioLink` | TEXT |  | ✓ | ลิงก์ Portfolio (ไม่บังคับ) |
-| `status` | CoopApplicationStatus |  |  | SUBMITTED / SENT_TO_COMPANY / ACCEPTED / REJECTED / CANCELLED (2 อันหลัง = ประวัติ) |
+| `status` | CoopApplicationStatus |  |  | SUBMITTED / SENT_TO_COMPANY / ACCEPTED / REJECTED / CANCELLED / COMPLETED (3 อันหลัง = ประวัติ · COMPLETED ระบบตั้งตอนเริ่มรอบที่ 2) |
 | `statusNote` | TEXT |  | ✓ | เหตุผล (บังคับเมื่อไม่ผ่าน / เจ้าหน้าที่ยกเลิก · นิสิตยกเลิกเอง = "นิสิตยกเลิกเอง: ...") |
 | `statusUpdatedAt` / `statusUpdatedBy` | TIMESTAMP / TEXT |  | ✓ | ใคร/เมื่อไรที่เปลี่ยนสถานะล่าสุด |
 | `docStep` | CoopDocStep |  |  | ขั้นเอกสารหลังผ่าน (ใช้เมื่อ ACCEPTED) — ค่าเริ่มต้น NONE |
