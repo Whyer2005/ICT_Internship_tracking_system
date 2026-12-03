@@ -595,6 +595,10 @@ async function getStudentCoopContext(userId: number) {
 
   const reasons: string[] = [];
   if (student.isDropped) reasons.push("คุณถูกดรอปจากรายวิชา — ติดต่อเจ้าหน้าที่");
+  // ยังไม่ไปฝึกงานรอบนี้ (BR-58 · src/utils/notInterning.ts)
+  if (student.notInterning) {
+    reasons.push(`อาจารย์ประจำวิชาตั้งสถานะ "ยังไม่ไปฝึกงาน" ในรอบนี้${student.notInterningReason ? ` (${student.notInterningReason})` : ""} — ติดต่ออาจารย์ประจำวิชา`);
+  }
   if (active) reasons.push("คุณมีใบสมัครสหกิจอยู่แล้ว (สมัครได้ทีละ 1 ที่)");
   if (internshipCompany) reasons.push(`คุณเลือกฝึกงานแล้ว (ยื่นสถานประกอบการ "${internshipCompany.name}") — เลือกได้ทางเดียว`);
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)

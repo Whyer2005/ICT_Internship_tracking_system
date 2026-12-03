@@ -5,7 +5,10 @@ let templateSections = [];
 let companiesData = [];
 let masterCompaniesList = [];
 let currentPlacementData = null;
-let isDroppedStudent = false;
+let isDroppedStudent = false; // true = ล็อกแบบดูอย่างเดียว (ดรอป หรือ ยังไม่ไปฝึกงานรอบนี้)
+// ยังไม่ไปฝึกงานรอบนี้ (BR-58) — ล็อกเหมือนดรอป แต่ข้อความต่างกัน
+let isNotInterningStudent = false;
+let notInterningReasonText = '';
 // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
 let infoEditUnlockedIds: number[] = [];
 
@@ -477,7 +480,10 @@ async function loadData() {
     const cvData = await cvRes.json();
     const profData = await profRes.json();
 
-    isDroppedStudent = Boolean(profData.student && profData.student.isDropped);
+    const profStudent = profData.student || null;
+    isNotInterningStudent = Boolean(profStudent && profStudent.notInterning && !profStudent.isDropped);
+    notInterningReasonText = (profStudent && profStudent.notInterningReason) || '';
+    isDroppedStudent = Boolean(profStudent && (profStudent.isDropped || profStudent.notInterning));
 
     // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ) · ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569)
     const hasCvFile = Boolean(cvData.success && cvData.cv && cvData.cv.fileUrl);
@@ -567,15 +573,31 @@ async function loadData() {
         banner = document.createElement('div');
         banner.id = 'dropped-checklist-banner';
         banner.className = 'mb-6 bg-red-50 border-l-4 border-red-500 p-4 rounded-r-xl shadow-sm';
-        banner.innerHTML = `
-          <div class="flex items-center gap-3">
-            <span class="material-icons text-red-500 text-3xl">lock</span>
-            <div>
-              <h4 class="text-sm font-bold text-red-800">โหมดดูข้อมูลเท่านั้น (View-only): บัญชีของคุณอยู่ในสถานะดรอป</h4>
-              <p class="text-xs text-red-700 mt-0.5">คุณสามารถดูข้อมูล Checklist บริษัทเดิมที่เคยบันทึกไว้ได้ แต่ไม่สามารถเพิ่ม ลบ หรือแก้ไขข้อมูลได้</p>
+        if (isNotInterningStudent) {
+          // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — สีส้ม (inline style: class Tailwind ที่ไม่เคยใช้จะไม่ถูก build)
+          const reason = String(notInterningReasonText || '-').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+          banner.className = 'mb-6 p-4 rounded-r-xl shadow-sm';
+          banner.style.cssText = 'background:#FFF7ED; border-left:4px solid #EA580C;';
+          banner.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="material-icons text-3xl" style="color:#EA580C;">event_busy</span>
+              <div>
+                <h4 class="text-sm font-bold" style="color:#9A3412;">โหมดดูข้อมูลเท่านั้น: อาจารย์ประจำวิชาตั้งสถานะ "ยังไม่ไปฝึกงาน" ในรอบนี้</h4>
+                <p class="text-xs mt-0.5" style="color:#9A3412;">เหตุผล: ${reason} — ยื่นสถานประกอบการไม่ได้ในรอบนี้ (ยังสะสมชั่วโมงอบรมและแก้ CV ได้) หากไม่ถูกต้องกรุณาติดต่ออาจารย์ประจำวิชา</p>
+              </div>
             </div>
-          </div>
-        `;
+          `;
+        } else {
+          banner.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="material-icons text-red-500 text-3xl">lock</span>
+              <div>
+                <h4 class="text-sm font-bold text-red-800">โหมดดูข้อมูลเท่านั้น (View-only): บัญชีของคุณอยู่ในสถานะดรอป</h4>
+                <p class="text-xs text-red-700 mt-0.5">คุณสามารถดูข้อมูล Checklist บริษัทเดิมที่เคยบันทึกไว้ได้ แต่ไม่สามารถเพิ่ม ลบ หรือแก้ไขข้อมูลได้</p>
+              </div>
+            </div>
+          `;
+        }
         if (container && container.parentElement) {
           container.parentElement.insertBefore(banner, container);
         }
@@ -588,7 +610,9 @@ async function loadData() {
         saveBtn.disabled = true;
         saveBtn.style.opacity = '0.55';
         saveBtn.style.cursor = 'not-allowed';
-        saveBtn.innerHTML = '<span class="material-icons text-2xl">lock</span> <span>บัญชีถูกดรอป (ปิดการแก้ไขข้อมูล)</span>';
+        saveBtn.innerHTML = isNotInterningStudent
+          ? '<span class="material-icons text-2xl">lock</span> <span>ยังไม่ไปฝึกงานรอบนี้ (ปิดการยื่น)</span>'
+          : '<span class="material-icons text-2xl">lock</span> <span>บัญชีถูกดรอป (ปิดการแก้ไขข้อมูล)</span>';
       }
     }
 

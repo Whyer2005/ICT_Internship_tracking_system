@@ -162,6 +162,23 @@ function loadDashboardData() {
       }
     }
 
+    // สถานะ "ยังไม่ไปฝึกงาน" รอบนี้ (BR-58) — อาจารย์ประจำวิชาตั้งพร้อมเหตุผล (ดรอปแสดงแถบดรอปแทน)
+    const niBanner = document.getElementById('not-interning-banner');
+    if (niBanner) {
+      const showNi = Boolean(s.notInterning && !s.isDropped);
+      niBanner.style.display = showNi ? 'block' : 'none';
+      if (showNi) {
+        const reasonEl = document.getElementById('not-interning-banner-reason');
+        const dateEl = document.getElementById('not-interning-banner-date');
+        if (reasonEl) reasonEl.textContent = s.notInterningReason || '-';
+        if (dateEl) {
+          dateEl.textContent = s.notInterningAt
+            ? new Date(s.notInterningAt).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })
+            : '-';
+        }
+      }
+    }
+
     document.getElementById('display-name').textContent = `${s.studentCode || ''} ${s.nameTh || data.user.username}`.trim();
     renderDashboardStudentInfo(s, data.user);
     renderDashboardInternPeriod(data.internshipPeriod);

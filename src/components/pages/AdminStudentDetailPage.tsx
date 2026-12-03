@@ -4,6 +4,10 @@ import React from "react";
 import PageShell from "./PageShell";
 import { TRAINING_CRITERIA_TEXT, trainingRulesDataScript } from "../../utils/trainingHours";
 import { ictMajorsDataScript } from "../../utils/majors";
+import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/notInterning";
+
+// ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" — ต้นทางเดียวกับฝั่ง server (src/utils/notInterning.ts)
+const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
 
 const PAGE_TITLE = "ตรวจสอบข้อมูลและสถานะนิสิตรายบุคคล - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [];
@@ -46,6 +50,9 @@ const SIDEBAR_HTML = `
             <div class="status-brand-subtitle" id="sd-side-code">-</div>
             <div id="student-dropped-badge" style="display: none;">
               <span class="sd-chip sd-chip--bad"><span class="material-icons">person_off</span> นิสิตที่ดรอป</span>
+            </div>
+            <div id="student-not-interning-badge" style="display: none;">
+              <span class="sd-chip sd-chip--warn"><span class="material-icons">event_busy</span> ยังไม่ไปฝึกงาน</span>
             </div>
           </div>
         </div>
@@ -200,6 +207,15 @@ ${trainingRulesDataScript()}
               </section>
             </div>
           </div>
+        </section>
+
+        <!-- สถานะการออกฝึก: ยังไม่ไปฝึกงานรอบนี้ (BR-58) — อาจารย์ประจำวิชาตั้ง/ยกเลิก · บทบาทอื่นดูอย่างเดียว -->
+        <section class="card" id="not-interning-section" style="display:none;">
+          <div class="card-header">
+            <span class="material-icons header-icon">event_busy</span>
+            <h2 class="card-title" style="margin:0;">สถานะการออกฝึกรอบนี้</h2>
+          </div>
+          <div class="card-body" id="not-interning-body"></div>
         </section>
 
         <!-- รุ่น / รอบออกฝึก / สถานะตกค้าง (RETEST) -->
@@ -502,6 +518,33 @@ ${trainingRulesDataScript()}
       <div class="sd-cv-modal-tools">
         <a id="admin-cv-modal-open" href="#" target="_blank" rel="noopener noreferrer" title="เปิดไฟล์ต้นฉบับในแท็บใหม่" aria-label="เปิดไฟล์ต้นฉบับในแท็บใหม่"><span class="material-icons">open_in_new</span></a>
         <button type="button" onclick="closeAdminCvModal()" aria-label="ปิด"><span class="material-icons">close</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: ตั้งสถานะ "ยังไม่ไปฝึกงาน" (BR-58) — เฉพาะอาจารย์ประจำวิชา · เปิด/ปิดด้วย style.display -->
+  <div id="not-interning-modal" role="dialog" aria-modal="true" aria-labelledby="ni-modal-title" style="display:none; position:fixed; inset:0; z-index:60; background:rgba(15,23,42,0.45); align-items:center; justify-content:center; padding:16px;" onclick="closeNotInterningModal()">
+    <div style="width:100%; max-width:460px; background:#FFFFFF; border-radius:14px; box-shadow:0 20px 50px rgba(15,23,42,0.25); padding:20px;" onclick="event.stopPropagation();">
+      <h3 id="ni-modal-title" style="margin:0; font-size:17px; font-weight:800; color:#1E293B;">ตั้งเป็น "ยังไม่ไปฝึกงาน" รอบนี้</h3>
+      <div id="ni-modal-student" style="margin-top:4px; font-size:13px; color:#64748B;"></div>
+
+      <label for="ni-reason-code" style="display:block; margin-top:16px; font-size:13px; font-weight:700; color:#334155;">เหตุผล <span style="color:#DC2626;">*</span></label>
+      <select id="ni-reason-code" class="input-field" style="width:100%; margin-top:6px;" onchange="updateNiDetailHint()">
+        <option value="">— เลือกเหตุผล —</option>
+        ${NOT_INTERNING_OPTIONS_HTML}
+      </select>
+
+      <label for="ni-reason-detail" style="display:block; margin-top:12px; font-size:13px; font-weight:700; color:#334155;">รายละเอียด <span id="ni-detail-hint" style="font-weight:600; color:#94A3B8;">(ไม่บังคับ)</span></label>
+      <textarea id="ni-reason-detail" class="input-field" rows="3" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="width:100%; margin-top:6px; resize:vertical;"></textarea>
+
+      <div style="margin-top:12px; padding:10px 12px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:10px; font-size:12px; color:#9A3412; line-height:1.55;">
+        ระหว่างสถานะนี้ นิสิตยื่น Checklist และสมัครสหกิจไม่ได้ แต่ยังสะสมชั่วโมงอบรมและแก้ CV ได้ · นิสิตและอาจารย์ที่ปรึกษาจะได้รับแจ้งเตือน · ปิดรุ่นแล้วระบบตั้งเป็น "ตกค้าง" ให้อัตโนมัติ
+      </div>
+      <div id="ni-modal-error" style="display:none; margin-top:10px; font-size:12.5px; font-weight:600; color:#B91C1C;"></div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+        <button type="button" onclick="closeNotInterningModal()" style="border:1px solid #CBD5E1; background:#FFFFFF; color:#334155; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer;">ยกเลิก</button>
+        <button type="button" id="ni-save-btn" onclick="saveNotInterning()" style="border:none; background:#C2410C; color:#FFFFFF; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer;">บันทึก</button>
       </div>
     </div>
   </div>

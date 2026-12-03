@@ -6,6 +6,10 @@ import { TRAINING_REQUIRED_HOURS as REQ, trainingRulesDataScript } from "../../u
 import { ICT_MAJORS, majorLabel, majorOptionsHtml, ictMajorsDataScript } from "../../utils/majors";
 import { jobPositionsDataScript } from "../../utils/jobPositions";
 import { thaiProvincesDataScript } from "../../utils/thaiProvinces";
+import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/notInterning";
+
+// ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
+const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
 
 const PAGE_TITLE = "Super Admin (พี่จอม) & อาจารย์ประจำวิชา - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [`
@@ -1118,6 +1122,12 @@ ${thaiProvincesDataScript()}
               นิสิตที่ดรอป / ถอนรายวิชา
               <span id="tab-badge-dropped" class="px-2 py-0.5 text-[11px] rounded-full bg-red-100 text-red-700 font-bold">0</span>
             </button>
+            <!-- แท็บ "ยังไม่ไปฝึกงาน" (BR-58 · src/utils/notInterning.ts) — แท็บหลักจะเหลือเฉพาะนิสิตที่ไปฝึก -->
+            <button id="tab-not-interning" onclick="switchStudentTab('not_interning')" class="tab-pill px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 text-gray-500 hover:text-gray-800 cursor-pointer border border-transparent bg-transparent">
+              <span class="material-icons" style="font-size:16px;">pause_circle_outline</span>
+              ยังไม่ไปฝึกงาน
+              <span id="tab-badge-not-interning" class="px-2 py-0.5 text-[11px] rounded-full font-bold" style="background:#FFEDD5; color:#9A3412;">0</span>
+            </button>
             <button id="btn-manage-staff-roles" class="admin-role-button" type="button" onclick="openStaffRolesModal()">
               <span class="material-icons" aria-hidden="true">manage_accounts</span>
               <span>จัดการสิทธิ์บุคลากร</span>
@@ -1136,10 +1146,10 @@ ${thaiProvincesDataScript()}
               <label class="adm-sort">
                 <span class="material-icons" aria-hidden="true">push_pin</span>
                 <select id="sort-by" aria-label="การเรียงลำดับ">
-                  <option value="critical" selected>เรียง: ต้องติดตาม ➔ พร้อมฝึกงาน</option>
-                  <option value="studentCode_desc">เรียง: รหัสนิสิต (มาก ➔ น้อย)</option>
-                  <option value="studentCode_asc">เรียง: รหัสนิสิต (น้อย ➔ มาก)</option>
-                  <option value="name_asc">เรียง: ชื่อ-นามสกุล (ก-ฮ)</option>
+                  <option value="critical" selected>เรียง: ต้องติดตามก่อน</option>
+                  <option value="studentCode_desc">เรียง: รหัสนิสิต 9→0</option>
+                  <option value="studentCode_asc">เรียง: รหัสนิสิต 0→9</option>
+                  <option value="name_asc">เรียง: ชื่อ ก→ฮ</option>
                 </select>
                 <span class="material-icons adm-chevron" aria-hidden="true">expand_more</span>
               </label>
@@ -2591,12 +2601,13 @@ ${ICT_MAJORS.map((m) => `            <label style="display:flex; align-items:cen
         <h3 style="font-size:17px; font-weight:700; margin-bottom:16px; color:#1E293B;">ตั้งสถานะนิสิต (Batch Update)</h3>
         <div style="margin-bottom:12px;">
           <label style="font-size:13px; font-weight:600; color:#475569;">ประเภทสถานะ</label>
-          <select id="batch-status-type" class="input-field" style="margin-top:4px;">
+          <select id="batch-status-type" class="input-field" style="margin-top:4px;" onchange="window.updateBatchNiFields && window.updateBatchNiFields()">
             <option value="training">สถานะชั่วโมงอบรม</option>
             <option value="placement">สถานะอนุมัติที่ฝึกงาน</option>
+            <option value="not_interning">การออกฝึกรอบนี้ (ยังไม่ไปฝึกงาน)</option>
           </select>
         </div>
-        <div style="margin-bottom:12px;">
+        <div id="batch-status-value-wrap" style="margin-bottom:12px;">
           <label style="font-size:13px; font-weight:600; color:#475569;">ค่าสถานะ</label>
           <select id="batch-status-value" class="input-field" style="margin-top:4px;">
             <option value="APPROVED">ผ่าน / อนุมัติ (APPROVED)</option>
@@ -2604,9 +2615,35 @@ ${ICT_MAJORS.map((m) => `            <label style="display:flex; align-items:cen
             <option value="REJECTED">ไม่ผ่าน / แก้ไข (REJECTED)</option>
           </select>
         </div>
-        <div style="margin-bottom:16px;">
+        <div id="batch-status-note-wrap" style="margin-bottom:16px;">
           <label style="font-size:13px; font-weight:600; color:#475569;">หมายเหตุ (ถ้ามี)</label>
           <input type="text" id="batch-status-note" class="input-field" placeholder="หมายเหตุ..." style="margin-top:4px;" />
+        </div>
+        <!-- การออกฝึกรอบนี้: ยังไม่ไปฝึกงาน (BR-58 · src/utils/notInterning.ts) — แสดงเมื่อเลือกประเภทนี้ -->
+        <div id="batch-ni-fields" style="display:none;">
+          <div style="margin-bottom:12px;">
+            <label for="batch-ni-action" style="font-size:13px; font-weight:600; color:#475569;">ค่าสถานะ</label>
+            <select id="batch-ni-action" class="input-field" style="margin-top:4px;" onchange="window.updateBatchNiFields && window.updateBatchNiFields()">
+              <option value="set">⏸ ยังไม่ไปฝึกงาน</option>
+              <option value="clear">✅ ไปฝึกตามปกติ (ยกเลิกสถานะ)</option>
+            </select>
+          </div>
+          <div id="batch-ni-reason-wrap">
+            <div style="margin-bottom:12px;">
+              <label for="batch-ni-reason" style="font-size:13px; font-weight:600; color:#475569;">เหตุผล <span style="color:#DC2626;">*</span></label>
+              <select id="batch-ni-reason" class="input-field" style="margin-top:4px;" onchange="window.updateBatchNiFields && window.updateBatchNiFields()">
+                <option value="">— เลือกเหตุผล —</option>
+                ${NOT_INTERNING_OPTIONS_HTML}
+              </select>
+            </div>
+            <div style="margin-bottom:12px;">
+              <label for="batch-ni-detail" style="font-size:13px; font-weight:600; color:#475569;">รายละเอียด <span id="batch-ni-detail-hint" style="font-weight:600; color:#94A3B8;">(ไม่บังคับ)</span></label>
+              <input type="text" id="batch-ni-detail" class="input-field" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="margin-top:4px;" />
+            </div>
+          </div>
+          <div style="margin-bottom:16px; padding:10px 12px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:10px; font-size:12px; color:#9A3412; line-height:1.55;">
+            ใช้เหตุผลเดียวกันกับนิสิตทุกคนที่เลือก · นิสิตนอกสาขาของคุณ ดรอปอยู่ หรือออกหนังสือส่งตัวแล้ว ระบบจะข้ามให้ · นิสิตและอาจารย์ที่ปรึกษาได้รับแจ้งเตือน
+          </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button class="btn btn-outline btn-sm" onclick="closeSetStatusModal()">ยกเลิก</button>

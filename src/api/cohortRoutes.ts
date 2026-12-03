@@ -269,6 +269,12 @@ router.post("/super-admin/cohorts/:id/archive", requireStaffOnly, async (req: Re
         where: { id: { in: changed.map((s) => s.id) } },
         data: { internshipType: "RETEST" },
       }),
+      // "ยังไม่ไปฝึกงาน" (BR-58) ใช้กับรอบของรุ่นนี้เท่านั้น — ปิดรุ่นแล้วกลายเป็นตกค้าง ไปยื่นรอบของรุ่นถัดไปได้
+      // ล้างสถานะ แต่เก็บเหตุผล/วันที่ไว้เป็นประวัติ (src/utils/notInterning.ts)
+      prisma.student.updateMany({
+        where: { id: { in: pending.map((s) => s.id) }, notInterning: true },
+        data: { notInterning: false },
+      }),
     ]);
 
     res.json({

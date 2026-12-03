@@ -3,6 +3,7 @@ import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
+import { systemStatusText } from "../utils/notInterning";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
 import { CV_STATE_LABEL, cvState, hasCv, uploadedAfterLastComment } from "../utils/cvReview";
 import requireAdvisor from "../auth/requireAdvisor";
@@ -86,6 +87,8 @@ function checkPlacementMatchesChecklist(placement: any, companies: any[]): boole
 
 // Helper: คำนวณระดับความวิกฤตของนิสิต (Risk Priority: 1 วิกฤตสุด -> 5 เบาสุด)
 function getStudentRiskPriority(s: any): number {
+  // ยังไม่ไปฝึกงานรอบนี้ (อาจารย์ประจำวิชาตั้งพร้อมเหตุผลแล้ว) = ไม่ต้องติดตาม → ท้ายสุด
+  if (s.notInterning) return 5;
   // สหกิจ: ออกหนังสือส่งตัวแล้ว = พร้อมฝึก (ท้ายสุด) · ขั้นอื่น = อยู่ระหว่างดำเนินการ (คณะ/บริษัทดำเนินการ ไม่ใช่ปัญหาของนิสิต)
   if (s.coopProgress) return s.coopProgress.key === "coop_ready" ? 5 : 4;
 
@@ -303,6 +306,10 @@ router.get("/students", async (req: Request, res: Response) => {
         acceptanceFileName,
         acceptanceFileUrl,
         roundInfo,
+        // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — อาจารย์ประจำวิชาตั้ง · อาจารย์ที่ปรึกษาดูอย่างเดียว
+        notInterning: s.notInterning,
+        notInterningReason: s.notInterningReason,
+        notInterningAt: s.notInterningAt,
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
@@ -429,6 +436,13 @@ router.get("/students", async (req: Request, res: Response) => {
         case "placement_pending":
           mapped = mapped.filter((s) => s.placementStatus !== "APPROVED");
           break;
+        // การออกฝึกรอบนี้ (BR-58)
+        case "not_interning":
+          mapped = mapped.filter((s) => s.notInterning);
+          break;
+        case "interning":
+          mapped = mapped.filter((s) => !s.notInterning);
+          break;
         default:
           // กลุ่ม "สหกิจศึกษา" ในตัวกรองสถานะ (coopProgress ใน src/utils/coopPostings.ts)
           if (isCoopProgressKey(statusFilter)) mapped = mapped.filter((s) => s.coopProgress?.key === statusFilter);
@@ -488,6 +502,8 @@ router.get("/students", async (req: Request, res: Response) => {
       success: true,
       students: paginated,
       total,
+      // จำนวนนิสิตที่ "ยังไม่ไปฝึกงาน" ในผลลัพธ์ปัจจุบัน — แสดง "ไปฝึก X · ยังไม่ไปฝึก Y" ใต้ตาราง
+      notInterningCount: mapped.filter((s) => s.notInterning).length,
       page: pageNum,
       limit: limitNum,
       totalPages: Math.ceil(total / limitNum) || 1,
@@ -1031,10 +1047,8 @@ router.get("/export", async (req: Request, res: Response) => {
         else placementStatus = "รออนุมัติ";
       }
 
-      // 18. สถานะในระบบ
-      const dropStatus = s.isDropped
-        ? `ดรอป${s.dropReason ? ` (${s.dropReason})` : ""}`
-        : "ปกติ";
+      // 18. สถานะในระบบ: ดรอป > ยังไม่ไปฝึกงาน (พร้อมเหตุผล) > ปกติ
+      const dropStatus = systemStatusText(s);
 
       const cStatus = getStudentChecklistStatus(s);
       const rStatus = getStudentReadinessStatus(s);
@@ -1071,6 +1085,8 @@ router.get("/export", async (req: Request, res: Response) => {
         totalHours,
         isDropped: s.isDropped,
         dropReason: s.dropReason || "",
+        notInterning: s.notInterning,
+        notInterningReason: s.notInterningReason || "",
         isTrainingComplete,
         checklistStatusKey: cStatus.key,
         checklistStatusCode: cStatus.status,
@@ -1132,6 +1148,12 @@ router.get("/export", async (req: Request, res: Response) => {
             break;
           case "placement_pending":
             exportData = exportData.filter((s) => s.placementStatus !== "อนุมัติแล้ว");
+            break;
+          case "not_interning":
+            exportData = exportData.filter((s) => s.notInterning);
+            break;
+          case "interning":
+            exportData = exportData.filter((s) => !s.notInterning);
             break;
           default:
             if (isCoopProgressKey(req.query.statusFilter)) {

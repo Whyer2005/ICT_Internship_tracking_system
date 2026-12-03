@@ -49,9 +49,10 @@ let currentPage = 1;
 const pageLimit = 12;
 let selectedStudentIds = new Set();
 let currentUserRole = null; // เก็บ role ของ user ที่ login อยู่
-let currentTab = 'active'; // 'active' | 'dropped'
+let currentTab = 'active'; // 'active' (ไปฝึก) | 'dropped' | 'not_interning' (BR-58)
 let totalActiveStudents = 0;
 let totalDroppedStudents = 0;
+let totalNotInterningStudents = 0;
 let currentFilteredCount = 0;
 
 // ==========================================
@@ -216,12 +217,15 @@ async function loadDashboardSummary() {
     if (withoutEl) withoutEl.textContent = data.studentsWithoutAdvisor;
 
     // --- Badge บนแท็บ (Active vs Dropped) ---
-    totalActiveStudents = data.totalStudents ?? 0;
+    totalNotInterningStudents = data.totalNotInterning ?? 0;
+    totalActiveStudents = Math.max(0, (data.totalStudents ?? 0) - totalNotInterningStudents);
     totalDroppedStudents = data.totalDropped ?? 0;
     const tabActiveBadge = document.getElementById('tab-badge-active');
     const tabDroppedBadge = document.getElementById('tab-badge-dropped');
+    const tabNiBadge = document.getElementById('tab-badge-not-interning');
     if (tabActiveBadge) tabActiveBadge.textContent = totalActiveStudents;
     if (tabDroppedBadge) tabDroppedBadge.textContent = totalDroppedStudents;
+    if (tabNiBadge) tabNiBadge.textContent = totalNotInterningStudents;
   } catch (err) {
     showSummaryError('เชื่อมต่อเพื่อโหลดข้อมูลสรุปไม่ได้ กรุณาลองใหม่อีกครั้ง');
     console.error('Load dashboard summary error:', err);
@@ -229,7 +233,7 @@ async function loadDashboardSummary() {
 }
 
 // ==========================================
-// สลับแท็บ นิสิตปกติ (Active) vs นิสิตที่ดรอป (Dropped)
+// สลับแท็บ นิสิตไปฝึก (Active) / ดรอป (Dropped) / ยังไม่ไปฝึกงาน (Not interning)
 // ==========================================
 window.switchStudentTab = function(tab) {
   if (currentTab === tab) return;
@@ -237,30 +241,27 @@ window.switchStudentTab = function(tab) {
   selectedStudentIds.clear();
   currentPage = 1;
 
-  const btnActive = document.getElementById('tab-active');
-  const btnDropped = document.getElementById('tab-dropped');
+  const TAB_INACTIVE = 'tab-pill px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 text-gray-500 hover:text-gray-800 cursor-pointer border border-transparent bg-transparent';
+  const TAB_ACTIVE_BASE = 'tab-pill px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 bg-white shadow-sm cursor-pointer border';
+  const tabs = [
+    { key: 'active', id: 'tab-active', cls: 'text-blue-700 border-blue-100', style: '' },
+    { key: 'dropped', id: 'tab-dropped', cls: 'text-red-700 border-red-200', style: '' },
+    // สีส้ม = สีเดียวกับป้าย "ยังไม่ไปฝึกงาน" (ใช้ inline เพราะ class สีส้มอาจไม่อยู่ใน CSS ที่ build แล้ว)
+    { key: 'not_interning', id: 'tab-not-interning', cls: '', style: 'color:#9A3412; border-color:#FDBA74;' },
+  ];
+  tabs.forEach(t => {
+    const btn = document.getElementById(t.id);
+    if (!btn) return;
+    const on = t.key === tab;
+    btn.className = on ? `${TAB_ACTIVE_BASE} ${t.cls}` : TAB_INACTIVE;
+    btn.setAttribute('style', on ? t.style : '');
+  });
+
+  // แท็บ "ยังไม่ไปฝึกงาน" ใช้ปุ่มชุดเดียวกับแท็บหลัก (ตั้งสถานะนิสิต → ยกเลิกสถานะได้)
   const activeActions = document.getElementById('active-action-buttons');
   const droppedActions = document.getElementById('dropped-action-buttons');
-
-  if (tab === 'active') {
-    if (btnActive) {
-      btnActive.className = 'tab-pill px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 bg-white text-blue-700 shadow-sm cursor-pointer border border-blue-100';
-    }
-    if (btnDropped) {
-      btnDropped.className = 'tab-pill px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 text-gray-500 hover:text-gray-800 cursor-pointer border border-transparent bg-transparent';
-    }
-    if (activeActions) activeActions.style.display = 'flex';
-    if (droppedActions) droppedActions.style.display = 'none';
-  } else {
-    if (btnActive) {
-      btnActive.className = 'tab-pill px-3 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-1.5 text-gray-500 hover:text-gray-800 cursor-pointer border border-transparent bg-transparent';
-    }
-    if (btnDropped) {
-      btnDropped.className = 'tab-pill px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 bg-white text-red-700 shadow-sm cursor-pointer border border-red-200';
-    }
-    if (activeActions) activeActions.style.display = 'none';
-    if (droppedActions) droppedActions.style.display = 'flex';
-  }
+  if (activeActions) activeActions.style.display = tab === 'dropped' ? 'none' : 'flex';
+  if (droppedActions) droppedActions.style.display = tab === 'dropped' ? 'flex' : 'none';
 
   updateTableHeader();
   loadStudents();
@@ -315,7 +316,7 @@ async function loadStudents() {
     const searchInput = document.getElementById('student-search');
     const searchVal = searchInput ? searchInput.value.trim() : '';
 
-    let url = `/api/admin/students?page=${currentPage}&limit=${pageLimit}&viewDropped=${currentTab === 'dropped'}`;
+    let url = `/api/admin/students?page=${currentPage}&limit=${pageLimit}&viewDropped=${currentTab === 'dropped'}&viewNotInterning=${currentTab === 'not_interning'}`;
     if (searchVal) url += `&search=${encodeURIComponent(searchVal)}`;
     Object.entries(yearFilterQueryParams()).forEach(([k, v]) => { url += `&${k}=${encodeURIComponent(v)}`; });
 
@@ -361,7 +362,8 @@ function renderStudentTable(students, total, page, totalPages) {
   tbody.innerHTML = '';
 
   const colCount = currentTab === 'dropped' ? 7 : 6;
-  const emptyText = currentTab === 'dropped' ? 'ไม่พบนิสิตที่ดรอป' : 'ไม่พบข้อมูลนิสิต';
+  const emptyText = currentTab === 'dropped' ? 'ไม่พบนิสิตที่ดรอป'
+    : currentTab === 'not_interning' ? 'ไม่มีนิสิตที่ตั้งสถานะยังไม่ไปฝึกงาน' : 'ไม่พบข้อมูลนิสิต';
 
   if (students.length === 0) {
     tbody.innerHTML = `<tr><td colspan="${colCount}" class="text-center py-8 text-gray-400">${emptyText}</td></tr>`;
@@ -418,6 +420,12 @@ function renderStudentTable(students, total, page, totalPages) {
         displayStatus = dispatchStageText(stageBadge);
         statusColor = '';
         statusStyle = DISPATCH_STAGE_STYLE[stageBadge.key] || '';
+      }
+      // ยังไม่ไปฝึกงานรอบนี้ (BR-58): แสดงแทนสถานะอื่นทั้งหมด และแสดงเหตุผลใต้ป้าย
+      if (s.notInterning) {
+        displayStatus = 'ยังไม่ไปฝึกงาน';
+        statusColor = '';
+        statusStyle = NOT_INTERNING_BADGE_STYLE;
       }
 
       // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์ (ตอบโจทย์ข้อ 1, 2 และ 3)
@@ -479,7 +487,7 @@ function renderStudentTable(students, total, page, totalPages) {
         <td>
           <div class="flex flex-col items-start gap-1 py-0.5">
             <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${statusColor}" style="${statusStyle}">${displayStatus}</span>
-            ${alertTags.join('')}
+            ${s.notInterning ? notInterningReasonTagHtml(s.notInterningReason) : alertTags.join('')}
           </div>
         </td>
         <td class="text-center">
@@ -783,6 +791,14 @@ window.openSetStatusModal = function() {
     alert('กรุณาเลือก checkbox นิสิตอย่างน้อย 1 คน');
     return;
   }
+  // ล้างช่องของประเภท "การออกฝึกรอบนี้" ทุกครั้งที่เปิด
+  const niReason = document.getElementById('batch-ni-reason') as HTMLSelectElement | null;
+  const niDetail = document.getElementById('batch-ni-detail') as HTMLInputElement | null;
+  const niAction = document.getElementById('batch-ni-action') as HTMLSelectElement | null;
+  if (niReason) niReason.value = '';
+  if (niDetail) niDetail.value = '';
+  if (niAction) niAction.value = 'set';
+  window.updateBatchNiFields();
   const modal = document.getElementById('status-modal');
   if (modal) modal.style.display = 'flex';
 };
@@ -792,7 +808,76 @@ window.closeSetStatusModal = function() {
   if (modal) modal.style.display = 'none';
 };
 
+// ประเภท "การออกฝึกรอบนี้" (BR-58): ซ่อนช่องค่าสถานะ/หมายเหตุเดิม แล้วแสดงช่องเหตุผลแทน
+window.updateBatchNiFields = function() {
+  const isNi = (document.getElementById('batch-status-type') as HTMLSelectElement | null)?.value === 'not_interning';
+  const isSet = (document.getElementById('batch-ni-action') as HTMLSelectElement | null)?.value !== 'clear';
+  const show = (id, on) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = on ? '' : 'none';
+  };
+  show('batch-status-value-wrap', !isNi);
+  show('batch-status-note-wrap', !isNi);
+  show('batch-ni-fields', isNi);
+  show('batch-ni-reason-wrap', isNi && isSet);
+  const code = (document.getElementById('batch-ni-reason') as HTMLSelectElement | null)?.value;
+  const hint = document.getElementById('batch-ni-detail-hint');
+  if (hint) {
+    hint.textContent = code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)';
+    hint.style.color = code === 'OTHER' ? '#DC2626' : '#94A3B8';
+  }
+};
+
+// ตั้ง / ยกเลิก "ยังไม่ไปฝึกงาน" ให้นิสิตที่เลือกทั้งหมด — server ข้ามคนที่ตั้งไม่ได้แล้วสรุปจำนวนกลับมา
+async function submitBatchNotInterning() {
+  const enable = (document.getElementById('batch-ni-action') as HTMLSelectElement | null)?.value !== 'clear';
+  const reasonCode = (document.getElementById('batch-ni-reason') as HTMLSelectElement | null)?.value || '';
+  const reasonDetail = ((document.getElementById('batch-ni-detail') as HTMLInputElement | null)?.value || '').trim();
+  if (enable && !reasonCode) {
+    alert('กรุณาเลือกเหตุผลที่ยังไม่ไปฝึกงาน');
+    return;
+  }
+  if (enable && reasonCode === 'OTHER' && !reasonDetail) {
+    alert('เลือก "อื่น ๆ" ต้องระบุรายละเอียดเหตุผล');
+    return;
+  }
+  const count = selectedStudentIds.size;
+  const question = enable
+    ? `ยืนยันตั้งนิสิต ${count} คน เป็น "ยังไม่ไปฝึกงาน" หรือไม่?\n\n* ระหว่างนี้นิสิตยื่น Checklist / สมัครสหกิจไม่ได้`
+    : `ยืนยันยกเลิกสถานะ "ยังไม่ไปฝึกงาน" ของนิสิต ${count} คน หรือไม่?`;
+  if (!confirm(question)) return;
+  try {
+    const res = await fetch('/api/admin/students/batch-not-interning', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        studentIds: Array.from(selectedStudentIds),
+        notInterning: enable,
+        reasonCode,
+        reasonDetail,
+      }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert(`✅ ${data.message}`);
+      selectedStudentIds.clear();
+      closeSetStatusModal();
+      loadDashboardSummary();
+      loadStudents();
+    } else {
+      alert('เกิดข้อผิดพลาด: ' + data.message);
+    }
+  } catch (err) {
+    console.error(err);
+    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  }
+}
+
 window.submitBatchStatus = async function() {
+  if ((document.getElementById('batch-status-type') as HTMLSelectElement | null)?.value === 'not_interning') {
+    await submitBatchNotInterning();
+    return;
+  }
   const statusType = document.getElementById('batch-status-type').value;
   const statusValue = document.getElementById('batch-status-value').value;
   const note = document.getElementById('batch-status-note').value;
@@ -1033,13 +1118,19 @@ window.submitRestoreStudents = async function() {
 // ==========================================
 // Export Excel / CSV ด้วย Export Modal Dialog
 // ==========================================
+function tabTotalStudents() {
+  if (currentTab === 'dropped') return totalDroppedStudents;
+  if (currentTab === 'not_interning') return totalNotInterningStudents;
+  return totalActiveStudents;
+}
+
 window.openExportModal = function() {
   const modal = document.getElementById('export-modal');
   if (!modal) return;
 
   const totalSelected = selectedStudentIds.size;
   const totalFiltered = currentFilteredCount;
-  const totalAll = (currentTab === 'dropped' ? totalDroppedStudents : totalActiveStudents) || totalFiltered;
+  const totalAll = tabTotalStudents() || totalFiltered;
 
   // ตั้งค่าตัวเลขจำนวน
   const countFilteredEl = document.getElementById('export-count-filtered');
@@ -1051,7 +1142,8 @@ window.openExportModal = function() {
 
   const allTitleEl = document.getElementById('export-all-title');
   if (allTitleEl) {
-    allTitleEl.textContent = currentTab === 'dropped' ? 'นิสิตที่ดรอปทั้งหมดในระบบ' : 'นิสิตปกติทั้งหมดในระบบ';
+    allTitleEl.textContent = currentTab === 'dropped' ? 'นิสิตที่ดรอปทั้งหมดในระบบ'
+      : currentTab === 'not_interning' ? 'นิสิตยังไม่ไปฝึกงานทั้งหมดในระบบ' : 'นิสิตปกติทั้งหมดในระบบ';
   }
 
   const radioSelected = document.getElementById('export-scope-selected');
@@ -1096,7 +1188,7 @@ window.updateExportSummary = function() {
   const scope = selectedRadio ? selectedRadio.value : 'filtered';
   const totalSelected = selectedStudentIds.size;
   const totalFiltered = currentFilteredCount;
-  const totalAll = (currentTab === 'dropped' ? totalDroppedStudents : totalActiveStudents) || totalFiltered;
+  const totalAll = tabTotalStudents() || totalFiltered;
 
   ['filtered', 'selected', 'all'].forEach(s => {
     const label = document.getElementById(`export-opt-${s}-label`);
@@ -1152,6 +1244,7 @@ window.confirmExport = async function() {
 
       const params = new URLSearchParams();
       params.set('viewDropped', String(currentTab === 'dropped'));
+      params.set('viewNotInterning', String(currentTab === 'not_interning'));
       if (searchVal) params.set('search', searchVal);
       Object.entries(yearFilterQueryParams()).forEach(([k, v]) => params.set(k, v));
       if (selectedSemester) params.set('semester', selectedSemester);
@@ -1165,7 +1258,7 @@ window.confirmExport = async function() {
       if (majorFilter && majorFilter.value && majorFilter.value !== 'ALL') params.set('major', majorFilter.value);
       url += params.toString();
     } else {
-      url += `viewDropped=${currentTab === 'dropped'}&all=true`;
+      url += `viewDropped=${currentTab === 'dropped'}&viewNotInterning=${currentTab === 'not_interning'}&all=true`;
     }
 
     const res = await fetch(url);
@@ -1235,7 +1328,7 @@ window.confirmExport = async function() {
     const a = document.createElement('a');
     a.href = blobUrl;
     const dateStr = new Date().toISOString().slice(0, 10);
-    const tabSuffix = currentTab === 'dropped' ? '_dropped' : '';
+    const tabSuffix = currentTab === 'dropped' ? '_dropped' : currentTab === 'not_interning' ? '_not_interning' : '';
     a.download = `รายชื่อและข้อมูลนิสิตฝึกงาน_${scope}${tabSuffix}_${dateStr}.csv`;
     a.click();
     URL.revokeObjectURL(blobUrl);
@@ -1576,6 +1669,15 @@ const DISPATCH_STAGE_STYLE = {
   dispatch_letter_issued: 'background:#DCFCE7; color:#166534;',
   dispatched: 'background:#166534; color:#FFFFFF;',
 };
+
+// ป้าย "ยังไม่ไปฝึกงาน" (BR-58 · src/utils/notInterning.ts) — inline style เหตุผลเดียวกับ COOP_TONE_STYLE
+const NOT_INTERNING_BADGE_STYLE = 'background:#FFEDD5; color:#9A3412;';
+
+// เหตุผลที่ยังไม่ไปฝึกงาน (อาจารย์ประจำวิชาพิมพ์เอง → escape ก่อนใส่ HTML)
+function notInterningReasonTagHtml(reason) {
+  const text = String(reason || '-').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md" style="background:#FFF7ED; color:#9A3412; border:1px solid #FED7AA; max-width:260px; white-space:normal;" title="เหตุผลที่ยังไม่ไปฝึกงาน">เหตุผล: ${text}</span>`;
+}
 
 // ข้อความป้ายขั้นเอกสาร เช่น "ส่งตัวแล้ว (4/4)"
 function dispatchStageText(stage) {

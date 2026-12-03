@@ -68,6 +68,15 @@ import {
   withNote,
 } from "../utils/notificationRules";
 import { cohortAcademicYear, cohortCodeOf, ymd } from "../utils/internshipWindowRules";
+import {
+  NOT_INTERNING_LABEL,
+  NotInterningSkipCode,
+  buildNotInterningReason,
+  notInterningBatchMessage,
+  notInterningBlockedCode,
+  notInterningBlockedReason,
+  systemStatusText,
+} from "../utils/notInterning";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -274,6 +283,8 @@ function checkPlacementMatchesChecklist(placement: any, companies: any[]): boole
 
 // Helper: คำนวณระดับความวิกฤตของนิสิต (Risk Priority: 1 วิกฤตสุด -> 5 เบาสุด)
 function getStudentRiskPriority(s: any): number {
+  // ยังไม่ไปฝึกงานรอบนี้ (อาจารย์ประจำวิชาตั้งพร้อมเหตุผลแล้ว) = ไม่ต้องติดตาม → ท้ายสุด
+  if (s.notInterning) return 5;
   // สหกิจ: ออกหนังสือส่งตัวแล้ว = พร้อมฝึก (ท้ายสุด) · ขั้นอื่น = อยู่ระหว่างดำเนินการ (คณะ/บริษัทดำเนินการ ไม่ใช่ปัญหาของนิสิต)
   if (s.coopProgress) return s.coopProgress.key === "coop_ready" ? 5 : 4;
 
@@ -448,6 +459,8 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     const droppedStudents = students.filter((s) => s.isDropped);
     const totalStudents = activeStudents.length;
     const totalDropped = droppedStudents.length;
+    // แท็บ "ยังไม่ไปฝึกงาน" (BR-58) — นับรวมอยู่ใน totalStudents ด้วย
+    const totalNotInterning = activeStudents.filter((s) => s.notInterning).length;
 
     // --- กราฟ 1: สถานะความพร้อม ---
     const readinessStats: Record<string, number> = {
@@ -585,6 +598,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       success: true,
       totalStudents,
       totalDropped,
+      totalNotInterning,
       studentsWithAdvisor,
       studentsWithoutAdvisor,
       readinessStats,
@@ -677,6 +691,10 @@ router.get("/students", async (req: Request, res: Response) => {
         isDropped: s.isDropped,
         dropReason: s.dropReason,
         droppedAt: s.droppedAt,
+        // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — ป้ายในคอลัมน์สถานะ + ตัวกรอง
+        notInterning: s.notInterning,
+        notInterningReason: s.notInterningReason,
+        notInterningAt: s.notInterningAt,
         trainingApprovedSoft: cats.softHours,
         trainingApprovedHard: cats.hardHours,
         trainingApprovedFacultyHard: cats.facultyHardHours,
@@ -754,6 +772,9 @@ router.get("/students", async (req: Request, res: Response) => {
       mapped = mapped.filter((s) => s.isDropped);
     } else {
       mapped = mapped.filter((s) => !s.isDropped);
+      // แท็บ "ยังไม่ไปฝึกงาน": true = เฉพาะกลุ่มนี้, false = แท็บหลัก (ไม่รวมกลุ่มนี้), ไม่ส่ง = ไม่กรอง
+      if (req.query.viewNotInterning === "true") mapped = mapped.filter((s) => s.notInterning);
+      else if (req.query.viewNotInterning === "false") mapped = mapped.filter((s) => !s.notInterning);
     }
 
     // Filter ตาม legacy status
@@ -846,6 +867,13 @@ router.get("/students", async (req: Request, res: Response) => {
         case "placement_rejected":
           mapped = mapped.filter((s) => s.placementStatus === "REJECTED");
           break;
+        // การออกฝึกรอบนี้ (BR-58)
+        case "not_interning":
+          mapped = mapped.filter((s) => s.notInterning);
+          break;
+        case "interning":
+          mapped = mapped.filter((s) => !s.notInterning);
+          break;
         default:
           // กลุ่ม "สหกิจศึกษา" ในตัวกรองสถานะ (coopProgress ใน src/utils/coopPostings.ts)
           if (isCoopProgressKey(statusFilter)) mapped = mapped.filter((s) => s.coopProgress?.key === statusFilter);
@@ -922,6 +950,8 @@ router.get("/students", async (req: Request, res: Response) => {
       success: true,
       students: paginated,
       total,
+      // จำนวนนิสิตที่ "ยังไม่ไปฝึกงาน" ในผลลัพธ์ปัจจุบัน — แสดง "ไปฝึก X · ยังไม่ไปฝึก Y" ใต้ตาราง
+      notInterningCount: mapped.filter((s) => s.notInterning).length,
       page: pageNum,
       limit: limitNum,
       totalPages: Math.ceil(total / limitNum) || 1,
@@ -1029,6 +1059,17 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
         isDropped: student.isDropped,
         dropReason: student.dropReason,
         droppedAt: student.droppedAt,
+      },
+      // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — การ์ด "สถานะการออกฝึก" หน้าดูข้อมูลนิสิต
+      notInterning: {
+        active: student.notInterning,
+        reason: student.notInterningReason,
+        at: student.notInterningAt,
+        by: student.notInterningBy,
+        // ตั้ง/ยกเลิกได้: อาจารย์ประจำวิชา (เฉพาะสาขาตน) — อาจารย์ที่ปรึกษา / เจ้าหน้าที่ดูอย่างเดียว
+        canEdit: isCourseAdminRequest(req) && inCourseAdminScope(req, student.major),
+        // เหตุผลที่ตั้งไม่ได้ (ยกเลิกได้เสมอ) — null = ตั้งได้
+        blockedReason: notInterningBlockedReason({ isDropped: student.isDropped, dispatchStageKey: dispatchStage?.key }),
       },
       cv: student.cv
         ? {
@@ -1678,6 +1719,198 @@ router.put("/students/restore", async (req: Request, res: Response) => {
 });
 
 // ==========================================
+// 8.3 ตั้ง / ยกเลิกสถานะ "ยังไม่ไปฝึกงาน" (BR-58 · CR-033 · src/utils/notInterning.ts)
+//     อาจารย์ประจำวิชาเท่านั้น (เฉพาะนิสิตในสาขาตน) · ต้องใส่เหตุผล · ตั้งได้ก่อนออกหนังสือส่งตัว
+//     body: { notInterning: true, reasonCode, reasonDetail } | { notInterning: false }
+// ==========================================
+function isCourseAdminRequest(req: Request): boolean {
+  return Boolean(req.staff?.isCourseAdmin || req.session.user?.role === "ADMIN");
+}
+
+/** อาจารย์ประจำวิชาที่ผูกสาขา (ไม่ใช่เจ้าหน้าที่กลาง) จัดการได้เฉพาะนิสิตในสาขาตน — แบบเดียวกับการตั้งตกค้าง */
+function inCourseAdminScope(req: Request, studentMajor: string | null): boolean {
+  const isCentral = Boolean(req.staff?.isStaff || req.session.user?.role === "STAFF");
+  const deptCode = findMajor(req.staff?.department)?.code;
+  if (isCentral || !deptCode) return true;
+  return findMajor(studentMajor)?.code === deptCode;
+}
+
+// ข้อมูลที่ต้อง include เพื่อคำนวณขั้นเอกสาร (ตรวจ "ออกหนังสือส่งตัวแล้วหรือยัง")
+const NOT_INTERNING_STUDENT_INCLUDE = {
+  placement: true,
+  coopApplications: true,
+  companies: { select: { checklistStatus: true } },
+} as const;
+
+/** โหลด docWorkflow + รอบออกฝึก ครั้งเดียวต่อคำขอ (ใช้กับนิสิตหลายคน) */
+async function loadDispatchContext() {
+  const state = loadSuperAdminState();
+  const windowStarts = await prisma.internshipWindow.findMany({
+    select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+  });
+  return { state, windowStarts };
+}
+
+/** ขั้นเอกสารของนิสิต 1 คน (key ของ src/utils/dispatchStage.ts) — undefined = ยังไม่ถึงขั้นเอกสาร */
+function dispatchStageKeyOf(student: any, ctx: Awaited<ReturnType<typeof loadDispatchContext>>): string | undefined {
+  const roundInfo = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`, ctx.state);
+  return studentDispatchStage(
+    {
+      student,
+      coopApplications: student.coopApplications,
+      docWorkflow: ctx.state.docWorkflowMap[String(student.id)],
+      placementApproved: student.placement?.status === "APPROVED",
+      currentTerm: roundInfo.currentTerm,
+      companies: student.companies,
+    },
+    ctx.windowStarts
+  )?.key;
+}
+
+/** แจ้งนิสิต + อาจารย์ที่ปรึกษา เมื่อตั้ง/ยกเลิกสถานะ "ยังไม่ไปฝึกงาน" */
+async function notifyNotInterningChange(studentIds: number[], enable: boolean, reason: string | null) {
+  if (studentIds.length === 0) return;
+  if (enable) {
+    await notifyStudents(studentIds, {
+      type: "STUDENT_NOT_INTERNING",
+      category: "account",
+      priority: "HIGH",
+      title: `อาจารย์ประจำวิชาตั้งสถานะของคุณเป็น "${NOT_INTERNING_LABEL}"`,
+      message: `เหตุผล: ${reason} — รอบนี้ยื่นสถานประกอบการ / สมัครสหกิจไม่ได้ หากไม่ถูกต้องกรุณาติดต่ออาจารย์ประจำวิชา`,
+      link: "/student-dashboard",
+      entityType: "Student",
+    });
+    await notifyAdvisorsOfStudents(studentIds, (st) =>
+      studentEventPayload(st, {
+        type: "ADVISEE_NOT_INTERNING",
+        category: "assignment",
+        entityType: "Student",
+        title: `${st.nameTh} ${NOT_INTERNING_LABEL}รอบนี้`,
+        message: `เหตุผล: ${reason}`,
+      })
+    );
+    return;
+  }
+  await notifyStudents(studentIds, {
+    type: "STUDENT_NOT_INTERNING_CLEARED",
+    category: "account",
+    title: `ยกเลิกสถานะ "${NOT_INTERNING_LABEL}" แล้ว`,
+    message: "คุณกลับมายื่นสถานประกอบการ / สมัครสหกิจในรอบนี้ได้ตามปกติ",
+    link: "/student-dashboard",
+    entityType: "Student",
+  });
+  await notifyAdvisorsOfStudents(studentIds, (st) =>
+    studentEventPayload(st, {
+      type: "ADVISEE_NOT_INTERNING_CLEARED",
+      category: "assignment",
+      entityType: "Student",
+      title: `${st.nameTh} กลับมาฝึกงานตามปกติ`,
+      message: `อาจารย์ประจำวิชายกเลิกสถานะ "${NOT_INTERNING_LABEL}"`,
+    })
+  );
+}
+
+/** ค่าที่บันทึกลงตาราง Student เมื่อตั้ง / ยกเลิก (ยกเลิก = ล้างทั้งสถานะและเหตุผล) */
+function notInterningData(req: Request, enable: boolean, reason: string | null) {
+  if (!enable) return { notInterning: false, notInterningReason: null, notInterningAt: null, notInterningBy: null };
+  const actor = req.staff?.name || req.session.user?.username || req.session.user?.email || "อาจารย์ประจำวิชา";
+  return { notInterning: true, notInterningReason: reason, notInterningAt: new Date(), notInterningBy: String(actor) };
+}
+
+// รายคน (หน้ารายละเอียดนิสิต)
+router.put("/students/:studentId/not-interning", async (req: Request, res: Response) => {
+  if (!isCourseAdminRequest(req)) {
+    return res.status(403).json({ success: false, message: `เฉพาะอาจารย์ประจำวิชาเท่านั้นที่ตั้งสถานะ "${NOT_INTERNING_LABEL}" ได้` });
+  }
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    const student = await prisma.student.findUnique({ where: { id: studentId }, include: NOT_INTERNING_STUDENT_INCLUDE });
+    if (!student) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
+    if (!inCourseAdminScope(req, student.major)) {
+      return res.status(403).json({ success: false, message: `ตั้งสถานะ "${NOT_INTERNING_LABEL}" ได้เฉพาะนิสิตในสาขาของตัวเอง` });
+    }
+    const who = `${student.studentCode} ${student.nameTh}`;
+
+    // ยกเลิก: ล้างทั้งสถานะและเหตุผล (กลับมาฝึกตามปกติ)
+    if (req.body.notInterning !== true) {
+      if (!student.notInterning) {
+        return res.json({ success: true, message: `${who} ไม่ได้อยู่ในสถานะ "${NOT_INTERNING_LABEL}"` });
+      }
+      await prisma.student.update({ where: { id: studentId }, data: notInterningData(req, false, null) });
+      await notifyNotInterningChange([studentId], false, null);
+      return res.json({ success: true, message: `ยกเลิกสถานะ "${NOT_INTERNING_LABEL}" ของ ${who} แล้ว` });
+    }
+
+    // ตั้ง: ต้องมีเหตุผล และยังไม่ออกหนังสือส่งตัว
+    const built = buildNotInterningReason(req.body.reasonCode, req.body.reasonDetail);
+    if ("error" in built) return res.status(400).json({ success: false, message: built.error });
+    const ctx = await loadDispatchContext();
+    const blocked = notInterningBlockedReason({ isDropped: student.isDropped, dispatchStageKey: dispatchStageKeyOf(student, ctx) });
+    if (blocked) return res.status(400).json({ success: false, message: blocked });
+
+    await prisma.student.update({ where: { id: studentId }, data: notInterningData(req, true, built.reason) });
+    await notifyNotInterningChange([studentId], true, built.reason);
+    res.json({ success: true, message: `ตั้ง ${who} เป็น "${NOT_INTERNING_LABEL}" แล้ว` });
+  } catch (err) {
+    console.error("PUT /api/admin/students/:id/not-interning error:", err);
+    res.status(500).json({ success: false, message: "บันทึกสถานะไม่สำเร็จ" });
+  }
+});
+
+// หลายคนพร้อมกัน (หน้า Dashboard → ติ๊กเลือกนิสิต → "ตั้งสถานะนิสิต" → ประเภท "การออกฝึกรอบนี้")
+// body: { studentIds, notInterning: true, reasonCode, reasonDetail } | { studentIds, notInterning: false }
+// คนที่ตั้งไม่ได้ (นอกสาขา / ดรอป / ออกหนังสือส่งตัวแล้ว / ยกเลิกคนที่ไม่ได้อยู่ในสถานะนี้) ข้ามไป แล้วสรุปจำนวน
+router.put("/students/batch-not-interning", async (req: Request, res: Response) => {
+  if (!isCourseAdminRequest(req)) {
+    return res.status(403).json({ success: false, message: `เฉพาะอาจารย์ประจำวิชาเท่านั้นที่ตั้งสถานะ "${NOT_INTERNING_LABEL}" ได้` });
+  }
+  try {
+    const ids = Array.isArray(req.body.studentIds)
+      ? [...new Set(req.body.studentIds.map((v: unknown) => parseInt(String(v), 10)).filter((n: number) => Number.isInteger(n) && n > 0))] as number[]
+      : [];
+    if (ids.length === 0) return res.status(400).json({ success: false, message: "กรุณาเลือกนิสิตอย่างน้อย 1 คน" });
+
+    const enable = req.body.notInterning === true;
+    let reason: string | null = null;
+    if (enable) {
+      const built = buildNotInterningReason(req.body.reasonCode, req.body.reasonDetail);
+      if ("error" in built) return res.status(400).json({ success: false, message: built.error });
+      reason = built.reason;
+    }
+
+    const students = await prisma.student.findMany({ where: { id: { in: ids } }, include: NOT_INTERNING_STUDENT_INCLUDE });
+    const ctx = enable ? await loadDispatchContext() : null;
+    const skipped: Partial<Record<NotInterningSkipCode, number>> = {};
+    const skip = (code: NotInterningSkipCode) => { skipped[code] = (skipped[code] || 0) + 1; };
+    const okIds: number[] = [];
+    for (const s of students) {
+      if (!inCourseAdminScope(req, s.major)) { skip("OUT_OF_SCOPE"); continue; }
+      if (!enable) {
+        if (!s.notInterning) { skip("NOT_SET"); continue; }
+      } else {
+        const code = notInterningBlockedCode({ isDropped: s.isDropped, dispatchStageKey: dispatchStageKeyOf(s, ctx!) });
+        if (code) { skip(code); continue; }
+      }
+      okIds.push(s.id);
+    }
+
+    if (okIds.length > 0) {
+      await prisma.student.updateMany({ where: { id: { in: okIds } }, data: notInterningData(req, enable, reason) });
+      await notifyNotInterningChange(okIds, enable, reason);
+    }
+    res.json({
+      success: true,
+      updatedCount: okIds.length,
+      skipped,
+      message: notInterningBatchMessage(enable, okIds.length, skipped),
+    });
+  } catch (err) {
+    console.error("PUT /api/admin/students/batch-not-interning error:", err);
+    res.status(500).json({ success: false, message: "บันทึกสถานะไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
 // 9. ดึงรายชื่ออาจารย์ที่ปรึกษาทั้งหมด (สำหรับ Filter & Modal ตามสาขาวิชา)
 // ==========================================
 router.get("/advisors", async (req: Request, res: Response) => {
@@ -1995,10 +2228,8 @@ router.get("/export", async (req: Request, res: Response) => {
         else placementStatus = "รออนุมัติ";
       }
 
-      // 18. สถานะในระบบ
-      const dropStatus = s.isDropped
-        ? `ดรอป${s.dropReason ? ` (${s.dropReason})` : ""}`
-        : "ปกติ";
+      // 18. สถานะในระบบ: ดรอป > ยังไม่ไปฝึกงาน (พร้อมเหตุผล) > ปกติ
+      const dropStatus = systemStatusText(s);
 
       const cats = categorizeStudent(s);
       return {
@@ -2033,6 +2264,8 @@ router.get("/export", async (req: Request, res: Response) => {
         totalHours,
         isDropped: s.isDropped,
         dropReason: s.dropReason || "",
+        notInterning: s.notInterning,
+        notInterningReason: s.notInterningReason || "",
         isTrainingComplete,
         readinessCategory: cats.readinessCategory,
         trainingCategory: cats.trainingCategory,
@@ -2056,6 +2289,11 @@ router.get("/export", async (req: Request, res: Response) => {
         exportData = exportData.filter((s) => s.isDropped);
       } else if (req.query.viewDropped === "false") {
         exportData = exportData.filter((s) => !s.isDropped);
+      }
+      if (req.query.viewNotInterning === "true") {
+        exportData = exportData.filter((s) => !s.isDropped && s.notInterning);
+      } else if (req.query.viewNotInterning === "false") {
+        exportData = exportData.filter((s) => !s.notInterning);
       }
 
       // กรองตาม search
@@ -2102,6 +2340,12 @@ router.get("/export", async (req: Request, res: Response) => {
             break;
           case "placement_pending":
             exportData = exportData.filter((s) => s.placementStatus !== "อนุมัติแล้ว");
+            break;
+          case "not_interning":
+            exportData = exportData.filter((s) => s.notInterning);
+            break;
+          case "interning":
+            exportData = exportData.filter((s) => !s.notInterning);
             break;
           default:
             if (isCoopProgressKey(req.query.statusFilter)) {

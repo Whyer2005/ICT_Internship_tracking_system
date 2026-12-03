@@ -72,6 +72,7 @@ async function initStudentDetail() {
     }
 
     renderProfile(data.student);
+    renderNotInterning(data);
     renderTrainings(data.trainings, data.trainingSummary);
     renderCv(data.cv, data.cvComments, data.canCommentCv);
     renderCompanies(data.companies, data.acceptanceWorkflow);
@@ -229,6 +230,165 @@ window.setStudentInternshipType = async function(studentId, internshipType) {
     const data = await res.json();
     alert((data.success ? '✅ ' : 'เกิดข้อผิดพลาด: ') + (data.message || ''));
     if (data.success) loadCohortInfo(studentId);
+  } catch (err) {
+    console.error(err);
+    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  }
+};
+
+// =====================================================================
+// สถานะการออกฝึก: "ยังไม่ไปฝึกงาน" รอบนี้ (BR-58 · src/utils/notInterning.ts)
+// อาจารย์ประจำวิชา (เฉพาะสาขาตน) ตั้ง/ยกเลิกได้ — อาจารย์ที่ปรึกษา / เจ้าหน้าที่ดูอย่างเดียว
+// =====================================================================
+let niStudentLabel = '';
+
+function niEsc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function niDateText(v) {
+  const d = v ? new Date(v) : null;
+  return d && !isNaN(d.getTime()) ? d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+}
+
+function renderNotInterning(data) {
+  const ni = data.notInterning || {};
+  const s = data.student || {};
+  niStudentLabel = [s.studentCode, s.nameTh].filter(Boolean).join(' ');
+
+  const badge = document.getElementById('student-not-interning-badge');
+  if (badge) {
+    badge.style.display = ni.active ? 'block' : 'none';
+    badge.title = ni.active && ni.reason ? `เหตุผล: ${ni.reason}` : '';
+  }
+
+  const section = document.getElementById('not-interning-section');
+  const body = document.getElementById('not-interning-body');
+  if (!section || !body) return;
+  // ตั้ง/ยกเลิกได้เมื่อ server อนุญาต (อาจารย์ประจำวิชา + สาขาตรง) และกำลังใช้บทบาทอาจารย์ประจำวิชาอยู่
+  const canEdit = Boolean(ni.canEdit && isActingAsCourseAdmin);
+  const hasHistory = Boolean(!ni.active && ni.reason);
+  if (!ni.active && !canEdit && !hasHistory) {
+    section.style.display = 'none';
+    return;
+  }
+  section.style.display = 'block';
+  const when = niDateText(ni.at);
+  const btnStyle = (bg) => `border:none; border-radius:8px; padding:7px 14px; font-size:12.5px; font-weight:700; cursor:pointer; color:#FFFFFF; background:${bg}; white-space:nowrap;`;
+
+  if (ni.active) {
+    body.innerHTML = `
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 14px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:10px;">
+        <div style="min-width:0; flex:1;">
+          <div style="font-size:14px; font-weight:800; color:#C2410C;">ยังไม่ไปฝึกงานรอบนี้</div>
+          <div style="font-size:13px; color:#7C2D12; margin-top:4px;"><b>เหตุผล:</b> ${niEsc(ni.reason || '-')}</div>
+          <div style="font-size:11.5px; color:#9A3412; margin-top:2px;">ตั้งโดย ${niEsc(ni.by || 'อาจารย์ประจำวิชา')}${when ? ` · ${when}` : ''}</div>
+          <div style="font-size:11.5px; color:#64748B; margin-top:6px;">ระหว่างนี้นิสิตยื่น Checklist และสมัครสหกิจไม่ได้ แต่ยังสะสมชั่วโมงอบรมและแก้ CV ได้ · ปิดรุ่นแล้วระบบตั้งเป็น "ตกค้าง" ให้อัตโนมัติ</div>
+        </div>
+        ${canEdit ? `<button type="button" onclick="window.clearNotInterning()" style="${btnStyle('#475569')}">↩ ยกเลิก — กลับมาฝึกตามปกติ</button>` : ''}
+      </div>`;
+    return;
+  }
+
+  const notes = [];
+  if (hasHistory) notes.push(`<div style="font-size:11.5px; color:#64748B; margin-top:2px;">ประวัติ: เคยตั้งเป็นยังไม่ไปฝึกงาน (${niEsc(ni.reason)})${when ? ` · ${when}` : ''} — ระบบเปลี่ยนเป็นตกค้างตอนปิดรุ่น</div>`);
+  if (canEdit && ni.blockedReason) notes.push(`<div style="font-size:11.5px; color:#B45309; margin-top:2px;">${niEsc(ni.blockedReason)}</div>`);
+  if (canEdit && !ni.blockedReason) notes.push('<div style="font-size:11.5px; color:#64748B; margin-top:2px;">ถ้านิสิตไม่ออกฝึกรอบนี้ (เช่น ติด F ต้องลงเรียนซ้ำ) ตั้งสถานะพร้อมเหตุผลได้</div>');
+  body.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px;">
+      <div style="min-width:0; flex:1; font-size:12.5px; color:#475569;">
+        <b style="color:#166534;">ออกฝึกตามปกติ</b>
+        ${notes.join('')}
+      </div>
+      ${canEdit && !ni.blockedReason ? `<button type="button" onclick="window.openNotInterningModal()" style="${btnStyle('#C2410C')}">ตั้งเป็นยังไม่ไปฝึกงาน</button>` : ''}
+    </div>`;
+}
+
+async function reloadNotInterning() {
+  try {
+    const res = await fetch(`/api/admin/students/${studentId}`);
+    const data = await res.json();
+    if (data.success) {
+      renderNotInterning(data);
+      updateDetailNav(data);
+    }
+  } catch (err) {
+    console.error('reloadNotInterning error:', err);
+  }
+}
+
+window.updateNiDetailHint = function() {
+  const code = document.getElementById('ni-reason-code')?.value;
+  const hint = document.getElementById('ni-detail-hint');
+  if (hint) {
+    hint.textContent = code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)';
+    hint.style.color = code === 'OTHER' ? '#DC2626' : '#94A3B8';
+  }
+};
+
+function niShowError(text) {
+  const el = document.getElementById('ni-modal-error');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.display = text ? 'block' : 'none';
+}
+
+window.openNotInterningModal = function() {
+  const modal = document.getElementById('not-interning-modal');
+  if (!modal) return;
+  const code = document.getElementById('ni-reason-code');
+  const detail = document.getElementById('ni-reason-detail');
+  if (code) code.value = '';
+  if (detail) detail.value = '';
+  const who = document.getElementById('ni-modal-student');
+  if (who) who.textContent = niStudentLabel;
+  niShowError('');
+  window.updateNiDetailHint();
+  modal.style.display = 'flex';
+};
+
+window.closeNotInterningModal = function() {
+  const modal = document.getElementById('not-interning-modal');
+  if (modal) modal.style.display = 'none';
+};
+
+window.saveNotInterning = async function() {
+  const reasonCode = document.getElementById('ni-reason-code')?.value || '';
+  const reasonDetail = (document.getElementById('ni-reason-detail')?.value || '').trim();
+  if (!reasonCode) return niShowError('กรุณาเลือกเหตุผล');
+  if (reasonCode === 'OTHER' && !reasonDetail) return niShowError('เลือก "อื่น ๆ" ต้องระบุรายละเอียดเหตุผล');
+  const btn = document.getElementById('ni-save-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/admin/students/${studentId}/not-interning`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notInterning: true, reasonCode, reasonDetail }),
+    });
+    const data = await res.json();
+    if (!data.success) return niShowError(data.message || 'บันทึกไม่สำเร็จ');
+    window.closeNotInterningModal();
+    alert(`✅ ${data.message}`);
+    reloadNotInterning();
+  } catch (err) {
+    console.error(err);
+    niShowError('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+window.clearNotInterning = async function() {
+  if (!confirm('ยืนยันยกเลิกสถานะ "ยังไม่ไปฝึกงาน" หรือไม่?\n\n* นิสิตจะกลับมายื่น Checklist / สมัครสหกิจในรอบนี้ได้ตามปกติ')) return;
+  try {
+    const res = await fetch(`/api/admin/students/${studentId}/not-interning`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notInterning: false }),
+    });
+    const data = await res.json();
+    alert((data.success ? '✅ ' : 'เกิดข้อผิดพลาด: ') + (data.message || ''));
+    if (data.success) reloadNotInterning();
   } catch (err) {
     console.error(err);
     alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -1702,7 +1862,9 @@ function updateDetailNav(data) {
   const companies = data.companies || [];
   const coopPath = isCoopPath(data);
 
-  setNavBadge('profile', data.student?.isDropped ? 'ดรอป' : 'ดู', data.student?.isDropped ? 'fail' : 'muted');
+  if (data.student?.isDropped) setNavBadge('profile', 'ดรอป', 'fail');
+  else if (data.notInterning?.active) setNavBadge('profile', 'ไม่ไปฝึก', 'pending', 'ยังไม่ไปฝึกงานรอบนี้');
+  else setNavBadge('profile', 'ดู', 'muted');
 
   const pendingTrn = trainings.filter((t) => t.status === 'PENDING').length;
   const tsHours = window.TrainingRules.of(ts.approvedSoft, ts.approvedHard, ts.approvedFacultyHard);

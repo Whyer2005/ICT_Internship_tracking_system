@@ -130,10 +130,10 @@ ${trainingRulesDataScript()}
             <div class="adv-sort">
               <span class="material-icons" aria-hidden="true">sort</span>
               <select id="sort-by" class="input-field" aria-label="เรียงลำดับ">
-                <option value="critical" selected>เรียง: ต้องติดตาม ➔ พร้อมฝึกงาน</option>
-                <option value="studentCode_desc">เรียง: รหัสนิสิต (มาก ➔ น้อย)</option>
-                <option value="studentCode_asc">เรียง: รหัสนิสิต (น้อย ➔ มาก)</option>
-                <option value="name_asc">เรียง: ชื่อ-นามสกุล (ก-ฮ)</option>
+                <option value="critical" selected>เรียง: ต้องติดตามก่อน</option>
+                <option value="studentCode_desc">เรียง: รหัสนิสิต 9→0</option>
+                <option value="studentCode_asc">เรียง: รหัสนิสิต 0→9</option>
+                <option value="name_asc">เรียง: ชื่อ ก→ฮ</option>
               </select>
             </div>
           </div>
@@ -174,6 +174,10 @@ ${trainingRulesDataScript()}
               <option value="coop_waiting_company">⏳ รอผลบริษัท</option>
               <option value="coop_accepted_docs">🟢 ผ่านแล้ว · รอเอกสาร</option>
               <option value="coop_ready">✅ ผ่านการคัดเลือกแล้ว</option>
+            </optgroup>
+            <optgroup label="⏸ 6. การออกฝึกรอบนี้">
+              <option value="interning">✅ ไปฝึกตามปกติ</option>
+              <option value="not_interning">⏸ ยังไม่ไปฝึกงาน</option>
             </optgroup>
           </select>
 

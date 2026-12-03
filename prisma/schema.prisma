@@ -80,6 +80,13 @@ model Student {
   dropReason      String?
   droppedAt       DateTime?
 
+  // ยังไม่ไปฝึกงานรอบนี้ (BR-58 · src/utils/notInterning.ts) — อาจารย์ประจำวิชาตั้ง พร้อมเหตุผล
+  // ปิดรุ่นแล้วระบบล้าง notInterning เป็น false แต่เก็บเหตุผล/วันที่ไว้เป็นประวัติ
+  notInterning       Boolean      @default(false)
+  notInterningReason String?
+  notInterningAt     DateTime?
+  notInterningBy     String?      // ชื่ออาจารย์ประจำวิชาที่ตั้ง
+
   cv              StudentCV?
   cvComments      CvComment[]
   trainingRecords TrainingRecord[]

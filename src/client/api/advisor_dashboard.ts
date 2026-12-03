@@ -40,6 +40,8 @@ let selectedStudentIds = new Set();
 let openDropdownStudentId = null;
 let totalAdvisorStudents = 0;
 let currentFilteredCount = 0;
+// จำนวนนิสิต "ยังไม่ไปฝึกงาน" ในผลลัพธ์ปัจจุบัน (BR-58) — แสดงต่อท้ายบรรทัดจำนวนรายการ
+let currentNotInterningCount = 0;
 let currentRoleMode = new URLSearchParams(window.location.search).get('roleMode') === 'SUPERVISOR' ? 'SUPERVISOR' : 'ADVISOR';
 
 function updateAdvisorModeButtonsUI() {
@@ -321,6 +323,9 @@ async function loadStudents() {
       totalToRender = studentsToRender.length;
     }
     currentFilteredCount = totalToRender;
+    currentNotInterningCount = (selectedYear || selectedSemester)
+      ? studentsToRender.filter(s => s.notInterning).length
+      : (data.notInterningCount || 0);
     if (!totalAdvisorStudents && data.chartStats) {
       totalAdvisorStudents = data.chartStats.totalStudents;
     }
@@ -419,6 +424,12 @@ function renderStudentTable(students, total, page, totalPages) {
       badgeColor = '';
       badgeStyle = ADVISOR_DISPATCH_STAGE_STYLE[s.dispatchStage.key] || '';
     }
+    // ยังไม่ไปฝึกงานรอบนี้ (BR-58 · อาจารย์ประจำวิชาตั้ง): แสดงแทนสถานะอื่นทั้งหมด และแสดงเหตุผลใต้ป้าย
+    if (s.notInterning) {
+      badgeText = 'ยังไม่ไปฝึกงาน';
+      badgeColor = '';
+      badgeStyle = 'background:#FFEDD5; color:#9A3412;';
+    }
 
     // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์
     const alertTags = showStage ? advisorDispatchPendingTagsHtml(s) : [];
@@ -480,7 +491,7 @@ function renderStudentTable(students, total, page, totalPages) {
           <span class="inline-block px-3 py-1 text-[13px] font-semibold rounded-full ${badgeColor}" style="${badgeStyle}">
             ${badgeText}
           </span>
-          ${alertTags.join('')}
+          ${s.notInterning ? advisorNotInterningReasonTagHtml(s.notInterningReason) : alertTags.join('')}
         </div>
       </td>
       <td>
@@ -648,7 +659,12 @@ function renderPagination(page, totalPages, total) {
 
   const start = total === 0 ? 0 : (page - 1) * pageLimit + 1;
   const end = Math.min(page * pageLimit, total);
-  if (infoEl) infoEl.innerHTML = total === 0 ? 'ไม่มีข้อมูล' : `แสดง <b>${start}–${end}</b> จาก <b>${total}</b> คน`;
+  if (infoEl) {
+    infoEl.innerHTML = total === 0 ? 'ไม่มีข้อมูล' : `แสดง <b>${start}–${end}</b> จาก <b>${total}</b> คน` +
+      (currentNotInterningCount > 0
+        ? ` · ไปฝึก <b>${Math.max(0, total - currentNotInterningCount)}</b> · ยังไม่ไปฝึกงาน <b>${currentNotInterningCount}</b> คน`
+        : '');
+  }
 
   // จำนวนนิสิตบนหัวการ์ด
   const countEl = document.getElementById('adv-student-count');
@@ -1237,6 +1253,12 @@ const ADVISOR_DISPATCH_STAGE_STYLE = {
   dispatch_letter_issued: 'background:#DCFCE7; color:#166534;',
   dispatched: 'background:#166534; color:#FFFFFF;',
 };
+
+/** เหตุผลที่ยังไม่ไปฝึกงาน (BR-58 — อาจารย์ประจำวิชาพิมพ์เอง → escape ก่อนใส่ HTML) */
+function advisorNotInterningReasonTagHtml(reason) {
+  const text = String(reason || '-').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md" style="background:#FFF7ED; color:#9A3412; border:1px solid #FED7AA; max-width:260px; white-space:normal;" title="เหตุผลที่ยังไม่ไปฝึกงาน">เหตุผล: ${text}</span>`;
+}
 
 /** ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย */
 function advisorProgramTagHtml(path) {

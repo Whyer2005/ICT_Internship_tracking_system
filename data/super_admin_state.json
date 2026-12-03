@@ -251,7 +251,28 @@
       "academicYear": "2568",
       "createdBy": "พี่จอม (เจ้าหน้าที่คณะ / Super Admin)",
       "createdAt": "2026-01-10T09:00:00.000Z",
-      "checkIns": []
+      "checkIns": [
+        {
+          "studentCode": "67024964",
+          "nameTh": "นายกันตินันท์ เก่งกล้า",
+          "major": "วิศวกรรมซอฟต์แวร์",
+          "checkedInAt": "2026-12-03T08:51:37.860Z",
+          "trainingRecordId": 200,
+          "sessionId": "ALL",
+          "sessionTitle": "ทั้งกิจกรรม",
+          "creditedHours": 6
+        }
+      ],
+      "sessions": [
+        {
+          "id": "SES-1",
+          "title": "ทั้งกิจกรรม",
+          "date": "2026-01-18",
+          "startTime": "09:00",
+          "endTime": "16:00",
+          "hours": 6
+        }
+      ]
     },
     {
       "id": "EVT-2568-02",

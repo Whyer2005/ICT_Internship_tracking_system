@@ -45,6 +45,7 @@ import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, i
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
 import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
+import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 
 const router = express.Router();
 
@@ -1260,6 +1261,10 @@ router.post("/companies", async (req: Request, res: Response) => {
         message: "กรุณากรอกข้อมูลส่วนตัวนิสิตก่อน",
       });
     }
+    // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — อาจารย์ประจำวิชาตั้งไว้ ยื่นสถานประกอบการไม่ได้
+    if (student.notInterning) {
+      return res.status(403).json({ success: false, message: NOT_INTERNING_SUBMIT_BLOCK_MESSAGE });
+    }
 
     // เลือกได้ทางเดียว: มีใบสมัครสหกิจที่ยังไม่จบ (ยังไม่ "ไม่ผ่าน" / "ยกเลิก") -> ยื่นสถานประกอบการแบบฝึกงานไม่ได้
     const activeCoop = await prisma.coopApplication.findFirst({
@@ -2055,6 +2060,13 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         facebook: student.facebook,
         profileImageUrl: student.profileImageUrl,
         stage: student.stage,
+        // แถบแจ้งเตือนบน Dashboard: ดรอป / ยังไม่ไปฝึกงานรอบนี้ (BR-58)
+        isDropped: student.isDropped,
+        dropReason: student.dropReason,
+        droppedAt: student.droppedAt,
+        notInterning: student.notInterning,
+        notInterningReason: student.notInterningReason,
+        notInterningAt: student.notInterningAt,
         advisor: student.advisor ? student.advisor.name : null,
         majorName: majorInfo ? majorInfo.name : null,
         degreeName: majorInfo ? ICT_DEGREES.find((d) => d.code === majorInfo.degreeCode)?.name || null : null,
