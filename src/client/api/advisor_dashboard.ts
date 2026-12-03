@@ -369,6 +369,17 @@ function applyAcceptanceResultToRow(studentId, status) {
   renderStudentTable(...lastStudentTableArgs);
 }
 
+// ป้ายเตือนงานค้างใต้ป้ายขั้นเอกสาร (ป้ายขั้นเอกสารแสดงแทนสถานะเดิม จึงต้องบอกงานที่ยังรอคนทำ)
+function advisorDispatchPendingTagsHtml(s) {
+  const tags = [];
+  const tag = (cls, text) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md ${cls}">${text}</span>`;
+  if (s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรออาจารย์ที่ปรึกษาตรวจ'));
+  else if (s.acceptanceStatus === 'ADVISOR_APPROVED') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรอเจ้าหน้าที่ยืนยัน'));
+  if (s.placementStatus === 'PENDING') tags.push(tag('bg-amber-50 text-amber-800 border border-amber-200', '🏢 ที่ฝึกจริงรออนุมัติ'));
+  else if (s.placementStatus === 'REJECTED') tags.push(tag('bg-rose-50 text-rose-700 border border-rose-200', '🏢 ที่ฝึกจริงไม่อนุมัติ'));
+  return tags;
+}
+
 function renderStudentTable(students, total, page, totalPages) {
   lastStudentTableArgs = [students, total, page, totalPages];
   const tbody = document.getElementById('students-tbody');
@@ -400,9 +411,17 @@ function renderStudentTable(students, total, page, totalPages) {
       badgeColor = '';
       badgeStyle = ADVISOR_COOP_TONE_STYLE[s.coopProgress.tone] || '';
     }
+    // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว
+    // ยกเว้นตอนกรองจากกราฟ (ต้องเห็นสถานะของหมวดนั้น — แบบเดียวกับหน้าเจ้าหน้าที่)
+    const showStage = Boolean(s.dispatchStage && !currentFilter);
+    if (showStage) {
+      badgeText = `${s.dispatchStage.label} (${s.dispatchStage.step}/${s.dispatchStage.total})`;
+      badgeColor = '';
+      badgeStyle = ADVISOR_DISPATCH_STAGE_STYLE[s.dispatchStage.key] || '';
+    }
 
     // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์
-    const alertTags = [];
+    const alertTags = showStage ? advisorDispatchPendingTagsHtml(s) : [];
     const softHours = s.trainingApprovedSoft || 0;
     const hardHours = s.trainingApprovedHard || 0;
     const softLack = softHours < 12;
@@ -473,7 +492,8 @@ function renderStudentTable(students, total, page, totalPages) {
         </div>
       </td>
       <td class="adv-col-act">
-        <div style="display: flex; align-items: center; justify-content: flex-end; position: relative;">
+        <div style="display: flex; align-items: center; justify-content: flex-end; gap: 2px; position: relative;">
+          ${window.IctStudentOverview ? window.IctStudentOverview.buttonHtml(s.id, s.nameTh) : ''}
           <button type="button" class="btn-detail-dots adv-dots" title="เมนูจัดการ" aria-label="เมนูจัดการ" onclick="toggleActionMenu(event, ${s.id})">
             <span class="material-icons">more_vert</span>
           </button>
@@ -1205,6 +1225,13 @@ const ADVISOR_COOP_TONE_STYLE = {
   wait: 'background:#FEF3C7; color:#92400E;',
   progress: 'background:#DBEAFE; color:#1E40AF;',
   done: 'background:#DCFCE7; color:#166534;',
+};
+// สีป้ายขั้นเอกสาร (dispatchStage.key จาก server: src/utils/dispatchStage.ts)
+const ADVISOR_DISPATCH_STAGE_STYLE = {
+  request_letter_issued: 'background:#E0F2FE; color:#075985;',
+  acceptance_uploaded: 'background:#DBEAFE; color:#1E40AF;',
+  dispatch_letter_issued: 'background:#DCFCE7; color:#166534;',
+  dispatched: 'background:#166534; color:#FFFFFF;',
 };
 
 /** ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย */

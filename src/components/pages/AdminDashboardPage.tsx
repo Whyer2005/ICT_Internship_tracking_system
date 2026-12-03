@@ -946,6 +946,7 @@ const PAGE_STYLES: string[] = [`
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/official_letter.js",
+  "../components/student_overview.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js"

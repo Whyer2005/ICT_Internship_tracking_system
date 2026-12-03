@@ -2,6 +2,7 @@ import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { studentDispatchStage } from "../utils/dispatchStage";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
 import { CV_STATE_LABEL, cvState, hasCv, uploadedAfterLastComment } from "../utils/cvReview";
 import requireAdvisor from "../auth/requireAdvisor";
@@ -234,6 +235,10 @@ router.get("/students", async (req: Request, res: Response) => {
     });
 
     const state = loadSuperAdminState();
+    // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
+    const windowStarts = await prisma.internshipWindow.findMany({
+      select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+    });
 
     let mapped = allStudents.map((s) => {
       // สหกิจศึกษา: อาจารย์ไม่ต้องอนุมัติ แต่เห็นบริษัทที่นิสิตเลือกและสถานะ (อ่านอย่างเดียว)
@@ -263,6 +268,7 @@ router.get("/students", async (req: Request, res: Response) => {
         : null;
       const hasPendingChecklist = (s.companies || []).some((c) => c.checklistStatus === "PENDING");
       const hasPendingPlacement = Boolean(s.placement && s.placement.status === "PENDING");
+      const roundInfo = getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`, state);
 
       return {
         id: s.id,
@@ -297,9 +303,21 @@ router.get("/students", async (req: Request, res: Response) => {
         acceptanceStatus,
         acceptanceFileName,
         acceptanceFileUrl,
-        roundInfo: getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`),
+        roundInfo,
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
+        // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
+        dispatchStage: studentDispatchStage(
+          {
+            student: s,
+            coopApplications: s.coopApplications,
+            docWorkflow: wf,
+            placementApproved: s.placement?.status === "APPROVED",
+            currentTerm: roundInfo.currentTerm,
+            companies: s.companies,
+          },
+          windowStarts
+        ),
         coop: coopActive
           ? {
               companyName: coopActive.companyName,

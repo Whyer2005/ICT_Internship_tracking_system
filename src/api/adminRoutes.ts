@@ -45,6 +45,7 @@ import { findMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
 import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { studentDispatchStage } from "../utils/dispatchStage";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
@@ -610,7 +611,7 @@ router.get("/students", async (req: Request, res: Response) => {
         placement: true,
         advisor: { include: { user: true } },
         supervisor: { include: { user: true } },
-        coopApplications: { select: { status: true, docStep: true } },
+        coopApplications: { select: { status: true, docStep: true, windowId: true, createdAt: true } },
       },
       orderBy: { studentCode: "desc" },
     });
@@ -618,7 +619,12 @@ router.get("/students", async (req: Request, res: Response) => {
     const allStudents = await applyWindowTermFilter(filterStudentsByScope(allStudentsRaw, req), req.query.windowTerm);
 
     // นิสิตที่เปิดให้แก้ข้อมูลส่วนตัว (ชื่อ-สกุล / GPAX) อยู่ — แสดงป้ายในตาราง
-    const profileEditUnlocks = loadSuperAdminState().profileEditUnlocks || {};
+    const superAdminState = loadSuperAdminState();
+    const profileEditUnlocks = superAdminState.profileEditUnlocks || {};
+    // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
+    const windowStarts = await prisma.internshipWindow.findMany({
+      select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+    });
 
     // Map สถานะแต่ละคนด้วยฟังก์ชัน categorizeStudent เดียวกัน
     let mapped = allStudents.map((s) => {
@@ -634,7 +640,7 @@ router.get("/students", async (req: Request, res: Response) => {
         ? checkPlacementMatchesChecklist(s.placement, s.companies || [])
         : null;
 
-      const studentRoundState = getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`);
+      const studentRoundState = getStudentRoundState(s.id, `${s.semester || "2"}/${s.academicYear || "2568"}`, superAdminState);
       return {
         id: s.id,
         userId: s.userId,
@@ -667,11 +673,25 @@ router.get("/students", async (req: Request, res: Response) => {
         trainingApprovedHard: cats.hardHours,
         isTrainingComplete: cats.isTrainingComplete,
         placementStatus: s.placement ? s.placement.status : null,
+        // สถานะแบบตอบรับ (ฝึกงาน) — ใช้แสดงป้ายเตือน "แบบตอบรับรอตรวจ" ใต้ป้ายขั้นเอกสาร
+        acceptanceStatus: superAdminState.docWorkflowMap[String(s.id)]?.companyResponseStatus || "NONE",
         isMatchedWithChecklist,
         hasChecklistApproved: (s.companies || []).some((c: any) => c.checklistStatus === "APPROVED"),
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
+        // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
+        dispatchStage: studentDispatchStage(
+          {
+            student: s,
+            coopApplications: s.coopApplications,
+            docWorkflow: superAdminState.docWorkflowMap[String(s.id)],
+            placementApproved: s.placement?.status === "APPROVED",
+            currentTerm: studentRoundState.currentTerm,
+            companies: s.companies,
+          },
+          windowStarts
+        ),
         roundInfo: {
           currentRound: studentRoundState.currentRound,
           currentTerm: studentRoundState.currentTerm,
@@ -948,6 +968,22 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       : false;
 
     const state = loadSuperAdminState();
+    const roundInfo = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`, state);
+    // ขั้นเอกสารหลัง Checklist (ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว) — Lightbox ภาพรวมการฝึกงาน
+    const windowStarts = await prisma.internshipWindow.findMany({
+      select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+    });
+    const dispatchStage = studentDispatchStage(
+      {
+        student,
+        coopApplications: student.coopApplications,
+        docWorkflow: state.docWorkflowMap[String(student.id)],
+        placementApproved: student.placement?.status === "APPROVED",
+        currentTerm: roundInfo.currentTerm,
+        companies: student.companies,
+      },
+      windowStarts
+    );
 
     res.json({
       success: true,
@@ -1015,7 +1051,8 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       archivedApplications: state.archivedApplications.filter(
         (a) => a.studentId === student.id || a.studentCode === student.studentCode
       ),
-      roundInfo: getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`),
+      roundInfo,
+      dispatchStage,
       // สหกิจศึกษา (อ่านอย่างเดียว — เจ้าหน้าที่จัดการในแท็บประกาศสหกิจ)
       coop: coopSummaryForProfile(student.coopApplications),
     });

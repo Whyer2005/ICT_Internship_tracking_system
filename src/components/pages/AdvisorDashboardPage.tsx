@@ -14,6 +14,7 @@ const PAGE_STYLES: string[] = [`
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/acceptance_review.js",
+  "../components/student_overview.js",
   "../api/advisor_dashboard.js"
 ];
 const PAGE_BODY_HTML = `

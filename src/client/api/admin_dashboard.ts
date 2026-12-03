@@ -396,6 +396,7 @@ function renderStudentTable(students, total, page, totalPages) {
         <td class="text-gray-500 text-xs">${dropDateFormatted}</td>
         <td class="text-center">
           <div style="display: flex; align-items: center; gap: 8px; justify-content: center;">
+            ${window.IctStudentOverview ? window.IctStudentOverview.buttonHtml(s.id, s.nameTh) : ''}
             <button class="btn-detail-dots" title="ดูรายละเอียด" onclick="window.location.href='/admin-student-detail?id=${s.id}'" style="background:none;border:none;cursor:pointer;padding:4px;">
               <span class="material-icons text-gray-500 hover:text-blue-600" style="font-size:18px;">more_vert</span>
             </button>
@@ -405,13 +406,22 @@ function renderStudentTable(students, total, page, totalPages) {
       `;
     } else {
       // นิสิตสหกิจ: คอลัมน์สถานะแสดงขั้นของสหกิจแทนขั้นฝึกงาน (ยกเว้นตอนกรองจากกราฟ ที่ต้องเห็นสถานะของหมวดนั้น)
-      const coopBadge = s.coopProgress && (!s.activeStatus || s.activeStatus === s.overallStatus) ? s.coopProgress : null;
-      const displayStatus = coopBadge ? coopBadge.label : (s.activeStatus || s.overallStatus);
-      const statusColor = coopBadge ? '' : getStatusBadgeColor(s.statusCategory, displayStatus);
-      const statusStyle = coopBadge ? (COOP_TONE_STYLE[coopBadge.tone] || '') : '';
+      const isDefaultStatusView = !s.activeStatus || s.activeStatus === s.overallStatus;
+      const coopBadge = s.coopProgress && isDefaultStatusView ? s.coopProgress : null;
+      // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ) แสดงแทนสถานะเดิม — ยกเว้นตอนกรองจากกราฟ / dropdown สถานะ
+      const statusFilterActive = Boolean((document.getElementById('status-filter') as HTMLInputElement | null)?.value);
+      const stageBadge = s.dispatchStage && isDefaultStatusView && !statusFilterActive ? s.dispatchStage : null;
+      let displayStatus = coopBadge ? coopBadge.label : (s.activeStatus || s.overallStatus);
+      let statusColor = coopBadge ? '' : getStatusBadgeColor(s.statusCategory, displayStatus);
+      let statusStyle = coopBadge ? (COOP_TONE_STYLE[coopBadge.tone] || '') : '';
+      if (stageBadge) {
+        displayStatus = dispatchStageText(stageBadge);
+        statusColor = '';
+        statusStyle = DISPATCH_STAGE_STYLE[stageBadge.key] || '';
+      }
 
       // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์ (ตอบโจทย์ข้อ 1, 2 และ 3)
-      const alertTags = [];
+      const alertTags = stageBadge ? dispatchPendingTagsHtml(s) : [];
       const softHours = s.trainingApprovedSoft || 0;
       const hardHours = s.trainingApprovedHard || 0;
       const softLack = softHours < 12;
@@ -470,6 +480,7 @@ function renderStudentTable(students, total, page, totalPages) {
         </td>
         <td class="text-center">
           <div style="display: flex; align-items: center; gap: 8px; justify-content: center;">
+            ${window.IctStudentOverview ? window.IctStudentOverview.buttonHtml(s.id, s.nameTh) : ''}
             <button class="btn-detail-dots" title="ดูรายละเอียด" onclick="window.location.href='/admin-student-detail?id=${s.id}'" style="background:none;border:none;cursor:pointer;padding:4px;">
               <span class="material-icons text-gray-500 hover:text-blue-600" style="font-size:18px;">more_vert</span>
             </button>
@@ -1553,6 +1564,30 @@ const COOP_TONE_STYLE = {
   progress: 'background:#DBEAFE; color:#1E40AF;',
   done: 'background:#DCFCE7; color:#166534;',
 };
+
+// สีป้ายขั้นเอกสาร (dispatchStage.key จาก server: src/utils/dispatchStage.ts) — inline style เหตุผลเดียวกับ COOP_TONE_STYLE
+const DISPATCH_STAGE_STYLE = {
+  request_letter_issued: 'background:#E0F2FE; color:#075985;',
+  acceptance_uploaded: 'background:#DBEAFE; color:#1E40AF;',
+  dispatch_letter_issued: 'background:#DCFCE7; color:#166534;',
+  dispatched: 'background:#166534; color:#FFFFFF;',
+};
+
+// ข้อความป้ายขั้นเอกสาร เช่น "ส่งตัวแล้ว (4/4)"
+function dispatchStageText(stage) {
+  return `${stage.label} (${stage.step}/${stage.total})`;
+}
+
+// ป้ายเตือนงานค้างใต้ป้ายขั้นเอกสาร (ป้ายขั้นเอกสารแสดงแทนสถานะเดิม จึงต้องบอกงานที่ยังรอคนทำ)
+function dispatchPendingTagsHtml(s) {
+  const tags = [];
+  const tag = (cls, text) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md ${cls}">${text}</span>`;
+  if (s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรออาจารย์ที่ปรึกษาตรวจ'));
+  else if (s.acceptanceStatus === 'ADVISOR_APPROVED') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรอเจ้าหน้าที่ยืนยัน'));
+  if (s.placementStatus === 'PENDING') tags.push(tag('bg-amber-50 text-amber-800 border border-amber-200', '🏢 ที่ฝึกจริงรออนุมัติ'));
+  else if (s.placementStatus === 'REJECTED') tags.push(tag('bg-rose-50 text-rose-700 border border-rose-200', '🏢 ที่ฝึกจริงไม่อนุมัติ'));
+  return tags;
+}
 
 // ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย
 function programPathTagHtml(path) {

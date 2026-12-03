@@ -553,8 +553,13 @@ export function loadSuperAdminState(): SuperAdminState {
   }
 }
 
-export function getStudentRoundState(studentId: number, defaultTerm: string = "2/2568"): StudentRoundState {
-  const state = loadSuperAdminState();
+/** loadedState = state ที่โหลดไว้แล้ว (หน้ารายชื่อนิสิตส่งมา กันอ่าน/parse ไฟล์ JSON ซ้ำทีละคน) */
+export function getStudentRoundState(
+  studentId: number,
+  defaultTerm: string = "2/2568",
+  loadedState?: SuperAdminState
+): StudentRoundState {
+  const state = loadedState || loadSuperAdminState();
   const map = state.studentRoundsMap || {};
   const key = String(studentId);
   if (!map[key]) {

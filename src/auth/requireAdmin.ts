@@ -53,16 +53,42 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
     // อนุญาตให้อาจารย์ที่ปรึกษา (isAdvisor / ADVISOR) หรืออาจารย์นิเทศก์ (isSupervisor):
     // 1. เข้าดู Profile นิสิตได้ (GET /students/:studentId)
     // 2. ตรวจและตั้งสถานะอนุมัติข้อมูลบริษัทที่เข้าฝึกงานของนิสิตได้ (PUT /students/:studentId/placement-status)
-    if (isAdvisor || isSupervisor) {
-      const targetUrl = (req.originalUrl || "") + " " + (req.path || "");
-      if (req.method === "GET" && (req.path.startsWith("/students/") || targetUrl.includes("/students/"))) {
-        return next();
-      }
-      if (req.method === "PUT" && targetUrl.includes("/placement-status")) {
-        return next();
-      }
-      // 3. คอมเมนต์ CV ของนิสิตในความดูแล (route ตรวจซ้ำว่าเป็นอาจารย์ที่ปรึกษาของนิสิตคนนี้)
-      if ((req.method === "POST" || req.method === "DELETE") && targetUrl.includes("/cv-comments")) {
+    // ผู้ดูแลที่เห็นนิสิตได้ทุกคน (อาจารย์ประจำวิชา / เจ้าหน้าที่ / Admin)
+    const canViewAllStudents =
+      isCourseAdmin || isStaff || role === "STAFF" || role === "ADMIN" || (role as string) === "COURSE_INSTRUCTOR";
+
+    // 3. คอมเมนต์ CV ของนิสิตในความดูแล (route ตรวจซ้ำว่าเป็นอาจารย์ที่ปรึกษาของนิสิตคนนี้)
+    // จับคู่จาก req.path (ไม่รวม query string) แบบตายตัวทั้งเส้น — กันการแนบ "/students/<id>" ไว้ใน query เพื่อผ่านสิทธิ์
+    if ((isAdvisor || isSupervisor) && !canViewAllStudents) {
+      const ADVISOR_ROUTES: Record<string, RegExp[]> = {
+        GET: [/^\/students\/(\d+)\/?$/, /^\/super-admin\/students\/(\d+)\/cohort-info\/?$/],
+        PUT: [/^\/students\/(\d+)\/placement-status\/?$/],
+        POST: [/^\/students\/(\d+)\/cv-comments\/?$/],
+        DELETE: [/^\/students\/(\d+)\/cv-comments\/\d+\/?$/],
+      };
+      const path = req.path || "";
+      const idMatch = (ADVISOR_ROUTES[req.method] || []).map((re) => re.exec(path)).find(Boolean);
+      if (idMatch) {
+        // อาจารย์ที่ปรึกษา / อาจารย์นิเทศก์: เฉพาะนิสิตในความดูแลของตน
+        const studentId = parseInt(idMatch[1], 10);
+        const owned = staff
+          ? await prisma.student.findFirst({
+              where: {
+                id: studentId,
+                OR: [
+                  ...(isAdvisor ? [{ advisorId: staff.id }] : []),
+                  ...(isSupervisor ? [{ supervisorId: staff.id }] : []),
+                ],
+              },
+              select: { id: true },
+            })
+          : null;
+        if (!owned) {
+          return res.status(403).json({
+            success: false,
+            message: "เข้าถึงได้เฉพาะนิสิตในความดูแลของคุณ",
+          });
+        }
         return next();
       }
     }
