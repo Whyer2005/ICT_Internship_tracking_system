@@ -378,7 +378,7 @@ updateStageWithDetails(currentStepIdx, data);
           <td class="bg-white py-2 px-3 border border-[#777] text-center font-medium">${idx + 1}</td>
           <td class="bg-white py-2 px-3 border border-[#777]" title="${escapeDashHtml(rec.title)}">${escapeDashHtml(rec.title)}</td>
           <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'SOFT' ? rec.hours : '-'}</td>
-          <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'HARD' ? rec.hours : '-'}</td>
+          <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'HARD' ? rec.hours : rec.skillType === 'FACULTY_HARD' ? `${rec.hours} <small>(คณะ)</small>` : '-'}</td>
           <td class="bg-white py-2 px-2 border border-[#777] text-center">${statusPill(rec)}</td>
         `;
         tbody.appendChild(tr);
@@ -396,7 +396,7 @@ updateStageWithDetails(currentStepIdx, data);
       }
 
       document.getElementById('total-soft').textContent = data.trainings.totalSoft || 0;
-      document.getElementById('total-hard').textContent = data.trainings.totalHard || 0;
+      document.getElementById('total-hard').textContent = (data.trainings.totalHard || 0) + (data.trainings.totalFacultyHard || 0);
     }
 
     // สรุปผลชั่วโมงอบรมรวม (จาก server: trainings.status) ข้างเกณฑ์ผ่าน
@@ -411,27 +411,21 @@ updateStageWithDetails(currentStepIdx, data);
         : '<span class="material-icons">schedule</span>รอผล';
     }
 
-    // คำนวณและแสดงชั่วโมงที่ผ่านการอนุมัติแล้ว (APPROVED)
+    // ชั่วโมงที่ผ่านการอนุมัติแล้ว (APPROVED) แยก 3 หมวด — เกณฑ์จาก window.TrainingRules
+    const TR = window.TrainingRules;
     const records = (data.trainings && data.trainings.records) ? data.trainings.records : [];
-    const approvedSoft = data.trainings?.approvedSoft !== undefined
-      ? data.trainings.approvedSoft
-      : records.filter(r => r.status === 'APPROVED' && r.skillType === 'SOFT').reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-
-    const approvedHard = data.trainings?.approvedHard !== undefined
-      ? data.trainings.approvedHard
-      : records.filter(r => r.status === 'APPROVED' && r.skillType === 'HARD').reduce((sum, r) => sum + (Number(r.hours) || 0), 0);
-
-    // อัปเดต Soft skill progress bar (เกณฑ์ 12 ชม.)
-    const softTextEl = document.getElementById('training-progress-text-soft');
-    const softBarEl = document.getElementById('training-progress-bar-soft');
-    if (softTextEl) softTextEl.textContent = `${approvedSoft} / 12 ชม.`;
-    if (softBarEl) softBarEl.style.width = `${Math.min(100, Math.round((approvedSoft / 12) * 100))}%`;
-
-    // อัปเดต Hard skill progress bar (เกณฑ์ 18 ชม.)
-    const hardTextEl = document.getElementById('training-progress-text-hard');
-    const hardBarEl = document.getElementById('training-progress-bar-hard');
-    if (hardTextEl) hardTextEl.textContent = `${approvedHard} / 18 ชม.`;
-    if (hardBarEl) hardBarEl.style.width = `${Math.min(100, Math.round((approvedHard / 18) * 100))}%`;
+    const approved = data.trainings?.approvedSoft !== undefined
+      ? TR.of(data.trainings.approvedSoft, data.trainings.approvedHard, data.trainings.approvedFacultyHard)
+      : TR.sum(records);
+    const setProgress = (key, value, required) => {
+      const textEl = document.getElementById(`training-progress-text-${key}`);
+      const barEl = document.getElementById(`training-progress-bar-${key}`);
+      if (textEl) textEl.textContent = `${value} / ${required} ชม.`;
+      if (barEl) barEl.style.width = `${Math.min(100, Math.round((value / required) * 100))}%`;
+    };
+    setProgress('soft', approved.soft, TR.REQUIRED.SOFT);
+    setProgress('hard', approved.hard, TR.REQUIRED.HARD);
+    setProgress('faculty-hard', approved.facultyHard, TR.REQUIRED.FACULTY_HARD);
 
 
 

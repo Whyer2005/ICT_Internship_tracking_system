@@ -2,6 +2,7 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { TRAINING_CRITERIA_TEXT } from "../../utils/trainingHours";
 
 const PAGE_TITLE = "อัปโหลดหลักฐานชั่วโมงเตรียมความพร้อม (Hard / Soft Skill) - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [];
@@ -23,7 +24,7 @@ const PAGE_BODY_HTML = `
           <span class="material-icons header-icon">workspace_premium</span>
           <div>
             <h1 class="card-title" style="margin:0;">อัปโหลดหลักฐานการอบรมเตรียมความพร้อม (Soft Skill / Hard Skill)</h1>
-            <p style="margin:2px 0 0 0; font-size:11.5px; color:#E0E7FF;">เกณฑ์ขั้นต่ำก่อนออกฝึกงาน: Soft Skill ≥ 12 ชม. และ Hard Skill ≥ 18 ชม. (รวม ≥ 30 ชม.)</p>
+            <p style="margin:2px 0 0 0; font-size:11.5px; color:#E0E7FF;">เกณฑ์ขั้นต่ำก่อนออกฝึกงาน: ${TRAINING_CRITERIA_TEXT}</p>
           </div>
         </div>
       </div>

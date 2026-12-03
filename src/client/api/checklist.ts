@@ -479,19 +479,13 @@ async function loadData() {
 
     isDroppedStudent = Boolean(profData.student && profData.student.isDropped);
 
-    const approvedSoftHours = (trainData.trainings || [])
-      .filter(t => t.status === 'APPROVED' && t.skillType === 'SOFT')
-      .reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
-    const approvedHardHours = (trainData.trainings || [])
-      .filter(t => t.status === 'APPROVED' && t.skillType === 'HARD')
-      .reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
-
-    const isTrainingComplete = approvedSoftHours >= 12 && approvedHardHours >= 18;
+    // เกณฑ์ชั่วโมง: window.TrainingRules (ค่าจาก src/utils/trainingHours.ts)
+    const isTrainingComplete = window.TrainingRules.isComplete(window.TrainingRules.sum(trainData.trainings));
     // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
     const hasCvFile = Boolean(cvData.success && cvData.cv && cvData.cv.fileUrl);
 
     if (!isDroppedStudent && (!isTrainingComplete || !hasCvFile)) {
-      alert('⚠️ ยังไม่สามารถเข้าใช้งานหน้าสถานประกอบการได้ เนื่องจากชั่วโมงอบรมยังไม่ครบ (Soft >= 12, Hard >= 18 ชม.) หรือยังไม่ได้อัปโหลด Resume (CV)');
+      alert(`⚠️ ยังไม่สามารถเข้าใช้งานหน้าสถานประกอบการได้ เนื่องจากชั่วโมงอบรมยังไม่ครบ (${window.TrainingRules.text(window.TrainingRules.sum(trainData.trainings))} ชม.) หรือยังไม่ได้อัปโหลด Resume (CV)`);
       window.location.href = '/status-all';
       return;
     }

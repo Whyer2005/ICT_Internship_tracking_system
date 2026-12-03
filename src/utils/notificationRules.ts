@@ -213,7 +213,7 @@ export function trainingResultPayload(
   if (typeof target === "number") {
     return { ...base, title: `ชั่วโมงอบรม ${target} รายการ${result}`, message: withNote("ดูรายละเอียดได้ที่หน้าใบประกาศอบรม", note) };
   }
-  const skill = target.skillType === "SOFT" ? "Soft skill" : "Hard skill";
+  const skill = target.skillType === "SOFT" ? "Soft skill" : target.skillType === "FACULTY_HARD" ? "Hard skill ของคณะ" : "Hard skill";
   const fix = status === "REJECTED" ? " — กรุณาตรวจสอบและแนบหลักฐานใหม่" : "";
   return { ...base, title: `ชั่วโมงอบรม "${target.title}" ${result}`, message: withNote(`${skill} ${target.hours} ชม.${fix}`, note), entityId: target.id };
 }

@@ -2,6 +2,7 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { TRAINING_REQUIRED_HOURS as REQ, trainingRulesDataScript } from "../../utils/trainingHours";
 import { ICT_MAJORS, majorLabel, majorOptionsHtml, ictMajorsDataScript } from "../../utils/majors";
 import { jobPositionsDataScript } from "../../utils/jobPositions";
 import { thaiProvincesDataScript } from "../../utils/thaiProvinces";
@@ -945,6 +946,7 @@ const PAGE_STYLES: string[] = [`
 `];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/training_rules.js",
   "../components/official_letter.js",
   "../components/student_overview.js",
   "../api/admin_dashboard.js",
@@ -954,6 +956,7 @@ const PAGE_SCRIPTS: string[] = [
 const PAGE_BODY_HTML = `
 ${ictMajorsDataScript()}
 ${jobPositionsDataScript()}
+${trainingRulesDataScript()}
 ${thaiProvincesDataScript()}
   <div id="header-placeholder"></div>
   <div id="admin-dashboard">
@@ -1235,8 +1238,8 @@ ${thaiProvincesDataScript()}
                 <select id="skill-filter" class="adm-filter-select" aria-label="สถานะชั่วโมง">
                   <option value="">ทั้งหมด</option>
                   <option value="pass_all">🟢 ผ่านเกณฑ์ครบ (Soft+Hard)</option>
-                  <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; 12 ชม.)</option>
-                  <option value="lack_hard">⚠️ ขาด Hard Skill (&lt; 18 ชม.)</option>
+                  <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; ${REQ.SOFT} ชม.)</option>
+                  <option value="lack_hard">⚠️ ขาด Hard Skill (Hard &lt; ${REQ.HARD} หรือ Hard คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
                   <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
                 </select>
                 <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('skill-filter')" aria-label="ล้างตัวกรองชั่วโมง" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
@@ -1432,8 +1435,9 @@ ${thaiProvincesDataScript()}
               <div>
                 <label style="font-size:12.5px; font-weight:700; color:#334155;">ประเภทชั่วโมง</label>
                 <select id="evt-skill-type" class="input-field" style="margin-top:4px;">
-                  <option value="SOFT">Soft Skill (เกณฑ์ 12 ชม.)</option>
-                  <option value="HARD">Hard Skill (เกณฑ์ 18 ชม.)</option>
+                  <option value="SOFT">Soft Skill (เกณฑ์ ${REQ.SOFT} ชม.)</option>
+                  <option value="HARD">Hard Skill (เกณฑ์ ${REQ.HARD} ชม.)</option>
+                  <option value="FACULTY_HARD">Hard Skill ของคณะ (เกณฑ์ ${REQ.FACULTY_HARD} ชม.)</option>
                 </select>
               </div>
 

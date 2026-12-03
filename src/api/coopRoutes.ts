@@ -21,6 +21,7 @@ import {
 import { uploadToCloudinary } from "../utils/cloudinary";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
+import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, trainingHoursText } from "../utils/trainingHours";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
 import { mergeCoopDocuments } from "../utils/coopPdf";
 import {
@@ -586,8 +587,8 @@ async function getStudentCoopContext(userId: number) {
   });
   if (!student) return null;
 
-  const soft = student.trainingRecords.filter((t) => t.skillType === "SOFT").reduce((n, t) => n + t.hours, 0);
-  const hard = student.trainingRecords.filter((t) => t.skillType === "HARD").reduce((n, t) => n + t.hours, 0);
+  // นับทุกรายการ (รวมรอตรวจ) เหมือนเดิม — เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6
+  const hoursSum = sumTrainingHours(student.trainingRecords, false);
   const elig = await getStudentWindowEligibility(student);
   const roundState = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`);
   const openWindows = excludeUsedWindows(elig.openWindows, roundState);
@@ -602,7 +603,7 @@ async function getStudentCoopContext(userId: number) {
   if (internshipCompany) reasons.push(`คุณเลือกฝึกงานแล้ว (ยื่นสถานประกอบการ "${internshipCompany.name}") — เลือกได้ทางเดียว`);
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
   if (!student.cv?.fileUrl) reasons.push("ยังไม่ได้อัปโหลด Resume (CV)");
-  if (soft < 12 || hard < 18) reasons.push(`ชั่วโมงอบรมยังไม่ครบ (Soft ${soft}/12 · Hard ${hard}/18)`);
+  if (!isTrainingHoursComplete(hoursSum)) reasons.push(`ชั่วโมงอบรมยังไม่ครบ (${trainingHoursText(hoursSum)})`);
   if (!openWindows.length) {
     const next = elig.windows.find((w) => w.status === "NOT_YET_OPEN");
     reasons.push(next ? `รอบ ${windowDisplayLabel(next)} ของสาขาคุณยังไม่ถึงวันเปิดยื่น` : "สาขาของคุณยังไม่เปิดรอบออกฝึก (รอเจ้าหน้าที่ปลดล็อก)");

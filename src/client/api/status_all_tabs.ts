@@ -21,8 +21,10 @@ interface UnlockState {
   cvUnseenComments?: number;
   approvedSoftHours: number;
   approvedHardHours: number;
+  approvedFacultyHardHours: number;
   requiredSoftHours: number;
   requiredHardHours: number;
+  requiredFacultyHardHours: number;
   pendingTrainingCount: number;
   isTrainingComplete: boolean;
   isChecklistUnlocked: boolean;
@@ -79,7 +81,7 @@ type UrlMode = "push" | "replace" | null;
   }
 
   function trainingReason(s: UnlockState): string {
-    return `ชั่วโมงอบรมยังไม่ครบ (Soft ${s.approvedSoftHours}/${s.requiredSoftHours} · Hard ${s.approvedHardHours}/${s.requiredHardHours})`;
+    return `ชั่วโมงอบรมยังไม่ครบ (Soft ${s.approvedSoftHours}/${s.requiredSoftHours} · Hard ${s.approvedHardHours}/${s.requiredHardHours} · Hard คณะ ${s.approvedFacultyHardHours}/${s.requiredFacultyHardHours})`;
   }
 
   function cvReason(s: UnlockState): string {
@@ -103,7 +105,13 @@ type UrlMode = "push" | "replace" | null;
       case "training": {
         if (s.isTrainingComplete) return { done: true, locked: false, badge: "ผ่านครบ", tone: "done", reasons: [] };
         if (s.pendingTrainingCount > 0) return { done: false, locked: false, badge: "กำลังรอตรวจ", tone: "pending", reasons: [] };
-        return { done: false, locked: false, badge: `${s.approvedSoftHours + s.approvedHardHours}/${s.requiredSoftHours + s.requiredHardHours} ชม.`, tone: "todo", reasons: [] };
+        // นับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น (ส่วนเกินไม่นับข้ามหมวด)
+        const capped =
+          Math.min(s.approvedSoftHours, s.requiredSoftHours) +
+          Math.min(s.approvedHardHours, s.requiredHardHours) +
+          Math.min(s.approvedFacultyHardHours, s.requiredFacultyHardHours);
+        const required = s.requiredSoftHours + s.requiredHardHours + s.requiredFacultyHardHours;
+        return { done: false, locked: false, badge: `${capped}/${required} ชม.`, tone: "todo", reasons: [] };
       }
       case "cv": {
         // อาจารย์ไม่อนุมัติ CV แล้ว — อัปโหลดแล้ว = ผ่านขั้นนี้ · มีคอมเมนต์ที่ยังไม่อ่าน = ป้ายเตือน

@@ -39,7 +39,7 @@ export interface EventCheckInItem {
 export interface InternalTrainingEvent {
   id: string;
   title: string;
-  skillType: "SOFT" | "HARD";
+  skillType: "SOFT" | "HARD" | "FACULTY_HARD";
   eventDate: string;
   startTime: string;
   endTime: string;

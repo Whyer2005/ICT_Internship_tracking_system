@@ -133,12 +133,6 @@ async function initStudentDetail() {
       }
     }
 
-    const trainingApproval = document.getElementById('training-approval-area');
-    const trainingSave = document.getElementById('training-save-area');
-    if (!isActingAsCourseAdmin) {
-      if (trainingApproval) trainingApproval.style.display = 'none';
-      if (trainingSave) trainingSave.style.display = 'none';
-    }
   } catch (err) {
     console.error('Load student detail error:', err);
   }
@@ -329,55 +323,36 @@ function isFacultyTraining(t) {
 function renderTrainings(trainings, summary) {
   const tbody = document.getElementById('admin-trainings-tbody');
   const summaryEl = document.getElementById('training-summary-text');
-  const approvalArea = document.getElementById('training-approval-area');
-  const saveArea = document.getElementById('training-save-area');
   const colHeader = document.getElementById('training-status-col-header');
   currentTrainings = Array.isArray(trainings) ? trainings : [];
 
   if (summaryEl) {
-    summaryEl.textContent = `Soft: ${summary.approvedSoft}/${summary.totalSoft} ชม. | Hard: ${summary.approvedHard}/${summary.totalHard} ชม.`;
+    summaryEl.textContent = `Soft: ${summary.approvedSoft}/${summary.totalSoft} ชม. | Hard: ${summary.approvedHard}/${summary.totalHard} ชม. | Hard คณะ: ${summary.approvedFacultyHard || 0}/${summary.totalFacultyHard || 0} ชม.`;
   }
+  // ปุ่ม "เพิ่มชั่วโมง" (Hard ของคณะ / Hard) — อาจารย์ประจำวิชา / เจ้าหน้าที่
+  const addWrap = document.getElementById('sd-trn-add-wrap');
+  if (addWrap) addWrap.hidden = !(isActingAsCourseAdmin || isActingAsStaff);
   renderTrainingHours(summary, currentTrainings);
 
-  // หัวคอลัมน์สถานะ: อาจารย์ประจำวิชามีช่องเลือกทั้งหมด
-  if (colHeader) {
-    colHeader.innerHTML = isActingAsCourseAdmin
-      ? `<label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
-          <input type="checkbox" id="training-select-all" style="width:15px; height:15px; cursor:pointer; accent-color:#4338CA;" title="เลือกทั้งหมด" aria-label="เลือกทั้งหมด" />
-          <span>สถานะ</span>
-        </label>`
-      : 'สถานะ';
-  }
-
-  // รายการที่เลือกไว้ (ข้ามหน้าได้) — ตัดรายการที่ไม่มีแล้วออกเมื่อข้อมูลโหลดใหม่
-  const ids = new Set(currentTrainings.map((t) => String(t.id)));
-  [...selectedTrainingIds].forEach((id) => { if (!ids.has(id)) selectedTrainingIds.delete(id); });
+  // หัวคอลัมน์สถานะ (ไม่มีช่องเลือกทั้งหมด — อาจารย์ติ๊กเลือกทีละรายการ)
+  if (colHeader) colHeader.textContent = 'สถานะ';
 
   if (!currentTrainings.length) {
     tbody.innerHTML = `<tr class="trn-empty-row"><td colspan="7"><div class="trn-empty">
       <span class="material-icons">school</span>
       <div class="trn-empty-title">ยังไม่มีข้อมูลการอบรม</div>
     </div></td></tr>`;
-    if (approvalArea) approvalArea.style.display = 'none';
-    if (saveArea) saveArea.style.display = 'none';
     renderAdminTrainingsPagination(0, 1, 0, 0);
     return;
   }
 
-  // แสดงส่วนอนุมัติแบบหลายรายการ เฉพาะอาจารย์ประจำวิชาและมีรายการที่นิสิตอัปโหลดมาให้ตรวจ
-  const hasReviewableStudentCerts = currentTrainings.some((t) => !isFacultyTraining(t));
-  const showBulk = isActingAsCourseAdmin && hasReviewableStudentCerts;
-  if (approvalArea) approvalArea.style.display = showBulk ? 'flex' : 'none';
-  if (saveArea) saveArea.style.display = showBulk ? 'block' : 'none';
-
+  // อาจารย์ประจำวิชาตรวจทีละรายการจากปุ่ม "ดู" (ไม่มีอนุมัติหลายรายการ — ต้องดูหลักฐานและปรับชั่วโมงรายการละครั้ง)
   renderAdminTrainingsPage();
-  if (isActingAsCourseAdmin) bindTrainingBatchUi();
 }
 
 // ===== ตารางชั่วโมงอบรม: ค้นหา/ตัวกรอง + แบ่งหน้า (แบบเดียวกับหน้านิสิต status_all.ts) =====
 const ADMIN_TRAININGS_PAGE_SIZE = 9;
 let adminTrainingsPage = 1;
-const selectedTrainingIds = new Set();
 
 window.onAdminTrainingFilterChange = function() {
   adminTrainingsPage = 1;
@@ -399,7 +374,7 @@ function renderAdminTrainingsPage() {
     .map((t, i) => ({ t, v: window.TrainingView.view(t), order: i + 1 }))
     .filter(({ t, v }) =>
       (!f.q || `${v.title} ${v.sub} ${t.title || ''}`.toLowerCase().includes(f.q)) &&
-      (!f.type || (f.type === 'HARD' ? t.skillType === 'HARD' : t.skillType !== 'HARD')) &&
+      window.TrainingRules.matchesType(t, f.type) &&
       (!f.source || v.sourceKey === f.source) &&
       (!f.status || v.statusKey === f.status));
 
@@ -410,48 +385,14 @@ function renderAdminTrainingsPage() {
 
   tbody.innerHTML = rows.length
     ? pageItems.map(({ t, order }) => {
-        // checkbox เฉพาะรายการที่นิสิตอัปโหลดเอง (กิจกรรมคณะ/นำเข้า เปลี่ยนสถานะไม่ได้)
-        const checkbox = (isActingAsCourseAdmin && !isFacultyTraining(t))
-          ? `<input type="checkbox" class="training-cert-checkbox" data-id="${t.id}" ${selectedTrainingIds.has(String(t.id)) ? 'checked' : ''} aria-label="เลือกรายการนี้" style="width:16px; height:16px; cursor:pointer; accent-color:#2563eb;" />`
-          : '';
-        return window.TrainingView.rowHtml(t, order, { viewOnclick: `openAdminTrainingDetail(${t.id})`, statusPrefixHtml: checkbox });
+        return window.TrainingView.rowHtml(t, order, { viewOnclick: `openAdminTrainingDetail(${t.id})` });
       }).join('')
     : `<tr class="trn-empty-row"><td colspan="7"><div class="trn-empty">
         <span class="material-icons">filter_alt_off</span>
         <div class="trn-empty-title">ไม่พบรายการที่ตรงกับตัวกรอง</div>
       </div></td></tr>`;
 
-  // เลือก/เลือกทั้งหมด (เฉพาะรายการในหน้านี้) — เก็บใน selectedTrainingIds เพื่อให้เลือกข้ามหน้าได้
-  if (isActingAsCourseAdmin) {
-    const boxes = [...tbody.querySelectorAll('.training-cert-checkbox')];
-    boxes.forEach((cb) => cb.addEventListener('change', () => {
-      if (cb.checked) selectedTrainingIds.add(cb.dataset.id); else selectedTrainingIds.delete(cb.dataset.id);
-      syncTrainingSelectAll(boxes);
-      refreshTrainingBatchUi();
-    }));
-    const selectAll = document.getElementById('training-select-all');
-    if (selectAll) {
-      selectAll.onchange = function() {
-        boxes.forEach((cb) => {
-          cb.checked = selectAll.checked;
-          if (cb.checked) selectedTrainingIds.add(cb.dataset.id); else selectedTrainingIds.delete(cb.dataset.id);
-        });
-        refreshTrainingBatchUi();
-      };
-    }
-    syncTrainingSelectAll(boxes);
-    refreshTrainingBatchUi();
-  }
-
   renderAdminTrainingsPagination(rows.length, totalPages, start, pageItems.length);
-}
-
-function syncTrainingSelectAll(boxes) {
-  const selectAll = document.getElementById('training-select-all');
-  if (!selectAll) return;
-  const on = boxes.filter((cb) => cb.checked).length;
-  selectAll.checked = boxes.length > 0 && on === boxes.length;
-  selectAll.indeterminate = on > 0 && on < boxes.length;
 }
 
 function renderAdminTrainingsPagination(total, totalPages, start, shown) {
@@ -490,16 +431,14 @@ function renderTrainingHours(summary, trainings) {
   const box = document.getElementById('sd-hours');
   if (!box || !summary) return;
   // การ์ดแบบเดียวกับหน้านิสิต (renderTrainingSummary ใน status_all.ts — class .trn-stat)
-  const SOFT = 12, HARD = 18, TOTAL = 30;
+  // เกณฑ์ชั่วโมง: window.TrainingRules (ค่าจาก src/utils/trainingHours.ts)
+  const REQ = window.TrainingRules.REQUIRED;
   const soft = Number(summary.approvedSoft) || 0;
   const hard = Number(summary.approvedHard) || 0;
-  const total = soft + hard;
+  const facultyHard = Number(summary.approvedFacultyHard) || 0;
   const pendingHours = (trainings || []).filter((t) => t.status !== 'APPROVED' && t.status !== 'REJECTED')
     .reduce((s, t) => s + (Number(t.hours) || 0), 0);
-  const passed = soft >= SOFT && hard >= HARD;
   const pct = (v, max) => (max > 0 ? Math.min(100, Math.round((v / max) * 100)) : 0);
-  // ภาพรวม: นับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น กัน Soft เกินไปชดเชย Hard ที่ยังขาด
-  const totalCapped = Math.min(soft, SOFT) + Math.min(hard, HARD);
   const bar = (v, max, tone) => `<div class="trn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${v}"><span class="trn-bar-fill trn-bar-fill--${tone}" style="width:${pct(v, max)}%"></span></div>`;
   const skillCard = (label, tone, value, max, hint) => `
     <div class="trn-stat">
@@ -515,57 +454,12 @@ function renderTrainingHours(summary, trainings) {
 
   box.className = 'trn-summary sd-hours-summary';
   box.innerHTML = `
-    <div class="trn-stat trn-stat--total">
-      <div class="trn-stat-head">
-        <span class="trn-stat-label"><span class="trn-dot trn-dot--green"></span>ชั่วโมงรวมสะสม</span>
-        <span class="trn-badge trn-badge--${passed ? 'pass' : 'warn'}">${passed ? '<span class="material-icons">check</span>ผ่านเกณฑ์' : 'ยังไม่ผ่านเกณฑ์'}</span>
-      </div>
-      <div class="trn-stat-value">${total}<span class="trn-stat-unit">/ เกณฑ์ ${TOTAL} ชม.</span></div>
-      <div class="trn-stat-row"><span>ความคืบหน้าภาพรวม</span><span class="trn-stat-pct trn-stat-pct--green">${pct(totalCapped, TOTAL)}%</span></div>
-      ${bar(totalCapped, TOTAL, 'green')}
-      <div class="trn-stat-hint">${pendingHours > 0 ? `มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)` : `ต้องผ่าน Soft ${SOFT} และ Hard ${HARD} ชม. ก่อนยื่นฝึกงาน`}</div>
-    </div>
-    ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
-    ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
+    ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, REQ.SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
+    ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, REQ.HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
+    ${skillCard('ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมง')}
   `;
-}
-
-// แถบอนุมัติหลายรายการ: ปุ่มเลือกผล (ผ่าน/ไม่ผ่าน) — ผูกครั้งเดียว
-function bindTrainingBatchUi() {
-  const area = document.getElementById('training-approval-area');
-  if (!area || area.dataset.bound) return;
-  area.dataset.bound = '1';
-  const hidden = document.getElementById('training-batch-status');
-  area.querySelectorAll('[data-batch-status]').forEach((btn) => btn.addEventListener('click', () => {
-    if (hidden) hidden.value = btn.dataset.batchStatus;
-    area.querySelectorAll('[data-batch-status]').forEach((b) => {
-      const on = b === btn;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-checked', String(on));
-    });
-    refreshTrainingBatchUi();
-  }));
-  const note = document.getElementById('training-batch-note');
-  if (note) note.addEventListener('input', refreshTrainingBatchUi);
-}
-
-// จำนวนที่เลือก + เปิด/ปิดปุ่มบันทึก (ไม่ผ่าน = ต้องมีคอมเมนต์)
-function refreshTrainingBatchUi() {
-  const count = selectedTrainingIds.size;
-  const status = document.getElementById('training-batch-status')?.value || 'APPROVED';
-  const note = document.getElementById('training-batch-note');
-  const needNote = status === 'REJECTED' && !(note?.value || '').trim();
-  const countEl = document.getElementById('training-selected-count');
-  if (countEl) {
-    countEl.textContent = count ? `เลือกแล้ว ${count} รายการ` : 'ยังไม่ได้เลือก';
-    countEl.classList.toggle('is-on', count > 0);
-  }
-  if (note) note.classList.toggle('is-required', status === 'REJECTED' && needNote);
-  const btn = document.getElementById('training-batch-save');
-  if (btn && !btn.dataset.busy) {
-    btn.disabled = count === 0 || needNote;
-    btn.className = `sd-btn ${status === 'REJECTED' ? 'sd-btn--bad' : 'sd-btn--ok'}`;
-    btn.innerHTML = `<span class="material-icons">save</span> ${status === 'REJECTED' ? 'บันทึก "ไม่ผ่าน"' : 'บันทึก "ผ่าน"'}${count ? ` (${count} รายการ)` : ''}`;
+  if (pendingHours > 0) {
+    box.insertAdjacentHTML('beforeend', `<div class="trn-stat-hint" style="grid-column:1 / -1;">มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)</div>`);
   }
 }
 
@@ -573,6 +467,75 @@ function sdToast(message, type) {
   if (window.IctAcceptanceReview && window.IctAcceptanceReview.toast) window.IctAcceptanceReview.toast(message, type);
   else alert(message);
 }
+
+// ชั่วโมงสูงสุดต่อ 1 รายการที่อาจารย์ใส่ได้ (ตรงกับ TRAINING_MAX_HOURS ฝั่ง server — adminRoutes.ts)
+const TRAINING_MAX_HOURS = 100;
+
+// เพิ่มชั่วโมงให้นิสิต (อาจารย์ประจำวิชา / เจ้าหน้าที่): เลือก Hard ของคณะ หรือ Hard — บันทึกเป็น "ผ่าน" ทันที
+// POST /api/admin/students/:id/trainings (source = ADMIN_IMPORT / STAFF_IMPORT)
+window.openAdminAddTraining = function() {
+  const esc = window.TrainingView.esc;
+  const yearNow = new Date().getFullYear() + 543;
+  window.TrainingView.show('เพิ่มชั่วโมงอบรม', `
+    <div class="trn-field">
+      <label for="trn-add-skill">ประเภท</label>
+      <select id="trn-add-skill" class="trn-input">
+        <option value="FACULTY_HARD">ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill) — เกณฑ์ ${window.TrainingRules.REQUIRED.FACULTY_HARD} ชม.</option>
+        <option value="HARD">ทักษะด้านวิชาชีพและเทคนิค (Hard Skill) — เกณฑ์ ${window.TrainingRules.REQUIRED.HARD} ชม.</option>
+      </select>
+    </div>
+    <div class="trn-field" style="margin-top:12px;">
+      <label for="trn-add-title">ชื่อกิจกรรม</label>
+      <input type="text" id="trn-add-title" class="trn-input" maxlength="200" placeholder="เช่น ICT Hackathon 2569" />
+    </div>
+    <div class="trn-field" style="margin-top:12px; display:flex; gap:12px; flex-wrap:wrap;">
+      <div style="flex:1; min-width:120px;">
+        <label for="trn-add-hours">ชั่วโมง</label>
+        <input type="number" id="trn-add-hours" class="trn-input" min="1" max="${TRAINING_MAX_HOURS}" step="1" value="1" />
+      </div>
+      <div style="flex:1; min-width:120px;">
+        <label for="trn-add-year">ปีการศึกษา</label>
+        <input type="text" id="trn-add-year" class="trn-input" maxlength="4" inputmode="numeric" value="${esc(yearNow)}" />
+      </div>
+    </div>
+    <div class="trn-field-error" id="trn-add-error"></div>`,
+    `<button type="button" class="trn-btn trn-btn--ghost" onclick="TrainingView.close()">ยกเลิก</button>
+     <button type="button" class="trn-btn trn-btn--primary" id="trn-add-save" onclick="saveAdminAddTraining()">บันทึก</button>`);
+  document.getElementById('trn-add-title')?.focus();
+};
+
+window.saveAdminAddTraining = async function() {
+  const errEl = document.getElementById('trn-add-error');
+  const btn = document.getElementById('trn-add-save');
+  const skillType = document.getElementById('trn-add-skill')?.value || 'FACULTY_HARD';
+  const title = (document.getElementById('trn-add-title')?.value || '').trim();
+  const hours = Number(document.getElementById('trn-add-hours')?.value);
+  const academicYear = (document.getElementById('trn-add-year')?.value || '').trim();
+  const fail = (msg) => { if (errEl) errEl.textContent = msg; };
+  if (!title) return fail('กรุณาระบุชื่อกิจกรรม');
+  if (!Number.isInteger(hours) || hours < 1 || hours > TRAINING_MAX_HOURS) return fail(`ชั่วโมงต้องเป็นจำนวนเต็ม 1–${TRAINING_MAX_HOURS} ชม.`);
+  if (academicYear && !/^25\d{2}$/.test(academicYear)) return fail('ปีการศึกษาต้องเป็น พ.ศ. 4 หลัก เช่น 2569');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/admin/students/${studentId}/trainings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ skillType, title, hours, academicYear }),
+    });
+    const data = await res.json().catch(() => ({ success: false }));
+    if (!data.success) {
+      if (btn) btn.disabled = false;
+      return fail(data.message || 'บันทึกไม่สำเร็จ');
+    }
+    window.TrainingView.close();
+    sdToast(`เพิ่ม ${window.TrainingRules.label(skillType)} ${hours} ชม. แล้ว`, 'ok');
+    initStudentDetail();
+  } catch (err) {
+    console.error(err);
+    if (btn) btn.disabled = false;
+    fail('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้');
+  }
+};
 
 // หน้าต่างรายละเอียด (เหมือนฝั่งนิสิต) + อาจารย์ประจำวิชาตัดสิน ผ่าน/ไม่ผ่าน ได้ทันที
 window.openAdminTrainingDetail = function(id) {
@@ -585,6 +548,10 @@ window.openAdminTrainingDetail = function(id) {
   }
   window.TrainingView.openDetail(t, {
     extraBodyHtml: `
+      <div class="trn-field" style="margin-top:12px;">
+        <label for="trn-review-hours">ชั่วโมงที่อนุมัติจริง <span style="font-weight:400; color:#64748B;">(นิสิตกรอกมา ${Number(t.hours) || 0} ชม. · ปรับลดหรือเพิ่มให้ตรงกับที่เข้าร่วมจริง 1–${TRAINING_MAX_HOURS} ชม.)</span></label>
+        <input type="number" id="trn-review-hours" class="trn-input" min="1" max="${TRAINING_MAX_HOURS}" step="1" value="${Number(t.hours) || 1}" style="max-width:140px;" />
+      </div>
       <div class="trn-field" style="margin-top:12px;">
         <label for="trn-review-note">คอมเมนต์ / หมายเหตุถึงนิสิต <span style="font-weight:400; color:#64748B;">(บังคับเมื่อไม่ผ่าน)</span></label>
         <textarea id="trn-review-note" class="trn-input" rows="2" maxlength="500" placeholder="เช่น ลิงก์ไม่ตรงกับใบรับรอง / ชั่วโมงไม่ตรงกับที่ผู้จัดประกาศ">${window.TrainingView.esc(t.note || '')}</textarea>
@@ -606,11 +573,24 @@ window.decideTraining = async function(trainingId, status) {
     if (noteEl) noteEl.focus();
     return;
   }
+  // ชั่วโมงที่อนุมัติจริง (เฉพาะ "ผ่าน") — จำนวนเต็ม 1–TRAINING_MAX_HOURS (ลดหรือเพิ่มจากที่นิสิตกรอกได้)
+  const t = currentTrainings.find((x) => x.id === trainingId);
+  const claimed = Number(t?.hours) || 0;
+  const hoursEl = document.getElementById('trn-review-hours');
+  let approvedHours;
+  if (status === 'APPROVED' && hoursEl) {
+    approvedHours = Number(hoursEl.value);
+    if (!Number.isInteger(approvedHours) || approvedHours < 1 || approvedHours > TRAINING_MAX_HOURS) {
+      if (errEl) errEl.textContent = `ชั่วโมงที่อนุมัติต้องเป็นจำนวนเต็ม 1–${TRAINING_MAX_HOURS} ชม. (ถ้าไม่ควรได้ชั่วโมงเลย ให้กด "ไม่ผ่าน")`;
+      hoursEl.focus();
+      return;
+    }
+  }
   try {
     const res = await fetch(`/api/admin/students/${studentId}/training/${trainingId}/status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, note }),
+      body: JSON.stringify({ status, note, ...(approvedHours !== undefined && approvedHours !== claimed ? { approvedHours } : {}) }),
     });
     const data = await res.json().catch(() => ({ success: false }));
     if (!data.success) {
@@ -622,71 +602,6 @@ window.decideTraining = async function(trainingId, status) {
   } catch (err) {
     console.error(err);
     if (errEl) errEl.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
-  }
-};
-
-// บันทึกสถานะชั่วโมงอบรม: นำสถานะจาก Dropdown ไปใช้กับรายการที่ติ๊ก Checkbox เลือกไว้
-window.saveBatchTrainingStatus = async function() {
-  const statusSelect = document.getElementById('training-batch-status');
-  const noteEl = document.getElementById('training-batch-note');
-  const targetStatus = statusSelect ? statusSelect.value : 'APPROVED';
-  const note = noteEl ? noteEl.value.trim() : '';
-  const errEl = document.getElementById('training-batch-error');
-  const saveBtn = document.getElementById('training-batch-save');
-  const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.hidden = !msg; } };
-  showErr('');
-
-  // ดึงเฉพาะ Checkbox รายการที่อาจารย์ติ๊กเลือก
-  // รายการที่เลือกไว้ทุกหน้า (selectedTrainingIds)
-  const selectedCheckboxes = [...selectedTrainingIds].map((id) => ({ dataset: { id } }));
-  if (selectedCheckboxes.length === 0) {
-    showErr('กรุณาติ๊กเลือกรายการในตารางอย่างน้อย 1 รายการ');
-    return;
-  }
-  if (targetStatus === 'REJECTED' && !note) {
-    showErr('กรุณาระบุเหตุผลที่ไม่ผ่าน ให้นิสิตรู้ว่าต้องแก้อะไร');
-    noteEl?.focus();
-    return;
-  }
-
-  let successCount = 0;
-  let failCount = 0;
-  if (saveBtn) {
-    saveBtn.dataset.busy = '1';
-    saveBtn.disabled = true;
-    saveBtn.innerHTML = '<span class="material-icons sd-spin">autorenew</span> กำลังบันทึก...';
-  }
-
-  for (const cb of selectedCheckboxes) {
-    const trainingId = cb.dataset.id;
-    try {
-      const res = await fetch(`/api/admin/students/${studentId}/training/${trainingId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: targetStatus, note }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        successCount++;
-        selectedTrainingIds.delete(String(trainingId));
-      } else {
-        failCount++;
-      }
-    } catch (err) {
-      failCount++;
-    }
-  }
-
-  if (saveBtn) delete saveBtn.dataset.busy;
-  const statusLabel = targetStatus === 'APPROVED' ? 'ผ่าน (อนุมัติ)' : 'ไม่ผ่าน';
-  if (successCount > 0) {
-    sdToast(`บันทึกสถานะ "${statusLabel}" ${successCount} รายการแล้ว${failCount ? ` (ไม่สำเร็จ ${failCount} รายการ)` : ''}`, failCount ? 'error' : 'ok');
-    if (noteEl && !failCount) noteEl.value = '';
-    // เหลือเฉพาะรายการที่บันทึกไม่สำเร็จ ให้กดบันทึกซ้ำได้
-    initStudentDetail();
-  } else {
-    showErr('บันทึกไม่สำเร็จ กรุณาลองใหม่');
-    refreshTrainingBatchUi();
   }
 };
 
@@ -1696,8 +1611,9 @@ function renderDocumentSummary(data) {
 
   // ok = ผ่าน · wait = รอผล/กำลังดำเนินการ · bad = ไม่ผ่าน · muted = ยังไม่ถึงขั้น
   const cvRow = cv ? (cv.state === 'COMMENTED' ? ['ok', 'อัปโหลดแล้ว · อาจารย์คอมเมนต์แล้ว'] : ['ok', 'อัปโหลดแล้ว · รอคอมเมนต์']) : ['muted', 'ยังไม่ได้อัปโหลด'];
-  const trainingDone = ts.approvedSoft >= 12 && ts.approvedHard >= 18;
-  const trainingRow = trainingDone ? ['ok', 'ครบ 30 ชม.'] : ['wait', `Soft ${ts.approvedSoft}/12 · Hard ${ts.approvedHard}/18`];
+  const tsHours = window.TrainingRules.of(ts.approvedSoft, ts.approvedHard, ts.approvedFacultyHard);
+  const trainingDone = window.TrainingRules.isComplete(tsHours);
+  const trainingRow = trainingDone ? ['ok', 'ครบตามเกณฑ์'] : ['wait', window.TrainingRules.text(tsHours)];
   const checklistApproved = companies.filter(c => c.checklistStatus === 'APPROVED').length;
   const checklistPending = companies.filter(c => !c.checklistStatus || c.checklistStatus === 'PENDING').length;
   const checklistRejected = companies.filter(c => c.checklistStatus === 'REJECTED').length;
@@ -1789,9 +1705,10 @@ function updateDetailNav(data) {
   setNavBadge('profile', data.student?.isDropped ? 'ดรอป' : 'ดู', data.student?.isDropped ? 'fail' : 'muted');
 
   const pendingTrn = trainings.filter((t) => t.status === 'PENDING').length;
-  const trainingDone = ts.approvedSoft >= 12 && ts.approvedHard >= 18;
+  const tsHours = window.TrainingRules.of(ts.approvedSoft, ts.approvedHard, ts.approvedFacultyHard);
+  const trainingDone = window.TrainingRules.isComplete(tsHours);
   if (pendingTrn) setNavBadge('training', `รอตรวจ ${pendingTrn}`, 'pending');
-  else setNavBadge('training', trainingDone ? 'ครบ' : `${(ts.approvedSoft || 0) + (ts.approvedHard || 0)}/30`, trainingDone ? 'done' : 'todo');
+  else setNavBadge('training', trainingDone ? 'ครบ' : `${window.TrainingRules.cappedTotal(tsHours)}/${window.TrainingRules.TOTAL}`, trainingDone ? 'done' : 'todo');
 
   const cv = data.cv;
   setNavBadge('cv', !cv ? 'ยังไม่ส่ง' : cv.state === 'COMMENTED' ? 'คอมเมนต์แล้ว' : 'รอคอมเมนต์', !cv ? 'muted' : cv.state === 'COMMENTED' ? 'done' : 'pending');

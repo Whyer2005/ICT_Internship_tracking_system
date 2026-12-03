@@ -2,6 +2,7 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { trainingRulesDataScript } from "../../utils/trainingHours";
 import { jobPositionsDataScript } from "../../utils/jobPositions";
 
 const PAGE_TITLE = "แบบสำรวจสถานประกอบการ (Checklist ยื่นทีละ 1 บริษัท) - คณะ ICT ม.พะเยา";
@@ -93,11 +94,13 @@ const PAGE_STYLES: string[] = [
 ];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/training_rules.js",
   "../components/company_map.js",
   "../api/checklist.js"
 ];
 const PAGE_BODY_HTML = `
 ${jobPositionsDataScript()}
+${trainingRulesDataScript()}
   <!-- Header -->
   <div id="header-placeholder"></div>
 

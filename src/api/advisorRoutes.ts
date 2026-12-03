@@ -10,6 +10,15 @@ import { loadSuperAdminState, saveSuperAdminState, getStudentRoundState } from "
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { checklistResultPayload, docWorkflowPayload, placementResultPayload, withNote } from "../utils/notificationRules";
 
+import {
+  isHardLacking,
+  isSoftLacking,
+  isTrainingComplete as isTrainingHoursComplete,
+  sumTrainingHours,
+  trainingHoursText,
+  hoursSummaryOf,
+} from "../utils/trainingHours";
+
 const router = express.Router();
 
 // ต้องผ่าน requireAdvisor ทุก route
@@ -36,14 +45,8 @@ function getStudentChecklistStatus(s: any) {
 
 // Helper function: จัดกลุ่ม Readiness Status ของนิสิต
 function getStudentReadinessStatus(s: any) {
-  const approvedTrainings = (s.trainingRecords || []).filter((t: any) => t.status === "APPROVED");
-  const softHours = approvedTrainings
-    .filter((t: any) => t.skillType === "SOFT")
-    .reduce((sum: number, t: any) => sum + t.hours, 0);
-  const hardHours = approvedTrainings
-    .filter((t: any) => t.skillType === "HARD")
-    .reduce((sum: number, t: any) => sum + t.hours, 0);
-  const isTrainingComplete = softHours >= 12 && hardHours >= 18;
+  // เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6 (src/utils/trainingHours.ts)
+  const isTrainingComplete = isTrainingHoursComplete(sumTrainingHours(s.trainingRecords));
 
   const hasPlacement = s.placement && (s.placement.status === "APPROVED" || s.placement.status === "PENDING");
   const hasPassedInterview = s.companies && s.companies.some((c: any) => c.submission && c.submission.status === "INTERVIEW_PASSED");
@@ -103,8 +106,6 @@ function getStudentRiskPriority(s: any): number {
 
   // Rank 3: ตกเกณฑ์ / ชั่วโมงไม่ครบ / ยังไม่ทำ CV
   const isLacking = !s.isTrainingComplete ||
-    (s.trainingApprovedSoft || 0) < 12 ||
-    (s.trainingApprovedHard || 0) < 18 ||
     s.readinessStatusKey === "hoursIncomplete" ||
     !s.hasCv;
   if (isLacking) return 3;
@@ -252,14 +253,11 @@ router.get("/students", async (req: Request, res: Response) => {
       const acceptanceFileName = wf?.companyResponseFileName || "";
       const acceptanceFileUrl = wf?.companyResponseFileUrl || "";
 
-      const approvedTrainings = (s.trainingRecords || []).filter((t) => t.status === "APPROVED");
-      const softHours = approvedTrainings
-        .filter((t) => t.skillType === "SOFT")
-        .reduce((sum, t) => sum + t.hours, 0);
-      const hardHours = approvedTrainings
-        .filter((t) => t.skillType === "HARD")
-        .reduce((sum, t) => sum + t.hours, 0);
-      const isTrainingComplete = softHours >= 12 && hardHours >= 18;
+      const hoursSum = sumTrainingHours(s.trainingRecords);
+      const softHours = hoursSum.soft;
+      const hardHours = hoursSum.hard;
+      const facultyHardHours = hoursSum.facultyHard;
+      const isTrainingComplete = isTrainingHoursComplete(hoursSum);
       // CV: NONE | WAITING (รอคอมเมนต์) | COMMENTED — ไม่มีการอนุมัติ
       const cvStatus = cvState(s.cv);
       const placementStatus = s.placement ? s.placement.status : "NONE";
@@ -291,6 +289,7 @@ router.get("/students", async (req: Request, res: Response) => {
         isTrainingComplete,
         trainingApprovedSoft: softHours,
         trainingApprovedHard: hardHours,
+        trainingApprovedFacultyHard: facultyHardHours,
         cvStatus,
         cvStatusLabel: CV_STATE_LABEL[cvStatus],
         hasCv: cvStatus !== "NONE",
@@ -441,13 +440,13 @@ router.get("/students", async (req: Request, res: Response) => {
     if (skillFilter) {
       switch (skillFilter) {
         case "lack_soft":
-          mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12);
+          mapped = mapped.filter((s) => isSoftLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
         case "lack_hard":
-          mapped = mapped.filter((s) => (s.trainingApprovedHard || 0) < 18);
+          mapped = mapped.filter((s) => isHardLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
         case "lack_both":
-          mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12 && (s.trainingApprovedHard || 0) < 18);
+          mapped = mapped.filter((s) => isSoftLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)) && isHardLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
       }
     }
@@ -980,18 +979,15 @@ router.get("/export", async (req: Request, res: Response) => {
 
     let exportData = students.map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
-      const approvedTrainings = (s.trainingRecords || []).filter((t) => t.status === "APPROVED");
-      const softHours = approvedTrainings
-        .filter((t) => t.skillType === "SOFT")
-        .reduce((sum, t) => sum + t.hours, 0);
-      const hardHours = approvedTrainings
-        .filter((t) => t.skillType === "HARD")
-        .reduce((sum, t) => sum + t.hours, 0);
-      const totalHours = softHours + hardHours;
-      const isTrainingComplete = softHours >= 12 && hardHours >= 18;
+      const hoursSum = sumTrainingHours(s.trainingRecords);
+      const softHours = hoursSum.soft;
+      const hardHours = hoursSum.hard;
+      const facultyHardHours = hoursSum.facultyHard;
+      const totalHours = softHours + hardHours + facultyHardHours;
+      const isTrainingComplete = isTrainingHoursComplete(hoursSum);
       const trainingProgress = isTrainingComplete
-        ? `ผ่านครบ ${totalHours} ชม. (Soft ${softHours}/12, Hard ${hardHours}/18)`
-        : `ยังไม่ครบ (Soft ${softHours}/12, Hard ${hardHours}/18)`;
+        ? `ผ่านครบ ${totalHours} ชม. (${trainingHoursText(hoursSum)})`
+        : `ยังไม่ครบ (${trainingHoursText(hoursSum)})`;
 
       // 6. สถานะ CV (คอมเมนต์อย่างเดียว ไม่มีผ่าน/ไม่ผ่าน)
       const cvStatus = CV_STATE_LABEL[cvState(s.cv)];
@@ -1071,6 +1067,7 @@ router.get("/export", async (req: Request, res: Response) => {
         cvLink: s.cv ? s.cv.fileUrl : "",
         softHours,
         hardHours,
+        facultyHardHours,
         totalHours,
         isDropped: s.isDropped,
         dropReason: s.dropReason || "",
@@ -1147,13 +1144,13 @@ router.get("/export", async (req: Request, res: Response) => {
       if (req.query.skillFilter) {
         switch (req.query.skillFilter) {
           case "lack_soft":
-            exportData = exportData.filter((s) => (s.softHours || 0) < 12);
+            exportData = exportData.filter((s) => isSoftLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
           case "lack_hard":
-            exportData = exportData.filter((s) => (s.hardHours || 0) < 18);
+            exportData = exportData.filter((s) => isHardLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
           case "lack_both":
-            exportData = exportData.filter((s) => (s.softHours || 0) < 12 && (s.hardHours || 0) < 18);
+            exportData = exportData.filter((s) => isSoftLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)) && isHardLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
         }
       }

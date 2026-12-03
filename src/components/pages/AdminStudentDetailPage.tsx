@@ -2,12 +2,14 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { TRAINING_CRITERIA_TEXT, trainingRulesDataScript } from "../../utils/trainingHours";
 import { ictMajorsDataScript } from "../../utils/majors";
 
 const PAGE_TITLE = "ตรวจสอบข้อมูลและสถานะนิสิตรายบุคคล - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/training_rules.js",
   "../components/text_utils.js",
   "../components/training_view.js",
   "../components/acceptance_review.js",
@@ -67,6 +69,7 @@ const SIDEBAR_HTML = `
 // .sd-scale: ขยายสเกลทั้งหน้า ×1.1 (ซูม browser 100% ได้หน้าตาเท่าที่เคยเห็นตอนซูม 110%) — ดู main.css
 const PAGE_BODY_HTML = `
 ${ictMajorsDataScript()}
+${trainingRulesDataScript()}
 <div class="sd-scale">
   <div id="header-placeholder"></div>
 
@@ -264,7 +267,7 @@ ${ictMajorsDataScript()}
               <span class="material-icons header-icon">school</span>
               <div>
                 <h2 class="card-title" style="margin:0;">ชั่วโมงการอบรม &amp; กิจกรรมเตรียมความพร้อม</h2>
-                <p style="margin:2px 0 0 0; font-size:11.5px; color:#E0E7FF;">เกณฑ์ผ่านก่อนออกฝึกงาน: Soft Skill ≥ 12 ชม. และ Hard Skill ≥ 18 ชม. (รวม ≥ 30 ชม.)</p>
+                <p style="margin:2px 0 0 0; font-size:11.5px; color:#E0E7FF;">เกณฑ์ผ่านก่อนออกฝึกงาน: ${TRAINING_CRITERIA_TEXT}</p>
               </div>
             </div>
             <span id="training-summary-text" class="sd-head-pill"></span>
@@ -273,33 +276,10 @@ ${ictMajorsDataScript()}
             <!-- การ์ดสรุปชั่วโมง (เติมโดย admin_student_detail.ts) -->
             <div class="sd-hours" id="sd-hours"></div>
 
-            <!-- แถบอนุมัติหลายรายการ (อาจารย์ประจำวิชา): โผล่เมื่อมีใบ Cert ที่นิสิตอัปโหลด -->
-            <div id="training-approval-area" class="sd-approve" style="display:none;">
-              <div class="sd-approve-head">
-                <span class="material-icons" aria-hidden="true">rule</span>
-                <div>
-                  <b>อนุมัติชั่วโมงอบรมหลายรายการ</b>
-                  <small>ติ๊กเลือกรายการในตาราง เลือกผล แล้วกดบันทึก · หรือกด "ดู" ที่แถวเพื่อตัดสินทีละรายการ</small>
-                </div>
-                <span class="sd-approve-count" id="training-selected-count">ยังไม่ได้เลือก</span>
-              </div>
-              <div class="sd-approve-body">
-                <input type="hidden" id="training-batch-status" value="APPROVED" />
-                <div class="sd-seg" role="radiogroup" aria-label="ผลการตรวจ">
-                  <button type="button" class="sd-seg-btn sd-seg-btn--ok is-on" data-batch-status="APPROVED" role="radio" aria-checked="true">
-                    <span class="material-icons" aria-hidden="true">check_circle</span> ผ่าน / อนุมัติ
-                  </button>
-                  <button type="button" class="sd-seg-btn sd-seg-btn--bad" data-batch-status="REJECTED" role="radio" aria-checked="false">
-                    <span class="material-icons" aria-hidden="true">cancel</span> ไม่ผ่าน
-                  </button>
-                </div>
-                <textarea class="input-field sd-approve-note" id="training-batch-note" rows="2" maxlength="500" placeholder="คอมเมนต์ถึงนิสิต (บังคับเมื่อไม่ผ่าน)..."></textarea>
-              </div>
-              <div class="sd-approve-error" id="training-batch-error" role="alert" hidden></div>
-            </div>
-            <div id="training-save-area" style="display:none;">
-              <button type="button" class="sd-btn sd-btn--ok" id="training-batch-save" onclick="saveBatchTrainingStatus()" disabled>
-                <span class="material-icons">save</span> บันทึกผลรายการที่เลือก
+            <!-- เพิ่มชั่วโมง Hard ของคณะ / Hard (อาจารย์ประจำวิชา / เจ้าหน้าที่) — แสดงโดย admin_student_detail.ts -->
+            <div id="sd-trn-add-wrap" hidden style="text-align:right; margin:0 0 12px;">
+              <button type="button" class="sd-btn sd-btn--ok" onclick="openAdminAddTraining()">
+                <span class="material-icons">add</span> เพิ่มชั่วโมง
               </button>
             </div>
 
@@ -313,6 +293,7 @@ ${ictMajorsDataScript()}
                 <option value="">ประเภท: ทั้งหมด</option>
                 <option value="SOFT">Soft skill</option>
                 <option value="HARD">Hard skill</option>
+                <option value="FACULTY_HARD">Hard skill ของคณะ</option>
               </select>
               <select id="sd-trn-source" class="trn-select" aria-label="แหล่งที่มา" onchange="onAdminTrainingFilterChange()">
                 <option value="">แหล่งที่มา: ทั้งหมด</option>

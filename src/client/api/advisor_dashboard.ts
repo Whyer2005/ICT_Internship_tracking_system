@@ -422,36 +422,40 @@ function renderStudentTable(students, total, page, totalPages) {
 
     // สร้างป้ายเตือนเฉพาะจุด (Alert / Context tag) เมื่อมีประเด็นเรื่องชั่วโมงหรือเมื่อใช้ฟิลเตอร์
     const alertTags = showStage ? advisorDispatchPendingTagsHtml(s) : [];
-    const softHours = s.trainingApprovedSoft || 0;
-    const hardHours = s.trainingApprovedHard || 0;
-    const softLack = softHours < 12;
-    const hardLack = hardHours < 18;
+    // เกณฑ์ชั่วโมง: window.TrainingRules (ค่าจาก src/utils/trainingHours.ts)
+    const TR = window.TrainingRules;
+    const hours = TR.of(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard);
+    const softHours = hours.soft;
+    const softReq = TR.REQUIRED.SOFT;
+    const softLack = TR.softLacking(hours);
+    const hardLack = TR.hardLacking(hours);
+    const hardText = TR.hardText(hours);
 
     const currentSkillFilter = document.getElementById('skill-filter')?.value;
     if (currentSkillFilter === 'lack_soft' && softLack) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/12 ชม.)
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq} ชม.)
       </span>`);
     } else if (currentSkillFilter === 'lack_hard' && hardLack) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Hard (${hardHours}/18 ชม.)
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด ${hardText} ชม.
       </span>`);
     } else if (currentSkillFilter === 'lack_both' && (softLack || hardLack)) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/12) + Hard (${hardHours}/18)
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq}) + ${hardText}
       </span>`);
     } else if (!s.isTrainingComplete && (s.checklistStatusCode === 'APPROVED' || s.hasCv || s.placementStatus === 'APPROVED')) {
       if (softLack && hardLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 text-rose-700 border border-rose-200" title="Soft: ${softHours}/12, Hard: ${hardHours}/18 ชม.">
-          ⚠️ ตกเกณฑ์อบรม (Soft ${softHours}/12, Hard ${hardHours}/18)
+        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 text-rose-700 border border-rose-200" title="Soft: ${softHours}/${softReq}, ${hardText} ชม.">
+          ⚠️ ตกเกณฑ์อบรม (Soft ${softHours}/${softReq}, ${hardText})
         </span>`);
       } else if (softLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="Soft: ${softHours}/12 ชม.">
-          ⚠️ ขาด Soft (${softHours}/12 ชม.)
+        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="Soft: ${softHours}/${softReq} ชม.">
+          ⚠️ ขาด Soft (${softHours}/${softReq} ชม.)
         </span>`);
       } else if (hardLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="Hard: ${hardHours}/18 ชม.">
-          ⚠️ ขาด Hard (${hardHours}/18 ชม.)
+        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="${hardText} ชม.">
+          ⚠️ ขาด ${hardText} ชม.
         </span>`);
       }
     }

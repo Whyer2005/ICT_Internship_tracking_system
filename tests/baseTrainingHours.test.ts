@@ -10,8 +10,8 @@ test("ยังไม่มีชั่วโมงพื้นฐาน → ส
 test("นำเข้าซ้ำ → อัปเดตตัวเลข (รวมถึงเป็น 0) ไม่สร้างซ้ำ · ไม่แตะชั่วโมงเสริม (Check-in / นิสิตยื่นเอง)", () => {
   const records = [
     { id: 1, skillType: "SOFT", source: BASE_HOURS_SOURCE, hours: 12 },
-    { id: 2, skillType: "HARD", source: BASE_HOURS_SOURCE, hours: 10 },
-    { id: 3, skillType: "HARD", source: "STAFF_IMPORT", hours: 6 }, // Check-in
+    { id: 2, skillType: "FACULTY_HARD", source: BASE_HOURS_SOURCE, hours: 10 },
+    { id: 3, skillType: "FACULTY_HARD", source: "STAFF_IMPORT", hours: 6 }, // Check-in
     { id: 4, skillType: "SOFT", source: "STUDENT_UPLOAD", hours: 3 },
   ];
   assert.deepEqual(planBaseHours(records, { SOFT: 12, HARD: 20 }), [{ kind: "update", skillType: "HARD", id: 2, from: 10, hours: 20 }]);

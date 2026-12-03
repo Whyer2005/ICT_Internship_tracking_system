@@ -43,7 +43,17 @@ import {
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
-import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
+import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, BASE_RECORD_SKILL_TYPE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
+import {
+  isHardLacking,
+  isSoftLacking,
+  isTrainingComplete as isTrainingHoursComplete,
+  isTrainingSkillType,
+  sumTrainingHours,
+  trainingHoursText,
+  TRAINING_SKILL_LABEL,
+  hoursSummaryOf,
+} from "../utils/trainingHours";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
@@ -136,14 +146,12 @@ const STATUS_LABELS: Record<string, Record<string, string>> = {
 };
 
 function categorizeStudent(s: any) {
-  const approvedTrainings = (s.trainingRecords || []).filter((t: any) => t.status === "APPROVED");
-  const softHours = approvedTrainings
-    .filter((t: any) => t.skillType === "SOFT")
-    .reduce((sum: number, t: any) => sum + t.hours, 0);
-  const hardHours = approvedTrainings
-    .filter((t: any) => t.skillType === "HARD")
-    .reduce((sum: number, t: any) => sum + t.hours, 0);
-  const isTrainingComplete = softHours >= 12 && hardHours >= 18;
+  // เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6 (src/utils/trainingHours.ts)
+  const hoursSum = sumTrainingHours(s.trainingRecords);
+  const softHours = hoursSum.soft;
+  const hardHours = hoursSum.hard;
+  const facultyHardHours = hoursSum.facultyHard;
+  const isTrainingComplete = isTrainingHoursComplete(hoursSum);
   const hasRejectedTraining = (s.trainingRecords || []).some((t: any) => t.status === "REJECTED");
   const hasPendingTraining = (s.trainingRecords || []).some((t: any) => t.status === "PENDING");
 
@@ -228,6 +236,7 @@ function categorizeStudent(s: any) {
   return {
     softHours,
     hardHours,
+    facultyHardHours,
     isTrainingComplete,
     hasRejectedTraining,
     hasPendingTraining,
@@ -274,6 +283,7 @@ function getStudentRiskPriority(s: any): number {
     (!s.cvStatus &&
       (s.trainingApprovedSoft || 0) === 0 &&
       (s.trainingApprovedHard || 0) === 0 &&
+      (s.trainingApprovedFacultyHard || 0) === 0 &&
       !s.hasChecklistApproved &&
       !s.placementStatus);
   if (isNoData) return 1;
@@ -289,8 +299,6 @@ function getStudentRiskPriority(s: any): number {
 
   // Rank 3: ตกเกณฑ์ / ชั่วโมงไม่ครบ / ยังไม่ทำ CV
   const isLacking = !s.isTrainingComplete ||
-    (s.trainingApprovedSoft || 0) < 12 ||
-    (s.trainingApprovedHard || 0) < 18 ||
     s.trainingCategory === "hoursNotComplete" ||
     s.cvCategory === "noCv" ||
     !s.cvStatus;
@@ -671,6 +679,7 @@ router.get("/students", async (req: Request, res: Response) => {
         droppedAt: s.droppedAt,
         trainingApprovedSoft: cats.softHours,
         trainingApprovedHard: cats.hardHours,
+        trainingApprovedFacultyHard: cats.facultyHardHours,
         isTrainingComplete: cats.isTrainingComplete,
         placementStatus: s.placement ? s.placement.status : null,
         // สถานะแบบตอบรับ (ฝึกงาน) — ใช้แสดงป้ายเตือน "แบบตอบรับรอตรวจ" ใต้ป้ายขั้นเอกสาร
@@ -854,13 +863,13 @@ router.get("/students", async (req: Request, res: Response) => {
     if (skillFilter) {
       switch (skillFilter) {
         case "lack_soft":
-          mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12);
+          mapped = mapped.filter((s) => isSoftLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
         case "lack_hard":
-          mapped = mapped.filter((s) => (s.trainingApprovedHard || 0) < 18);
+          mapped = mapped.filter((s) => isHardLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
         case "lack_both":
-          mapped = mapped.filter((s) => (s.trainingApprovedSoft || 0) < 12 && (s.trainingApprovedHard || 0) < 18);
+          mapped = mapped.filter((s) => isSoftLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)) && isHardLacking(hoursSummaryOf(s.trainingApprovedSoft, s.trainingApprovedHard, s.trainingApprovedFacultyHard)));
           break;
       }
     }
@@ -958,10 +967,14 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
 
     // คำนวณสรุปชั่วโมง
     const approvedTrainings = student.trainingRecords.filter(t => t.status === "APPROVED");
-    const totalSoft = student.trainingRecords.filter(t => t.skillType === "SOFT").reduce((sum, t) => sum + t.hours, 0);
-    const totalHard = student.trainingRecords.filter(t => t.skillType === "HARD").reduce((sum, t) => sum + t.hours, 0);
-    const approvedSoft = approvedTrainings.filter(t => t.skillType === "SOFT").reduce((sum, t) => sum + t.hours, 0);
-    const approvedHard = approvedTrainings.filter(t => t.skillType === "HARD").reduce((sum, t) => sum + t.hours, 0);
+    const totalHours = sumTrainingHours(student.trainingRecords, false);
+    const approvedHours = sumTrainingHours(approvedTrainings);
+    const totalSoft = totalHours.soft;
+    const totalHard = totalHours.hard;
+    const totalFacultyHard = totalHours.facultyHard;
+    const approvedSoft = approvedHours.soft;
+    const approvedHard = approvedHours.hard;
+    const approvedFacultyHard = approvedHours.facultyHard;
 
     const isMatchedWithChecklist = student.placement
       ? checkPlacementMatchesChecklist(student.placement, student.companies || [])
@@ -1038,7 +1051,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       // คอมเมนต์ได้: อาจารย์ที่ปรึกษาของนิสิตคนนี้ / อาจารย์ประจำวิชา (เจ้าหน้าที่ดูอย่างเดียว)
       canCommentCv: Boolean(cvCommentRoleFor(req, student)),
       trainings: student.trainingRecords,
-      trainingSummary: { totalSoft, totalHard, approvedSoft, approvedHard },
+      trainingSummary: { totalSoft, totalHard, totalFacultyHard, approvedSoft, approvedHard, approvedFacultyHard },
       companies: student.companies,
       placement: student.placement
         ? {
@@ -1152,6 +1165,9 @@ router.delete("/students/:studentId/cv-comments/:commentId", async (req: Request
 // ==========================================
 // 5. ตั้งสถานะ Training Record ของนิสิต (อาจารย์ประจำวิชา / Course Admin)
 // ==========================================
+/** ชั่วโมงสูงสุดต่อ 1 รายการที่อาจารย์ปรับให้ได้ (กันพิมพ์ผิด เช่น 120 แทน 12) — ตรงกับ admin_student_detail.ts */
+const TRAINING_MAX_HOURS = 100;
+
 router.put("/students/:studentId/training/:trainingId/status", async (req: Request, res: Response) => {
   const isPureStaff = Boolean(
     (req.staff?.isStaff || req.session.user!.role === "STAFF") &&
@@ -1163,13 +1179,42 @@ router.put("/students/:studentId/training/:trainingId/status", async (req: Reque
   }
   try {
     const trainingId = parseInt(req.params.trainingId as string, 10);
-    const { status, note } = req.body;
+    const studentId = parseInt(req.params.studentId as string, 10);
+    const { status } = req.body;
+    let note: string = typeof req.body.note === "string" ? req.body.note.trim() : "";
+
+    const current = await prisma.trainingRecord.findFirst({ where: { id: trainingId, studentId } });
+    if (!current) {
+      return res.status(404).json({ success: false, message: "ไม่พบรายการอบรมของนิสิตคนนี้" });
+    }
+
+    // อาจารย์ปรับชั่วโมงที่อนุมัติจริงให้ตรงกับที่เข้าร่วมจริง (ลดหรือเพิ่มได้) — เฉพาะ "ผ่าน" · 1–TRAINING_MAX_HOURS ชม.
+    let hours: number | undefined;
+    if (req.body.approvedHours !== undefined && req.body.approvedHours !== null && req.body.approvedHours !== "") {
+      const approvedHours = Number(req.body.approvedHours);
+      if (status !== "APPROVED") {
+        return res.status(400).json({ success: false, message: "ปรับชั่วโมงได้เฉพาะเมื่อให้ผ่าน" });
+      }
+      if (!Number.isInteger(approvedHours) || approvedHours < 1 || approvedHours > TRAINING_MAX_HOURS) {
+        return res.status(400).json({
+          success: false,
+          message: `ชั่วโมงที่อนุมัติต้องเป็นจำนวนเต็ม 1–${TRAINING_MAX_HOURS} ชม.`,
+        });
+      }
+      if (approvedHours !== current.hours) {
+        hours = approvedHours;
+        // เก็บชั่วโมงที่นิสิตกรอกเดิมไว้ในหมายเหตุ (นิสิตเห็นว่าอาจารย์ปรับจากเท่าไหร่)
+        const adjust = `อาจารย์ปรับชั่วโมงจาก ${current.hours} เป็น ${approvedHours} ชม.`;
+        note = note ? `${adjust} — ${note}` : adjust;
+      }
+    }
 
     const updated = await prisma.trainingRecord.update({
       where: { id: trainingId },
       data: {
         status,
         note: note || null,
+        ...(hours !== undefined ? { hours } : {}),
         reviewedById: req.session.user!.id,
         reviewedAt: new Date(),
       },
@@ -1196,7 +1241,9 @@ router.post("/students/:studentId/trainings", async (req: Request, res: Response
       return res.status(400).json({ success: false, message: "กรุณาระบุจำนวนชั่วโมงให้ถูกต้อง" });
     }
 
-    const normalizedSkillType = String(skillType || "HARD").toLowerCase().includes("soft") ? "SOFT" : "HARD";
+    // อาจารย์/เจ้าหน้าที่เลือกได้ 3 หมวด: SOFT · HARD (Hard ทั่วไป) · FACULTY_HARD (Hard ของคณะ) — ไม่ระบุ = Hard ของคณะ
+    const rawSkill = String(skillType || "FACULTY_HARD").trim().toUpperCase();
+    const normalizedSkillType = isTrainingSkillType(rawSkill) ? rawSkill : rawSkill.includes("SOFT") ? "SOFT" : "FACULTY_HARD";
     const isStaffIssuer = Boolean(req.staff?.isStaff && !req.staff?.isCourseAdmin);
     const source = isStaffIssuer ? "STAFF_IMPORT" : "ADMIN_IMPORT";
 
@@ -1896,18 +1943,15 @@ router.get("/export", async (req: Request, res: Response) => {
 
     let exportData = (await applyWindowTermFilter(students, req.query.windowTerm)).map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
-      const approvedTrainings = (s.trainingRecords || []).filter((t: any) => t.status === "APPROVED");
-      const softHours = approvedTrainings
-        .filter((t: any) => t.skillType === "SOFT")
-        .reduce((sum: number, t: any) => sum + t.hours, 0);
-      const hardHours = approvedTrainings
-        .filter((t: any) => t.skillType === "HARD")
-        .reduce((sum: number, t: any) => sum + t.hours, 0);
-      const totalHours = softHours + hardHours;
-      const isTrainingComplete = softHours >= 12 && hardHours >= 18;
+      const hoursSum = sumTrainingHours(s.trainingRecords);
+      const softHours = hoursSum.soft;
+      const hardHours = hoursSum.hard;
+      const facultyHardHours = hoursSum.facultyHard;
+      const totalHours = softHours + hardHours + facultyHardHours;
+      const isTrainingComplete = isTrainingHoursComplete(hoursSum);
       const trainingProgress = isTrainingComplete
-        ? `ผ่านครบ ${totalHours} ชม. (Soft ${softHours}/12, Hard ${hardHours}/18)`
-        : `ยังไม่ครบ (Soft ${softHours}/12, Hard ${hardHours}/18)`;
+        ? `ผ่านครบ ${totalHours} ชม. (${trainingHoursText(hoursSum)})`
+        : `ยังไม่ครบ (${trainingHoursText(hoursSum)})`;
 
       // 6. สถานะ CV (คอมเมนต์อย่างเดียว ไม่มีผ่าน/ไม่ผ่าน)
       const cvStatus = CV_STATE_LABEL[cvState(s.cv)];
@@ -1985,6 +2029,7 @@ router.get("/export", async (req: Request, res: Response) => {
         cvLink: s.cv ? s.cv.fileUrl : "",
         softHours,
         hardHours,
+        facultyHardHours,
         totalHours,
         isDropped: s.isDropped,
         dropReason: s.dropReason || "",
@@ -2074,13 +2119,13 @@ router.get("/export", async (req: Request, res: Response) => {
       if (req.query.skillFilter) {
         switch (req.query.skillFilter) {
           case "lack_soft":
-            exportData = exportData.filter((s) => (s.softHours || 0) < 12);
+            exportData = exportData.filter((s) => isSoftLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
           case "lack_hard":
-            exportData = exportData.filter((s) => (s.hardHours || 0) < 18);
+            exportData = exportData.filter((s) => isHardLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
           case "lack_both":
-            exportData = exportData.filter((s) => (s.softHours || 0) < 12 && (s.hardHours || 0) < 18);
+            exportData = exportData.filter((s) => isSoftLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)) && isHardLacking(hoursSummaryOf(s.softHours, s.hardHours, s.facultyHardHours)));
             break;
         }
       }
@@ -2176,7 +2221,7 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
       }
       if (typeof s.hardSkillHours === "number") {
         const currentHard = existing.trainingRecords
-          .filter((t) => t.skillType === "HARD" && isCoopHoursImportRecord(t))
+          .filter((t) => t.skillType === "FACULTY_HARD" && isCoopHoursImportRecord(t))
           .reduce((sum, t) => sum + t.hours, 0);
         if (currentHard !== s.hardSkillHours) {
           changes.push(`ชั่วโมง Hard Skill (Co-op): ${currentHard} -> ${s.hardSkillHours} ชม.`);
@@ -2342,14 +2387,14 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
 
         if (typeof s.hardSkillHours === "number" && s.hardSkillHours >= 0) {
           const existingHard = existing?.trainingRecords.find(
-            (t) => t.skillType === "HARD" && isCoopHoursImportRecord(t)
+            (t) => t.skillType === "FACULTY_HARD" && isCoopHoursImportRecord(t)
           );
           if (!existingHard && s.hardSkillHours > 0) {
             await prisma.trainingRecord.create({
               data: {
                 studentId: studentRecord.id,
                 title: "ชั่วโมงเตรียมความพร้อม Hard Skill (นำเข้าจากระบบ Co-op)",
-                skillType: "HARD",
+                skillType: "FACULTY_HARD",
                 hours: s.hardSkillHours,
                 source: "STAFF_IMPORT",
                 status: "APPROVED",
@@ -2384,7 +2429,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
               data: {
                 studentId: studentRecord.id,
                 title: BASE_HOURS_TITLE[a.skillType],
-                skillType: a.skillType,
+                skillType: BASE_RECORD_SKILL_TYPE[a.skillType],
                 hours: a.hours,
                 organizer: a.skillType === "SOFT" ? "มหาวิทยาลัยพะเยา" : "คณะเทคโนโลยีสารสนเทศและการสื่อสาร",
                 academicYear: reportYear,
@@ -2606,6 +2651,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         supervisorName: s.supervisor?.name || "ยังไม่ระบุ",
         softHours: cat.softHours,
         hardHours: cat.hardHours,
+        facultyHardHours: cat.facultyHardHours,
         cvStatus: cvState(s.cv),
         cvFileUrl: s.cv?.fileUrl || null,
         companyId: activeCompany?.id || null,
@@ -2889,7 +2935,7 @@ router.post("/super-admin/events", async (req: Request, res: Response) => {
     const newEvent = {
       id: `EVT-${Date.now().toString().slice(-6)}`,
       title: String(title).trim(),
-      skillType: (skillType === "HARD" ? "HARD" : "SOFT") as "SOFT" | "HARD",
+      skillType: (skillType === "HARD" || skillType === "FACULTY_HARD" ? skillType : "SOFT") as "SOFT" | "HARD" | "FACULTY_HARD",
       eventDate: finalEventDate,
       startTime: finalStartTime,
       endTime: finalEndTime,
@@ -3214,7 +3260,7 @@ router.post("/super-admin/events/:eventId/checkin", async (req: Request, res: Re
 
     res.json({
       success: true,
-      message: `บันทึก Check-in สำเร็จ ${addedCount} คน [${sessionTitleForCheckIn}] (+${creditedHoursForCheckIn} ชม. ${event.skillType} Skill เข้าแดชบอร์ดนิสิตทันที)`,
+      message: `บันทึก Check-in สำเร็จ ${addedCount} คน [${sessionTitleForCheckIn}] (+${creditedHoursForCheckIn} ชม. ${TRAINING_SKILL_LABEL[event.skillType] || event.skillType} เข้าแดชบอร์ดนิสิตทันที)`,
       addedCount,
       duplicateCount,
       notFoundCodes,

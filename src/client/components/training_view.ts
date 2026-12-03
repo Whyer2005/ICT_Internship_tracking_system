@@ -4,6 +4,7 @@
 // - rowHtml(t, order, opts): แถวตาราง (คอลัมน์เดียวกันทั้ง 2 ฝั่ง: ลำดับ / ชื่อ / ประเภท / ชั่วโมง / แหล่งที่มา / สถานะ / จัดการ)
 // - openDetail(t, opts): หน้าต่าง "รายละเอียดการอบรม" (ผู้จัด / ลิงก์ / ตัวอย่าง Certificate กดขยายได้)
 // - show / close: หน้าต่างกลาง (ต่อท้าย body) · lightbox รูป Certificate
+// เกณฑ์ / ชื่อประเภทชั่วโมง: window.TrainingRules (src/client/components/training_rules.ts)
 // CSS: src/css/main.css (.trn-*)
 (function () {
   const MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
@@ -102,6 +103,9 @@
   }
 
   function typeBadge(t) {
+    if (t.skillType === 'FACULTY_HARD') {
+      return `<span class="trn-pill trn-pill--hard" style="background:#ECFDF5; color:#047857; border-color:#A7F3D0;">${esc(window.TrainingRules.label('FACULTY_HARD'))}</span>`;
+    }
     return t.skillType === 'HARD'
       ? '<span class="trn-pill trn-pill--hard">Hard skill</span>'
       : '<span class="trn-pill trn-pill--soft">Soft skill</span>';
@@ -284,7 +288,7 @@
     return `
       ${row('ชื่อกิจกรรม', esc(v.title))}
       ${v.sub ? row('ช่วง / เวลา', esc(v.sub)) : ''}
-      ${row('ประเภท', t.skillType === 'HARD' ? 'Hard skill' : 'Soft skill')}
+      ${row('ประเภท', esc(window.TrainingRules.label(t.skillType)))}
       ${row('ชั่วโมง', `${Number(t.hours) || 0} ชม.`)}
       ${row('วันที่', esc(v.dateText))}
       ${row('แหล่งที่มา', sourceText)}

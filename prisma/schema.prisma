@@ -276,6 +276,7 @@ model CvComment {
 enum SkillType {
   SOFT
   HARD
+  FACULTY_HARD // Hard skill ของคณะ (เกณฑ์ 6 ชม.) — อาจารย์/เจ้าหน้าที่เพิ่มหรือนำเข้าให้เท่านั้น
 }
 
 model TrainingRecord {

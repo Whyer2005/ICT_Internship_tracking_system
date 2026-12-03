@@ -422,9 +422,7 @@ async function loadTrainings() {
   }
 }
 
-// เกณฑ์ชั่วโมงอบรม (จุดเดียว) — ตรงกับเงื่อนไขฝั่ง server (adminRoutes: soft >= 12 && hard >= 18)
-const TRAINING_CRITERIA = { soft: 12, hard: 18 };
-const TRAINING_CRITERIA_TOTAL = TRAINING_CRITERIA.soft + TRAINING_CRITERIA.hard;
+// เกณฑ์ชั่วโมงอบรม: window.TrainingRules (src/client/components/training_rules.ts · ค่าจาก src/utils/trainingHours.ts)
 
 // แบ่งหน้าตารางชั่วโมงการอบรม (หน้าละ 9 รายการ)
 const TRAININGS_PAGE_SIZE = 9;
@@ -485,17 +483,12 @@ window.onTrainingFilterChange = function() {
 function renderTrainingSummary(list) {
   const box = document.getElementById('trn-summary');
   if (!box) return;
-  const approved = list.filter((t) => t.status === 'APPROVED');
   const sum = (arr) => arr.reduce((s, t) => s + (Number(t.hours) || 0), 0);
-  const soft = sum(approved.filter((t) => t.skillType !== 'HARD'));
-  const hard = sum(approved.filter((t) => t.skillType === 'HARD'));
-  const total = soft + hard;
+  const REQ = window.TrainingRules.REQUIRED;
+  const { soft, hard, facultyHard } = window.TrainingRules.sum(list);
   const pendingHours = sum(list.filter((t) => t.status !== 'APPROVED' && t.status !== 'REJECTED'));
-  const passed = soft >= TRAINING_CRITERIA.soft && hard >= TRAINING_CRITERIA.hard;
   // % เต็มที่ 100 แม้ชั่วโมงเกินเกณฑ์ (ตัวเลขชั่วโมงยังแสดงค่าจริง)
   const pct = (v, max) => (max > 0 ? Math.min(100, Math.round((v / max) * 100)) : 0);
-  // ภาพรวม: นับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น กัน Soft เกินไปชดเชย Hard ที่ยังขาด
-  const totalCapped = Math.min(soft, TRAINING_CRITERIA.soft) + Math.min(hard, TRAINING_CRITERIA.hard);
   const bar = (v, max, tone) => `<div class="trn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${v}"><span class="trn-bar-fill trn-bar-fill--${tone}" style="width:${Math.min(100, pct(v, max))}%"></span></div>`;
   const skillCard = (label, tone, value, max, hint) => `
     <div class="trn-stat">
@@ -510,19 +503,13 @@ function renderTrainingSummary(list) {
     </div>`;
 
   box.innerHTML = `
-    <div class="trn-stat trn-stat--total">
-      <div class="trn-stat-head">
-        <span class="trn-stat-label"><span class="trn-dot trn-dot--green"></span>ชั่วโมงรวมสะสม</span>
-        <span class="trn-badge trn-badge--${passed ? 'pass' : 'warn'}">${passed ? '<span class="material-icons">check</span>ผ่านเกณฑ์' : 'ยังไม่ผ่านเกณฑ์'}</span>
-      </div>
-      <div class="trn-stat-value">${total}<span class="trn-stat-unit">/ เกณฑ์ ${TRAINING_CRITERIA_TOTAL} ชม.</span></div>
-      <div class="trn-stat-row"><span>ความคืบหน้าภาพรวม</span><span class="trn-stat-pct trn-stat-pct--green">${pct(totalCapped, TRAINING_CRITERIA_TOTAL)}%</span></div>
-      ${bar(totalCapped, TRAINING_CRITERIA_TOTAL, 'green')}
-      <div class="trn-stat-hint">${pendingHours > 0 ? `มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)` : `ต้องผ่าน Soft ${TRAINING_CRITERIA.soft} และ Hard ${TRAINING_CRITERIA.hard} ชม. ก่อนยื่นฝึกงาน`}</div>
-    </div>
-    ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, TRAINING_CRITERIA.soft, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
-    ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, TRAINING_CRITERIA.hard, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
+    ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, REQ.SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
+    ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, REQ.HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
+    ${skillCard('ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมงให้')}
   `;
+  if (pendingHours > 0) {
+    box.insertAdjacentHTML('beforeend', `<div class="trn-stat-hint" style="grid-column:1 / -1;">มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)</div>`);
+  }
 }
 
 function renderTrainingsPage() {
@@ -542,7 +529,7 @@ function renderTrainingsPage() {
     .map((t, i) => ({ t, v: getTrainingView(t), order: i + 1 }))
     .filter(({ t, v }) =>
       (!f.q || `${v.title} ${v.sub} ${t.title || ''}`.toLowerCase().includes(f.q)) &&
-      (!f.type || (f.type === 'HARD' ? t.skillType === 'HARD' : t.skillType !== 'HARD')) &&
+      window.TrainingRules.matchesType(t, f.type) &&
       (!f.source || v.sourceKey === f.source) &&
       (!f.status || v.statusKey === f.status));
 
@@ -2777,16 +2764,14 @@ function checkPlacementUnlock() {
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ) — ชื่อตัวแปรเดิมคงไว้
   const isCvApproved = Boolean(currentCvData && currentCvData.fileUrl);
 
-  // 2. เงื่อนไข ชั่วโมงอบรม: ที่ผ่านแล้ว Soft Skill >= 12 และ Hard Skill >= 18 (รวม >= 30 ชม.)
-  const approvedSoftHours = currentTrainingsData
-    .filter(t => t.status === 'APPROVED' && t.skillType === 'SOFT')
-    .reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
+  // 2. เงื่อนไข ชั่วโมงอบรม: ที่ผ่านแล้ว Soft 12 · Hard 12 · Hard ของคณะ 6 (รวม 30 ชม.)
+  const REQ = window.TrainingRules.REQUIRED;
+  const approvedHours = window.TrainingRules.sum(currentTrainingsData);
+  const approvedSoftHours = approvedHours.soft;
+  const approvedHardHours = approvedHours.hard;
+  const approvedFacultyHardHours = approvedHours.facultyHard;
 
-  const approvedHardHours = currentTrainingsData
-    .filter(t => t.status === 'APPROVED' && t.skillType === 'HARD')
-    .reduce((sum, t) => sum + (Number(t.hours) || 0), 0);
-
-  const isTrainingComplete = approvedSoftHours >= TRAINING_CRITERIA.soft && approvedHardHours >= TRAINING_CRITERIA.hard;
+  const isTrainingComplete = window.TrainingRules.isComplete(approvedHours);
 
   // -----------------------------------------------------------------------
   // 🔒 1. ตรวจสอบการปลดล็อก ส่วนที่ 4 (Checklist) และ ส่วนที่ 5 (สถานะการยื่น)
@@ -2805,7 +2790,7 @@ function checkPlacementUnlock() {
     'step-req-training',
     isTrainingComplete,
     '1. ชั่วโมงการอบรม',
-    `Soft ${approvedSoftHours}/${TRAINING_CRITERIA.soft} ชม. | Hard ${approvedHardHours}/${TRAINING_CRITERIA.hard} ชม.` + (isTrainingComplete ? ' (ผ่านครบ)' : '')
+    window.TrainingRules.text(approvedHours) + (isTrainingComplete ? ' (ผ่านครบ)' : '')
   );
 
   const cvStatusDesc = !isCvApproved
@@ -2838,8 +2823,10 @@ function checkPlacementUnlock() {
       cvUnseenComments: currentCvData ? currentCvData.unseenComments || 0 : 0,
       approvedSoftHours,
       approvedHardHours,
-      requiredSoftHours: 12,
-      requiredHardHours: 18,
+      approvedFacultyHardHours,
+      requiredSoftHours: REQ.SOFT,
+      requiredHardHours: REQ.HARD,
+      requiredFacultyHardHours: REQ.FACULTY_HARD,
       pendingTrainingCount: currentTrainingsData.filter(t => t.status !== 'APPROVED' && t.status !== 'REJECTED').length,
       isTrainingComplete,
       isChecklistUnlocked: Boolean(isChecklistUnlocked),

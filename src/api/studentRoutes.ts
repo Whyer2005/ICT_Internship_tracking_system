@@ -43,6 +43,7 @@ import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUse
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
+import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 
 const router = express.Router();
@@ -542,13 +543,10 @@ router.get("/trainings", async (req: Request, res: Response) => {
       orderBy: { createdAt: "asc" },
     });
 
-    const totalSoft = trainings
-      .filter((t) => t.skillType === "SOFT")
-      .reduce((sum, t) => sum + t.hours, 0);
-
-    const totalHard = trainings
-      .filter((t) => t.skillType === "HARD")
-      .reduce((sum, t) => sum + t.hours, 0);
+    const totals = sumTrainingHours(trainings, false);
+    const totalSoft = totals.soft;
+    const totalHard = totals.hard;
+    const totalFacultyHard = totals.facultyHard;
 
     const internshipLock = await getStudentInternshipLock(student);
     res.json({
@@ -556,6 +554,7 @@ router.get("/trainings", async (req: Request, res: Response) => {
       trainings,
       totalSoft,
       totalHard,
+      totalFacultyHard,
       internshipLock: { locked: internshipLock.locked, message: internshipLock.message },
     });
   } catch (err) {
@@ -1301,14 +1300,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     }
 
     // 🔒 ตรวจสอบว่าชั่วโมงการอบรมครบ และอัปโหลด CV แล้ว (อาจารย์คอมเมนต์อย่างเดียว ไม่ต้องรออนุมัติ)
-    const approvedTrainings = (student.trainingRecords || []).filter((t) => t.status === "APPROVED");
-    const approvedSoft = approvedTrainings
-      .filter((t) => t.skillType === "SOFT")
-      .reduce((sum, t) => sum + t.hours, 0);
-    const approvedHard = approvedTrainings
-      .filter((t) => t.skillType === "HARD")
-      .reduce((sum, t) => sum + t.hours, 0);
-    const isTrainingComplete = approvedSoft >= 12 && approvedHard >= 18;
+    const isTrainingComplete = isTrainingHoursComplete(sumTrainingHours(student.trainingRecords));
     if (!isTrainingComplete || !hasCv(student.cv)) {
       return res.status(400).json({
         success: false,
@@ -1978,29 +1970,23 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     }
 
     // รวมชั่วโมงทั้งหมด
-    const totalSoft = student.trainingRecords
-      .filter((t) => t.skillType === "SOFT")
-      .reduce((sum, t) => sum + t.hours, 0);
+    const totals = sumTrainingHours(student.trainingRecords, false);
+    const totalSoft = totals.soft;
+    const totalHard = totals.hard;
+    const totalFacultyHard = totals.facultyHard;
 
-    const totalHard = student.trainingRecords
-      .filter((t) => t.skillType === "HARD")
-      .reduce((sum, t) => sum + t.hours, 0);
-
-    // รวมชั่วโมงเฉพาะที่อาจารย์อนุมัติแล้ว (APPROVED)
-    const approvedTrainings = student.trainingRecords.filter((t) => t.status === "APPROVED");
-    const approvedSoft = approvedTrainings
-      .filter((t) => t.skillType === "SOFT")
-      .reduce((sum, t) => sum + t.hours, 0);
-    const approvedHard = approvedTrainings
-      .filter((t) => t.skillType === "HARD")
-      .reduce((sum, t) => sum + t.hours, 0);
+    // รวมชั่วโมงเฉพาะที่อาจารย์อนุมัติแล้ว (APPROVED) — เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6
+    const approvedSum = sumTrainingHours(student.trainingRecords);
+    const approvedSoft = approvedSum.soft;
+    const approvedHard = approvedSum.hard;
+    const approvedFacultyHard = approvedSum.facultyHard;
 
     // คำนวณสถานะการอบรมโดยรวม (หมายเหตุของอาจารย์อยู่ในแต่ละ record — Dashboard แสดงรายแถว)
     let trainingStatus = "PENDING";
 
     const hasRejected = student.trainingRecords.some((t) => t.status === "REJECTED");
 
-    if (approvedSoft >= 12 && approvedHard >= 18 && !hasRejected) {
+    if (isTrainingHoursComplete(approvedSum) && !hasRejected) {
       trainingStatus = "APPROVED";
     } else if (hasRejected || (student.trainingRecords.length > 0 && student.trainingRecords.every(t => t.status === "REJECTED"))) {
       trainingStatus = "REJECTED";
@@ -2078,8 +2064,10 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         records: student.trainingRecords,
         totalSoft,
         totalHard,
+        totalFacultyHard,
         approvedSoft,
         approvedHard,
+        approvedFacultyHard,
         status: trainingStatus,
       },
       companies: student.companies,

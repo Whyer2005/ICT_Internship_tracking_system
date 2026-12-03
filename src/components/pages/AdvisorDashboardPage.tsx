@@ -2,6 +2,7 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { TRAINING_REQUIRED_HOURS as REQ, TRAINING_TOTAL_REQUIRED_HOURS, trainingRulesDataScript } from "../../utils/trainingHours";
 import { ictMajorsDataScript } from "../../utils/majors";
 
 const PAGE_TITLE = "Dashboard อาจารย์ที่ปรึกษา / อาจารย์นิเทศก์ - คณะ ICT ม.พะเยา";
@@ -13,12 +14,14 @@ const PAGE_STYLES: string[] = [`
 `];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/training_rules.js",
   "../components/acceptance_review.js",
   "../components/student_overview.js",
   "../api/advisor_dashboard.js"
 ];
 const PAGE_BODY_HTML = `
 ${ictMajorsDataScript()}
+${trainingRulesDataScript()}
   <!-- Header Bar -->
   <div id="header-placeholder"></div>
 
@@ -161,7 +164,7 @@ ${ictMajorsDataScript()}
             </optgroup>
             <optgroup label="🎓 3. ชั่วโมงอบรมเตรียมความพร้อม">
               <option value="training_incomplete">⏳ อบรมยังไม่ครบ</option>
-              <option value="training_passed">🟢 อบรมครบ 30 ชม.</option>
+              <option value="training_passed">🟢 อบรมครบ ${TRAINING_TOTAL_REQUIRED_HOURS} ชม.</option>
             </optgroup>
             <optgroup label="💼 4. ที่ฝึกงาน">
               <option value="placement_approved">🟢 อนุมัติที่ฝึกงานแล้ว</option>
@@ -177,8 +180,8 @@ ${ictMajorsDataScript()}
           <select id="skill-filter" class="input-field" aria-label="สถานะชั่วโมงอบรม">
             <option value="">ทุกสถานะชั่วโมงอบรม</option>
             <option value="pass_all">🟢 ผ่านเกณฑ์ครบ (Soft+Hard)</option>
-            <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; 12 ชม.)</option>
-            <option value="lack_hard">⚠️ ขาด Hard Skill (&lt; 18 ชม.)</option>
+            <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; ${REQ.SOFT} ชม.)</option>
+            <option value="lack_hard">⚠️ ขาด Hard Skill (Hard &lt; ${REQ.HARD} หรือ Hard คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
             <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
           </select>
 
