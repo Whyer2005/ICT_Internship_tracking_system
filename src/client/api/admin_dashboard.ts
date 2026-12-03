@@ -4333,7 +4333,7 @@ window.renderSelectedEventCheckins = function() {
         </td>
         <td class="text-center">
           <span style="background:#DCFCE7; color:#166534; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700;">
-            +${hoursEarned} ชม. (${event.skillType})
+            +${hoursEarned} ชม.
           </span>
         </td>
         <td style="font-size:11.5px; color:#64748B;">${new Date(c.checkedInAt).toLocaleString('th-TH')}</td>

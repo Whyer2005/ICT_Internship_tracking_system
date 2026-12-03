@@ -21,7 +21,6 @@ import {
 import { uploadToCloudinary } from "../utils/cloudinary";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
-import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, trainingHoursText } from "../utils/trainingHours";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
 import { mergeCoopDocuments } from "../utils/coopPdf";
 import {
@@ -580,15 +579,12 @@ async function getStudentCoopContext(userId: number) {
     where: { userId },
     include: {
       cv: true,
-      trainingRecords: { where: { status: "APPROVED" }, select: { skillType: true, hours: true } },
       companies: { select: { id: true, name: true, checklistStatus: true } },
       coopApplications: { orderBy: { createdAt: "desc" }, include: { window: { select: { term: true, termType: true } } } },
     },
   });
   if (!student) return null;
 
-  // นับทุกรายการ (รวมรอตรวจ) เหมือนเดิม — เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6
-  const hoursSum = sumTrainingHours(student.trainingRecords, false);
   const elig = await getStudentWindowEligibility(student);
   const roundState = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`);
   const openWindows = excludeUsedWindows(elig.openWindows, roundState);
@@ -603,7 +599,7 @@ async function getStudentCoopContext(userId: number) {
   if (internshipCompany) reasons.push(`คุณเลือกฝึกงานแล้ว (ยื่นสถานประกอบการ "${internshipCompany.name}") — เลือกได้ทางเดียว`);
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
   if (!student.cv?.fileUrl) reasons.push("ยังไม่ได้อัปโหลด Resume (CV)");
-  if (!isTrainingHoursComplete(hoursSum)) reasons.push(`ชั่วโมงอบรมยังไม่ครบ (${trainingHoursText(hoursSum)})`);
+  // ชั่วโมงอบรมไม่ล็อกการสมัครสหกิจ (มติที่ประชุม 2 ธ.ค. 2569)
   if (!openWindows.length) {
     const next = elig.windows.find((w) => w.status === "NOT_YET_OPEN");
     reasons.push(next ? `รอบ ${windowDisplayLabel(next)} ของสาขาคุณยังไม่ถึงวันเปิดยื่น` : "สาขาของคุณยังไม่เปิดรอบออกฝึก (รอเจ้าหน้าที่ปลดล็อก)");

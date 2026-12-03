@@ -2776,7 +2776,8 @@ function checkPlacementUnlock() {
   // -----------------------------------------------------------------------
   // 🔒 1. ตรวจสอบการปลดล็อก ส่วนที่ 4 (Checklist) และ ส่วนที่ 5 (สถานะการยื่น)
   // -----------------------------------------------------------------------
-  const isChecklistUnlocked = isCvApproved && isTrainingComplete;
+  // ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569) — แสดงสถานะอย่างเดียว · ปลดล็อกเมื่ออัปโหลด CV แล้ว
+  const isChecklistUnlocked = isCvApproved;
 
   // สถานะ Checklist / การยื่น (ส่งต่อให้ sidebar)
   const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED');

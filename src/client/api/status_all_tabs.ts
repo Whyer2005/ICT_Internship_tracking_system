@@ -80,10 +80,6 @@ type UrlMode = "push" | "replace" | null;
     return Boolean(phone.value.trim() && email.value.trim() && phone.checkValidity() && email.checkValidity());
   }
 
-  function trainingReason(s: UnlockState): string {
-    return `ชั่วโมงอบรมยังไม่ครบ (Soft ${s.approvedSoftHours}/${s.requiredSoftHours} · Hard ${s.approvedHardHours}/${s.requiredHardHours} · Hard คณะ ${s.approvedFacultyHardHours}/${s.requiredFacultyHardHours})`;
-  }
-
   function cvReason(s: UnlockState): string {
     return s.cvHasFile ? "" : "ยังไม่ได้อัปโหลด Resume (CV)";
   }
@@ -121,8 +117,8 @@ type UrlMode = "push" | "replace" | null;
         return { done: true, locked: false, badge: "ส่งแล้ว", tone: "done", reasons: [] };
       }
       case "checklist-locked": {
+        // ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569) — เหลือเงื่อนไข CV
         const reasons: string[] = [];
-        if (!s.isTrainingComplete) reasons.push(trainingReason(s));
         if (!s.cvHasFile) reasons.push(cvReason(s));
         return { done: false, locked: !s.isChecklistUnlocked, badge: "ล็อก", tone: "locked", reasons };
       }

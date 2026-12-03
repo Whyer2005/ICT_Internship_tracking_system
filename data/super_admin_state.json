@@ -108,6 +108,98 @@
   ],
   "trainingEvents": [
     {
+      "id": "EVT-911563",
+      "title": "test",
+      "skillType": "FACULTY_HARD",
+      "eventDate": "2026-12-05",
+      "startTime": "09:00",
+      "endTime": "16:00",
+      "rawHours": 6,
+      "creditedHours": 6,
+      "targetMajor": "ALL",
+      "targetYear": "ALL",
+      "location": "ห้องประชุมคณะ ICT มหาวิทยาลัยพะเยา",
+      "academicYear": "2568",
+      "createdBy": "Aekkaphat Ainsawat",
+      "createdAt": "2026-12-03T08:51:51.563Z",
+      "sessions": [
+        {
+          "id": "SES-1",
+          "title": "ช่วงที่ 1",
+          "date": "2026-12-05",
+          "startTime": "09:00",
+          "endTime": "16:00",
+          "hours": 6
+        }
+      ],
+      "checkIns": [
+        {
+          "studentCode": "67025500",
+          "nameTh": "เอกภัทร อินทร์สวัสดิ์",
+          "major": "วิศวกรรมซอฟต์แวร์",
+          "checkedInAt": "2026-12-03T08:59:40.695Z",
+          "trainingRecordId": 202,
+          "sessionId": "ALL",
+          "sessionTitle": "ทั้งกิจกรรม",
+          "creditedHours": 6
+        }
+      ]
+    },
+    {
+      "id": "EVT-782538",
+      "title": "fokdojf;sfd",
+      "skillType": "FACULTY_HARD",
+      "eventDate": "2026-12-03",
+      "startTime": "09:00",
+      "endTime": "16:00",
+      "rawHours": 6,
+      "creditedHours": 6,
+      "targetMajor": "ALL",
+      "targetYear": "ALL",
+      "location": "ห้องประชุมคณะ ICT มหาวิทยาลัยพะเยา",
+      "academicYear": "2568",
+      "createdBy": "Aekkaphat Ainsawat",
+      "createdAt": "2026-12-03T08:49:42.538Z",
+      "sessions": [
+        {
+          "id": "SES-1",
+          "title": "ช่วงที่ 1",
+          "date": "2026-12-03",
+          "startTime": "09:00",
+          "endTime": "16:00",
+          "hours": 6
+        }
+      ],
+      "checkIns": []
+    },
+    {
+      "id": "EVT-747986",
+      "title": "ไปเที่ยว",
+      "skillType": "FACULTY_HARD",
+      "eventDate": "2026-12-03",
+      "startTime": "09:00",
+      "endTime": "16:00",
+      "rawHours": 6,
+      "creditedHours": 6,
+      "targetMajor": "ALL",
+      "targetYear": "ALL",
+      "location": "ห้องประชุมคณะ ICT มหาวิทยาลัยพะเยา",
+      "academicYear": "2568",
+      "createdBy": "Aekkaphat Ainsawat",
+      "createdAt": "2026-12-03T08:49:07.986Z",
+      "sessions": [
+        {
+          "id": "SES-1",
+          "title": "ช่วงที่ 1",
+          "date": "2026-12-03",
+          "startTime": "09:00",
+          "endTime": "16:00",
+          "hours": 6
+        }
+      ],
+      "checkIns": []
+    },
+    {
       "id": "EVT-498916",
       "title": "test",
       "skillType": "SOFT",
@@ -132,7 +224,18 @@
           "hours": 6
         }
       ],
-      "checkIns": []
+      "checkIns": [
+        {
+          "studentCode": "67025500",
+          "nameTh": "เอกภัทร อินทร์สวัสดิ์",
+          "major": "วิศวกรรมซอฟต์แวร์",
+          "checkedInAt": "2026-12-03T08:48:05.496Z",
+          "trainingRecordId": 199,
+          "sessionId": "ALL",
+          "sessionTitle": "ทั้งกิจกรรม",
+          "creditedHours": 6
+        }
+      ]
     },
     {
       "id": "EVT-2568-01",

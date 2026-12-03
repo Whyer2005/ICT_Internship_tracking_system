@@ -1299,12 +1299,12 @@ router.post("/companies", async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: resolvedWindow.error, needWindowSelection: true });
     }
 
-    // 🔒 ตรวจสอบว่าชั่วโมงการอบรมครบ และอัปโหลด CV แล้ว (อาจารย์คอมเมนต์อย่างเดียว ไม่ต้องรออนุมัติ)
-    const isTrainingComplete = isTrainingHoursComplete(sumTrainingHours(student.trainingRecords));
-    if (!isTrainingComplete || !hasCv(student.cv)) {
+    // 🔒 ตรวจสอบว่าอัปโหลด CV แล้ว (อาจารย์คอมเมนต์อย่างเดียว ไม่ต้องรออนุมัติ)
+    // ชั่วโมงอบรมไม่ล็อกการยื่น (มติที่ประชุม 2 ธ.ค. 2569) — แสดงสถานะอย่างเดียว
+    if (!hasCv(student.cv)) {
       return res.status(400).json({
         success: false,
-        message: "ยังยื่นสถานประกอบการไม่ได้ เนื่องจากชั่วโมงการอบรมยังไม่ครบ หรือยังไม่ได้อัปโหลด Resume (CV)",
+        message: "ยังยื่นสถานประกอบการไม่ได้ เนื่องจากยังไม่ได้อัปโหลด Resume (CV)",
       });
     }
 

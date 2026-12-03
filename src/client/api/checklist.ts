@@ -479,13 +479,11 @@ async function loadData() {
 
     isDroppedStudent = Boolean(profData.student && profData.student.isDropped);
 
-    // เกณฑ์ชั่วโมง: window.TrainingRules (ค่าจาก src/utils/trainingHours.ts)
-    const isTrainingComplete = window.TrainingRules.isComplete(window.TrainingRules.sum(trainData.trainings));
-    // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
+    // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ) · ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569)
     const hasCvFile = Boolean(cvData.success && cvData.cv && cvData.cv.fileUrl);
 
-    if (!isDroppedStudent && (!isTrainingComplete || !hasCvFile)) {
-      alert(`⚠️ ยังไม่สามารถเข้าใช้งานหน้าสถานประกอบการได้ เนื่องจากชั่วโมงอบรมยังไม่ครบ (${window.TrainingRules.text(window.TrainingRules.sum(trainData.trainings))} ชม.) หรือยังไม่ได้อัปโหลด Resume (CV)`);
+    if (!isDroppedStudent && !hasCvFile) {
+      alert('⚠️ ยังไม่สามารถเข้าใช้งานหน้าสถานประกอบการได้ เนื่องจากยังไม่ได้อัปโหลด Resume (CV)');
       window.location.href = '/status-all';
       return;
     }
