@@ -489,9 +489,6 @@ function renderTrainings(trainings, summary) {
   if (summaryEl) {
     summaryEl.textContent = `Soft: ${summary.approvedSoft}/${summary.totalSoft} ชม. | Hard: ${summary.approvedHard}/${summary.totalHard} ชม. | Hard คณะ: ${summary.approvedFacultyHard || 0}/${summary.totalFacultyHard || 0} ชม.`;
   }
-  // ปุ่ม "เพิ่มชั่วโมง" (Hard ของคณะ / Hard) — อาจารย์ประจำวิชา / เจ้าหน้าที่
-  const addWrap = document.getElementById('sd-trn-add-wrap');
-  if (addWrap) addWrap.hidden = !(isActingAsCourseAdmin || isActingAsStaff);
   renderTrainingHours(summary, currentTrainings);
 
   // หัวคอลัมน์สถานะ (ไม่มีช่องเลือกทั้งหมด — อาจารย์ติ๊กเลือกทีละรายการ)
@@ -713,9 +710,12 @@ window.openAdminTrainingDetail = function(id) {
         <input type="number" id="trn-review-hours" class="trn-input" min="1" max="${TRAINING_MAX_HOURS}" step="1" value="${Number(t.hours) || 1}" style="max-width:140px;" />
       </div>
       <div class="trn-field" style="margin-top:12px;">
-        <label for="trn-review-note">คอมเมนต์ / หมายเหตุถึงนิสิต <span style="font-weight:400; color:#64748B;">(บังคับเมื่อไม่ผ่าน)</span></label>
-        <textarea id="trn-review-note" class="trn-input" rows="2" maxlength="500" placeholder="เช่น ลิงก์ไม่ตรงกับใบรับรอง / ชั่วโมงไม่ตรงกับที่ผู้จัดประกาศ">${window.TrainingView.esc(t.note || '')}</textarea>
-        <div class="trn-field-error" id="trn-review-error"></div>
+        <label for="trn-review-note">คอมเมนต์ / หมายเหตุถึงนิสิต <span class="trn-field-tag">บังคับเมื่อไม่ผ่าน</span></label>
+        <textarea id="trn-review-note" class="trn-input trn-textarea" rows="3" maxlength="500" placeholder="เช่น ลิงก์ไม่ตรงกับใบรับรอง / ชั่วโมงไม่ตรงกับที่ผู้จัดประกาศ" oninput="document.getElementById('trn-review-count').textContent = this.value.length">${window.TrainingView.esc(t.note || '')}</textarea>
+        <div class="trn-field-foot">
+          <div class="trn-field-error" id="trn-review-error"></div>
+          <span class="trn-field-count"><span id="trn-review-count">${String(t.note || '').length}</span>/500</span>
+        </div>
       </div>`,
     footHtml: `
       <button type="button" class="trn-btn trn-btn--ghost" onclick="TrainingView.close()">ปิด</button>

@@ -33,6 +33,27 @@
     return `${fmt(a)} – ${fmt(b)}`;
   }
 
+  /**
+   * วันที่อัปโหลด (createdAt) สำหรับหน้ารายละเอียด: "3 ธ.ค. 2569 · 14:32 น."
+   * + คำอธิบายเทียบกับวันที่ลงกิจกรรม (ช่วยอาจารย์ประจำวิชาตรวจว่าอัปโหลดช้า/เร็วแค่ไหน)
+   */
+  function uploadedAtHtml(createdAt, activityDate) {
+    const dt = createdAt ? new Date(createdAt) : null;
+    if (!dt || isNaN(dt.getTime())) return '';
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    const main = `${dt.getDate()} ${MONTHS_SHORT[dt.getMonth()]} ${dt.getFullYear() + 543} · ${hh}:${mm} น.`;
+    let hint = '';
+    const act = parseIsoDate(activityDate);
+    if (act) {
+      const days = Math.round((Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) - Date.UTC(act.y, act.m - 1, act.d)) / 86400000);
+      hint = days === 0 ? 'วันเดียวกับวันที่ลงกิจกรรม'
+        : days > 0 ? `หลังวันที่ลงกิจกรรม ${days} วัน`
+        : `ก่อนวันที่ลงกิจกรรม ${-days} วัน`;
+    }
+    return `${esc(main)}${hint ? `<div class="trn-detail-hint">${esc(hint)}</div>` : ''}`;
+  }
+
   /** ลิงก์ที่กดได้อย่างปลอดภัย (http/https เท่านั้น) */
   function isHttpLink(value) {
     try {
@@ -294,6 +315,7 @@
       ${row('ประเภท', esc(window.TrainingRules.label(t.skillType)))}
       ${row('ชั่วโมง', `${Number(t.hours) || 0} ชม.`)}
       ${row(t.activityDate ? 'วันที่ลงกิจกรรม' : 'วันที่', esc(v.dateText))}
+      ${v.isStudentUpload && t.createdAt ? row('วันที่อัปโหลด', uploadedAtHtml(t.createdAt, t.activityDate)) : ''}
       ${row('แหล่งที่มา', sourceText)}
       ${row('สถานะ', statusText)}
       ${t.note ? row('หมายเหตุ', esc(t.note)) : ''}

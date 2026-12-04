@@ -292,13 +292,6 @@ ${trainingRulesDataScript()}
             <!-- การ์ดสรุปชั่วโมง (เติมโดย admin_student_detail.ts) -->
             <div class="sd-hours" id="sd-hours"></div>
 
-            <!-- เพิ่มชั่วโมง Hard ของคณะ / Hard (อาจารย์ประจำวิชา / เจ้าหน้าที่) — แสดงโดย admin_student_detail.ts -->
-            <div id="sd-trn-add-wrap" hidden style="text-align:right; margin:0 0 12px;">
-              <button type="button" class="sd-btn sd-btn--ok" onclick="openAdminAddTraining()">
-                <span class="material-icons">add</span> เพิ่มชั่วโมง
-              </button>
-            </div>
-
             <!-- ค้นหา / ตัวกรอง (แบบเดียวกับหน้านิสิต) -->
             <div class="trn-filters" role="search">
               <label class="trn-search">

@@ -1775,6 +1775,13 @@ body.trn-modal-open { overflow: hidden; }
 .trn-input.is-invalid, .trn-drop.is-invalid { border-color: #f87171; }
 .trn-field-error { font-size: 12px; color: #dc2626; min-height: 0; }
 .trn-field-error:empty { display: none; }
+/* ช่องข้อความหลายบรรทัด (เช่น คอมเมนต์ของอาจารย์ประจำวิชาในหน้าต่างตรวจชั่วโมงอบรม) */
+.trn-input.trn-textarea { height: auto; min-height: 92px; padding: 10px 12px; line-height: 1.6; resize: vertical; background: #f8fafc; }
+.trn-input.trn-textarea:focus { background: #ffffff; }
+.trn-input.trn-textarea::placeholder { color: #94a3b8; }
+.trn-field label .trn-field-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #fef2f2; color: #b91c1c; font-size: 11px; font-weight: 600; vertical-align: middle; }
+.trn-field-foot { display: flex; align-items: flex-start; gap: 8px; }
+.trn-field-count { margin-left: auto; font-size: 12px; color: #94a3b8; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trn-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 12px; border: 1.5px dashed #93c5fd; border-radius: 12px; background: #f8fbff; color: #2563eb; cursor: pointer; text-align: center; transition: background 0.15s, border-color 0.15s; }
 .trn-drop:hover, .trn-drop.is-over { background: #eff6ff; border-color: #2563eb; }
 .trn-drop:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
@@ -1791,6 +1798,8 @@ body.trn-modal-open { overflow: hidden; }
 .trn-detail-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; font-size: 13.5px; }
 .trn-detail-label { color: #64748b; }
 .trn-detail-value { color: #0f172a; word-break: break-word; }
+/* บรรทัดเสริมใต้ค่า (เช่น วันที่อัปโหลดห่างจากวันที่ลงกิจกรรมกี่วัน) */
+.trn-detail-hint { margin-top: 2px; font-size: 12px; color: #64748b; }
 
 @media (max-width: 1100px) {
   .trn-table .trn-col-source { width: auto; }
