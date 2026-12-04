@@ -339,11 +339,13 @@ router.get("/students", async (req: Request, res: Response) => {
 
     const sortBy = (req.query.sortBy as string) || "critical";
     mapped.sort((a: any, b: any) => {
-      if (sortBy === "critical") {
-        const pA = getStudentRiskPriority(a);
-        const pB = getStudentRiskPriority(b);
+      if (sortBy === "critical" || sortBy === "ready_first") {
+        // ready_first = กลับด้านของ "ต้องติดตามก่อน" (พร้อมฝึกงานขึ้นก่อน) แต่ "ยังไม่ไปฝึกงาน" ยังอยู่ท้ายสุดเสมอ
+        const rank = (s: any) => sortBy === "ready_first" ? (s.notInterning ? 0 : getStudentRiskPriority(s)) : getStudentRiskPriority(s);
+        const pA = rank(a);
+        const pB = rank(b);
         if (pA !== pB) {
-          return pA - pB;
+          return sortBy === "ready_first" ? pB - pA : pA - pB;
         }
         try {
           const codeA = BigInt(a.studentCode);

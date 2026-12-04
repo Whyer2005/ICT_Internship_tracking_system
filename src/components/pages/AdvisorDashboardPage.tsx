@@ -131,6 +131,7 @@ ${trainingRulesDataScript()}
               <span class="material-icons" aria-hidden="true">sort</span>
               <select id="sort-by" class="input-field" aria-label="เรียงลำดับ">
                 <option value="critical" selected>เรียง: ต้องติดตามก่อน</option>
+                <option value="ready_first">เรียง: พร้อมฝึกงานก่อน</option>
                 <option value="studentCode_desc">เรียง: รหัสนิสิต 9→0</option>
                 <option value="studentCode_asc">เรียง: รหัสนิสิต 0→9</option>
                 <option value="name_asc">เรียง: ชื่อ ก→ฮ</option>

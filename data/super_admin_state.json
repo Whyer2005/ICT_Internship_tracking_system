@@ -415,19 +415,11 @@
     "1": {
       "studentId": 1,
       "studentCode": "67024964",
-      "companyName": "บริษัท กสิกร บิซิเนส-เทคโนโลยี กรุ๊ป (KBTG)",
-      "interviewDate": "2026-02-15",
-      "requestLetterIssued": true,
-      "requestLetterDocNo": "อว 7316/ว 253",
-      "requestLetterDate": "2026-11-11",
-      "companyResponseStatus": "ADVISOR_APPROVED",
-      "companyResponseFileName": "แบบตอบรับนิสิตฝึกงานtest.pdf",
-      "companyResponseFileUrl": "https://res.cloudinary.com/j5ccelrs/image/upload/v1794388940/se_internship/acceptance_forms/1794388937255-____________________test.pdf",
-      "advisorAcceptanceStatus": "APPROVED",
+      "companyName": "ยังไม่ยื่นบริษัท",
+      "requestLetterIssued": false,
+      "companyResponseStatus": "NOT_SENT",
       "dispatchLetterIssued": false,
-      "isLocked": false,
-      "unlockedByAdmin": true,
-      "requestLetterBatchId": "LEGACY-REQ-อว 7316/ว 253|บริษัท กสิกร บิซิเนส-เทคโนโลยี กรุ๊ป (KBTG)"
+      "isLocked": false
     },
     "12": {
       "studentId": 12,
@@ -1199,11 +1191,36 @@
   "studentRoundsMap": {
     "1": {
       "studentId": 1,
-      "currentRound": 1,
-      "currentTerm": "2/2568",
-      "isRound1Completed": false,
-      "historyRounds": [],
-      "isSameCompanyAsRound1": false
+      "currentRound": 2,
+      "currentTerm": "2/2569",
+      "isRound1Completed": true,
+      "historyRounds": [
+        {
+          "round": 1,
+          "term": "2/2568",
+          "internshipWindowId": 9,
+          "academicYear": "2568",
+          "semester": "2",
+          "programType": "COOP",
+          "companyName": "บริษัท ซาฮากริดเทส จำกัด",
+          "position": "Full-Stack Developer",
+          "companyAddress": "20/52 ถนนกรุงศรี เขตบางกระปิ จังหวัด กรุงเทพมหานคร 11000",
+          "province": "กรุงเทพมหานคร",
+          "contactPersonName": "-",
+          "phone": "-",
+          "email": "-",
+          "checklistStatus": "COOP",
+          "requestLetterIssued": true,
+          "companyResponseStatus": "ACCEPTED",
+          "dispatchLetterIssued": true,
+          "coopStatusLabel": "ผ่านการคัดเลือก · ออกหนังสือส่งตัวแล้ว",
+          "coopApplicationId": 6,
+          "coopStatusBefore": "ACCEPTED",
+          "completedAt": "2026-12-04T03:11:48.280Z"
+        }
+      ],
+      "isSameCompanyAsRound1": false,
+      "round1CompletedAt": "2026-12-04T03:11:48.346Z"
     }
   },
   "companyInfoEditUnlocks": {},
