@@ -2670,10 +2670,11 @@ window.deleteAcademicSignature = async function(event) {
 };
 
 // อาจารย์รายวิชาฝึกงานแต่ละสาขา (key = รหัสสาขา เช่น "SE") — ชื่อ/เบอร์ไปอยู่ในหนังสือขอความอนุเคราะห์
-function renderCourseInstructorInputs(map: Record<string, { name?: string; phone?: string }>) {
+// อีเมลไปอยู่ในแบบตอบรับเปล่า ("หรือ ส่งเอกสารมาที่ Email : ...") — src/utils/acceptanceForm.ts
+function renderCourseInstructorInputs(map: Record<string, { name?: string; phone?: string; email?: string }>) {
   const box = document.getElementById('cfg-course-instructors');
   if (!box) return;
-  // การ์ดต่อสาขา: หัวการ์ด (รหัส + ชื่อสาขา + สถานะกรอก) / ช่องชื่ออาจารย์ / ช่องเบอร์โทร
+  // การ์ดต่อสาขา: หัวการ์ด (รหัส + ชื่อสาขา + สถานะกรอก) / ช่องชื่ออาจารย์ / ช่องเบอร์โทร / ช่องอีเมล
   box.innerHTML = getIctMajors().map(m => {
     const v = map[m.code] || {};
     const filled = Boolean((v.name || '').trim());
@@ -2691,6 +2692,10 @@ function renderCourseInstructorInputs(map: Record<string, { name?: string; phone
         <label class="ci-field">
           <span class="material-icons" aria-hidden="true">call</span>
           <input type="tel" class="cfg-ci-phone" maxlength="50" placeholder="เบอร์โทร" aria-label="เบอร์โทร สาขา${escapeHtmlText(m.name)}" value="${escapeHtmlText(v.phone || '')}" />
+        </label>
+        <label class="ci-field" title="พิมพ์ในแบบตอบรับเปล่าของนิสิตสาขานี้">
+          <span class="material-icons" aria-hidden="true">mail</span>
+          <input type="email" class="cfg-ci-email" maxlength="120" placeholder="อีเมลรับแบบตอบรับ" aria-label="อีเมลรับแบบตอบรับ สาขา${escapeHtmlText(m.name)}" value="${escapeHtmlText(v.email || '')}" />
         </label>
       </div>`;
   }).join('');
@@ -2718,13 +2723,14 @@ function updateCourseInstructorCount() {
   el.classList.toggle('is-complete', cards.length > 0 && filled === cards.length);
 }
 
-function collectCourseInstructorInputs(): Record<string, { name: string; phone: string }> {
-  const out: Record<string, { name: string; phone: string }> = {};
+function collectCourseInstructorInputs(): Record<string, { name: string; phone: string; email: string }> {
+  const out: Record<string, { name: string; phone: string; email: string }> = {};
   document.querySelectorAll<HTMLElement>('#cfg-course-instructors [data-major-code]').forEach(row => {
     const code = row.dataset.majorCode || '';
     const name = (row.querySelector('.cfg-ci-name') as HTMLInputElement | null)?.value.trim() || '';
     const phone = (row.querySelector('.cfg-ci-phone') as HTMLInputElement | null)?.value.trim() || '';
-    if (code && (name || phone)) out[code] = { name, phone };
+    const email = (row.querySelector('.cfg-ci-email') as HTMLInputElement | null)?.value.trim() || '';
+    if (code && (name || phone || email)) out[code] = { name, phone, email };
   });
   return out;
 }
@@ -6381,7 +6387,7 @@ window.renderDocumentQueueTable = function() {
             style="background:#EEF2FF; color:#312E81; border:1px solid #C7D2FE; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
             📄 หนังสือขอความอนุเคราะห์
           </button>
-          <a href="/documents/acceptance_form_se.pdf" download="แบบตอบรับการฝึกงาน_มหาวิทยาลัยพะเยา.pdf" target="_blank" rel="noopener"
+          <a href="/api/admin/acceptance-form/blank.pdf?studentId=${d.studentId}" download="แบบตอบรับการฝึกงาน_มหาวิทยาลัยพะเยา.pdf" target="_blank" rel="noopener"
             style="background:#F0FDF4; color:#166534; border:1px solid #BBF7D0; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; text-decoration:none;">
             📥 แบบตอบรับเปล่า
           </a>

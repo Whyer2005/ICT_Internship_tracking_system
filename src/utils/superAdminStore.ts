@@ -300,6 +300,8 @@ export interface SuperAdminState {
 export interface CourseInstructorContact {
   name: string;
   phone: string;
+  /** อีเมลรับแบบตอบรับ — พิมพ์ในแบบตอบรับเปล่าของนิสิตสาขานั้น ("หรือ ส่งเอกสารมาที่ Email : ...") — src/utils/acceptanceForm.ts */
+  email?: string;
 }
 
 export interface ProfileEditUnlock {

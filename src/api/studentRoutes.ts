@@ -16,6 +16,7 @@ import {
 } from "../utils/internshipWindows";
 import { batchesForStudent, getLetterBatch, letterHeaderSnapshot, toBatchStudent } from "../utils/letterBatches";
 import { analyzeAcceptanceForm } from "../utils/acceptanceOcr";
+import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/acceptanceForm";
 import {
   loadSuperAdminState,
   saveSuperAdminState,
@@ -931,6 +932,22 @@ function toStudentAcceptanceView(wf: any, state?: any, student?: any, letterStud
     letterStudents: letterStudents && letterStudents.length > 0 ? letterStudents : fallbackStudent,
   };
 }
+
+// แบบตอบรับเปล่า (PDF) — หัวฟอร์มเป็นสาขานิสิต · อีเมลท้ายกรอบเป็นอีเมลอาจารย์รายวิชาของสาขา (src/utils/acceptanceForm.ts)
+router.get("/acceptance-form/blank.pdf", async (req: Request, res: Response) => {
+  try {
+    const student = await prisma.student.findUnique({ where: { userId: req.session.user!.id }, select: { major: true } });
+    const pdf = await getAcceptanceFormPdf(
+      acceptanceFormOptionsForMajor(loadSuperAdminState().academicConfig.courseInstructors, student?.major)
+    );
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("แบบตอบรับนิสิตฝึกงาน.pdf")}`);
+    res.send(pdf);
+  } catch (err) {
+    console.error("GET /api/student/acceptance-form/blank.pdf error:", err);
+    res.status(500).send("สร้างแบบตอบรับไม่สำเร็จ");
+  }
+});
 
 router.get("/acceptance-form", async (req: Request, res: Response) => {
   try {

@@ -2,6 +2,7 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+import { isGeneratedBlankForm } from "./acceptanceForm";
 
 /**
  * ผลการตรวจแบบตอบรับ/ปฏิเสธ (รองรับทั้ง External Python PaddleOCR Service และ Built-in Node Analyzer)
@@ -246,6 +247,8 @@ function isExactBlankTemplate(fileBuffer: Buffer): boolean {
         return true;
       }
     }
+    // แบบตอบรับเปล่าที่ระบบสร้างให้ (ใส่อีเมลอาจารย์รายวิชาแล้ว — src/utils/acceptanceForm.ts)
+    if (isGeneratedBlankForm(fileBuffer)) return true;
   } catch {
     // ignore
   }

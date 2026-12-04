@@ -2159,7 +2159,7 @@ ${majorOptionsHtml("                    ")}
               <span class="ci-section-icon material-icons" aria-hidden="true">badge</span>
               <div class="ci-section-text">
                 <b>อาจารย์รายวิชาฝึกงาน แยกตามสาขา</b>
-                <small>ชื่อและเบอร์โทรจะแสดงเป็นผู้ประสานงานในหนังสือขอความอนุเคราะห์ของนิสิตสาขานั้น</small>
+                <small>ชื่อและเบอร์โทรจะแสดงเป็นผู้ประสานงานในหนังสือขอความอนุเคราะห์ · อีเมลจะพิมพ์ในแบบตอบรับเปล่าของนิสิตสาขานั้น</small>
               </div>
               <span class="ci-count" id="cfg-course-instructors-count"></span>
             </div>

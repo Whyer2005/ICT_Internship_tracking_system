@@ -25,6 +25,7 @@ import {
   parseCompanySpreadsheet,
 } from "../utils/companyImportParser";
 import { analyzeAcceptanceForm, fetchFileBuffer } from "../utils/acceptanceOcr";
+import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/acceptanceForm";
 import cohortRouter, { getOpenMajorsSummary } from "./cohortRoutes";
 import { adminCoopRouter, buildCoopExportRows, coopSummaryForProfile } from "./coopRoutes";
 import { CV_CATEGORY, CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvCommentError, cvCommentRole, cvState, hasCv, isCommentForOlderFile, uploadedAfterLastComment } from "../utils/cvReview";
@@ -3064,6 +3065,25 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
 });
 
 // 9.1 บันทึกตั้งค่าปีการศึกษา / ภาคการศึกษา / เลขที่หนังสือราชการเริ่มต้น
+// แบบตอบรับเปล่า (PDF) ของนิสิต — หัวฟอร์มเป็นสาขานิสิต · อีเมลท้ายกรอบเป็นอีเมลอาจารย์รายวิชาของสาขา (src/utils/acceptanceForm.ts)
+router.get("/acceptance-form/blank.pdf", async (req: Request, res: Response) => {
+  try {
+    const studentId = parseInt(String(req.query.studentId || ""), 10);
+    const student = Number.isInteger(studentId)
+      ? await prisma.student.findUnique({ where: { id: studentId }, select: { major: true } })
+      : null;
+    const pdf = await getAcceptanceFormPdf(
+      acceptanceFormOptionsForMajor(loadSuperAdminState().academicConfig.courseInstructors, student?.major)
+    );
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("แบบตอบรับการฝึกงาน_มหาวิทยาลัยพะเยา.pdf")}`);
+    res.send(pdf);
+  } catch (err) {
+    console.error("GET /api/admin/acceptance-form/blank.pdf error:", err);
+    res.status(500).send("สร้างแบบตอบรับไม่สำเร็จ");
+  }
+});
+
 router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
@@ -3088,14 +3108,19 @@ router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (r
       if (!courseInstructors || typeof courseInstructors !== "object" || Array.isArray(courseInstructors)) {
         return res.status(400).json({ success: false, message: "รูปแบบข้อมูลอาจารย์รายวิชาไม่ถูกต้อง" });
       }
-      const cleaned: Record<string, { name: string; phone: string }> = {};
+      const cleaned: Record<string, { name: string; phone: string; email: string }> = {};
       for (const [major, v] of Object.entries(courseInstructors as Record<string, any>).slice(0, 30)) {
         // key = รหัสสาขา (เช่น "SE") — รับเฉพาะสาขาที่มีในระบบ
         const key = findMajor(String(major).trim())?.code || "";
         const name = String(v?.name ?? "").trim().slice(0, 200);
         const phone = String(v?.phone ?? "").trim().slice(0, 50);
+        // อีเมลรับแบบตอบรับ (พิมพ์ลงแบบตอบรับเปล่า — src/utils/acceptanceForm.ts)
+        const email = String(v?.email ?? "").trim().slice(0, 120);
         if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
-        if (key && (name || phone)) cleaned[key] = { name, phone };
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return res.status(400).json({ success: false, message: `อีเมลอาจารย์รายวิชาสาขา ${findMajor(key)?.name || key} ไม่ถูกต้อง` });
+        }
+        if (key && (name || phone || email)) cleaned[key] = { name, phone, email };
       }
       state.academicConfig.courseInstructors = cleaned;
     }

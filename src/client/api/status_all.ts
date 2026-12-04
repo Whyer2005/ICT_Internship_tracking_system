@@ -2458,7 +2458,7 @@ function renderStudentAcceptanceCard() {
             <div class="acc-step-caption">ให้บริษัทกรอกรายละเอียดและลงนาม</div>
           </div>
         </div>
-        <a class="acc-btn-outline" href="/documents/acceptance_form_se.pdf" download="แบบตอบรับนิสิตฝึกงาน_SE.pdf" target="_blank" rel="noopener">
+        <a class="acc-btn-outline" href="/api/student/acceptance-form/blank.pdf" download="แบบตอบรับนิสิตฝึกงาน.pdf" target="_blank" rel="noopener">
           <span class="material-icons">download</span>ดาวน์โหลด PDF
         </a>
       </div>
