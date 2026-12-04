@@ -4,6 +4,7 @@ import {
   cleanOrganizer,
   isStudentUploadSource,
   normalizeHttpLink,
+  parseActivityDate,
   studentCanEditTraining,
   trainingEvidenceError,
 } from "../src/utils/trainingEvidence";
@@ -44,4 +45,14 @@ describe("หลักฐานใบรับรองที่นิสิต�
   test("ตัดช่องว่างซ้ำในชื่อผู้จัด", () => {
     assert.equal(cleanOrganizer("  Google   Developer  Group "), "Google Developer Group");
   });
+});
+
+test("parseActivityDate: วันที่ลงกิจกรรม", () => {
+  const today = "2026-12-04";
+  assert.equal(parseActivityDate("2026-12-01", today).date?.toISOString().slice(0, 10), "2026-12-01");
+  assert.equal(parseActivityDate("2026-12-04", today).error, null);
+  assert.equal(parseActivityDate("", today).error, "กรุณาระบุวันที่ลงกิจกรรม");
+  assert.equal(parseActivityDate("2026-02-30", today).error, "รูปแบบวันที่ลงกิจกรรมไม่ถูกต้อง");
+  assert.equal(parseActivityDate("4/12/2569", today).error, "รูปแบบวันที่ลงกิจกรรมไม่ถูกต้อง");
+  assert.equal(parseActivityDate("2026-12-05", today).error, "วันที่ลงกิจกรรมต้องไม่เป็นวันในอนาคต");
 });

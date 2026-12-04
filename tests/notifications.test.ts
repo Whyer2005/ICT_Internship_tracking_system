@@ -24,7 +24,7 @@ import {
 } from "../src/utils/notificationRules";
 
 test("ตัวกรองหน้าการแจ้งเตือน: หมวดตามโรล / สถานะการอ่าน / คำค้น", () => {
-  assert.deepEqual(Object.keys(categoriesFor("COURSE_ADMIN")), ["approval", "document"]);
+  assert.deepEqual(Object.keys(categoriesFor("COURSE_ADMIN")), ["approval", "document", "training"]);
   assert.equal(categoriesFor("STAFF").issue, "แจ้งปัญหา");
   assert.equal(parseCategory("ADVISOR", "cv"), "cv");
   assert.equal(parseCategory("ADVISOR", "deadline"), null); // หมวดของนิสิต อาจารย์เลือกไม่ได้

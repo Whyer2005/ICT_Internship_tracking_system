@@ -38,12 +38,12 @@ import {
 import { studentCoopRouter } from "./coopRoutes";
 import { COOP_FINAL_STATUSES, coopRoundHistoryFields, isCoopRoundFinished } from "../utils/coopPostings";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
-import { cleanOrganizer, isStudentUploadSource, normalizeHttpLink, studentCanEditTraining, trainingEvidenceError } from "../utils/trainingEvidence";
+import { cleanOrganizer, isStudentUploadSource, normalizeHttpLink, parseActivityDate, studentCanEditTraining, trainingEvidenceError } from "../utils/trainingEvidence";
 import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUsers } from "../utils/notifications";
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
-import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
+import { TRAINING_SKILL_LABEL, isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, type TrainingSkillType } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 
@@ -587,6 +587,9 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
     if (evidenceErr) return res.status(400).json({ success: false, message: evidenceErr });
     const certificateLink = normalizeHttpLink(req.body.certificateLink);
     const organizer = cleanOrganizer(req.body.organizer);
+    // วันที่ลงกิจกรรม (บังคับ · ไม่เป็นวันในอนาคต) — อาจารย์เห็นตอนตรวจ
+    const activity = parseActivityDate(req.body.activityDate);
+    if (activity.error) return res.status(400).json({ success: false, message: activity.error });
 
     let certificateFileUrl: string | null = null;
     if (req.file) {
@@ -606,6 +609,7 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
         title: title ? String(title).trim() : `อบรม ${normalizedSkillType === "HARD" ? "Hard" : "Soft"} skill`,
         skillType: normalizedSkillType,
         hours: parseInt(hours, 10),
+        activityDate: activity.date,
         certificateFileUrl,
         certificateLink,
         organizer,
@@ -613,6 +617,17 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
         status: "PENDING",
       },
     });
+
+    // แจ้งอาจารย์รายวิชา (ตามสาขาที่ดูแล): มีชั่วโมงอบรมใหม่รอตรวจ → เปิดหน้าดูข้อมูลนิสิต แท็บชั่วโมงอบรม
+    await notifyCourseAdminsForStudents([student.id], (s) => ({
+      type: "TRAINING_SUBMITTED",
+      category: "training",
+      title: `${s.nameTh} เพิ่มชั่วโมงอบรม รอคุณตรวจ`,
+      message: `${training.title} · ${TRAINING_SKILL_LABEL[training.skillType as TrainingSkillType] || training.skillType} ${training.hours} ชม. · ลงกิจกรรม ${activity.date!.toISOString().slice(0, 10)}`,
+      link: `/admin-student-detail?id=${s.id}&tab=training`,
+      entityType: "TrainingRecord",
+      entityId: training.id,
+    }));
 
     res.json({
       success: true,
@@ -665,6 +680,13 @@ router.put("/trainings/:id", upload.single("certificate"), async (req: Request, 
     if (hours !== undefined && hours !== "" && (!Number.isInteger(Number(hours)) || Number(hours) <= 0)) {
       return res.status(400).json({ success: false, message: "จำนวนชั่วโมงต้องเป็นจำนวนเต็มมากกว่า 0" });
     }
+    // วันที่ลงกิจกรรม: ส่งมา = ตรวจแล้วใช้ค่าใหม่ · ไม่ส่ง = ค่าเดิม (รายการเก่าที่ยังไม่มีวันที่ ต้องกรอก)
+    let activityDate = training.activityDate;
+    if (req.body.activityDate !== undefined || !training.activityDate) {
+      const activity = parseActivityDate(req.body.activityDate);
+      if (activity.error) return res.status(400).json({ success: false, message: activity.error });
+      activityDate = activity.date;
+    }
 
     let certificateFileUrl = training.certificateFileUrl;
     if (req.file) {
@@ -677,6 +699,7 @@ router.put("/trainings/:id", upload.single("certificate"), async (req: Request, 
         title: title ? String(title).trim() : training.title,
         skillType: skillType ? (String(skillType).toLowerCase().includes("hard") ? "HARD" : "SOFT") : training.skillType,
         hours: hours ? parseInt(hours, 10) : training.hours,
+        activityDate,
         organizer: cleanOrganizer(nextOrganizer),
         certificateLink: normalizeHttpLink(nextLink),
         certificateFileUrl,
@@ -687,6 +710,17 @@ router.put("/trainings/:id", upload.single("certificate"), async (req: Request, 
         reviewedAt: null,
       },
     });
+
+    // แก้แล้วกลับเป็นรอตรวจ → แจ้งอาจารย์รายวิชาให้ตรวจใหม่
+    await notifyCourseAdminsForStudents([student.id], (s) => ({
+      type: "TRAINING_SUBMITTED",
+      category: "training",
+      title: `${s.nameTh} แก้ไขชั่วโมงอบรม รอคุณตรวจ`,
+      message: `${updated.title} · ${TRAINING_SKILL_LABEL[updated.skillType as TrainingSkillType] || updated.skillType} ${updated.hours} ชม.${updated.activityDate ? ` · ลงกิจกรรม ${updated.activityDate.toISOString().slice(0, 10)}` : ""}`,
+      link: `/admin-student-detail?id=${s.id}&tab=training`,
+      entityType: "TrainingRecord",
+      entityId: updated.id,
+    }));
 
     res.json({ success: true, message: "แก้ไขข้อมูลสำเร็จ", training: updated });
   } catch (err) {

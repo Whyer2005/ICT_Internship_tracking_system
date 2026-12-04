@@ -23,7 +23,7 @@ export type NotificationCategory = keyof typeof NOTIFICATION_CATEGORIES;
 export const AUDIENCE_CATEGORIES: Record<NotificationAudience, readonly NotificationCategory[]> = {
   STUDENT: ["approval", "document", "training", "cv", "coop", "deadline", "account", "assignment", "issue"],
   ADVISOR: ["approval", "document", "cv", "assignment"],
-  COURSE_ADMIN: ["approval", "document"],
+  COURSE_ADMIN: ["approval", "document", "training"],
   STAFF: ["document", "coop", "issue", "account"],
 };
 

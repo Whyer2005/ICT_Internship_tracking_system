@@ -5,6 +5,7 @@
 // - นิสิตแก้รายการของตัวเองได้เมื่อยังไม่ผ่านการตรวจ (รอตรวจ / ไม่ผ่าน) และต้องกรอกให้ครบก่อนบันทึก
 // ไฟล์นี้ไม่แตะฐานข้อมูล (ทดสอบได้ใน tests/trainingEvidence.test.ts)
 // =====================================================================
+import { todayYmdBangkok } from "./internshipWindowRules";
 
 export const ORGANIZER_MAX = 200;
 export const EVIDENCE_LINK_MAX = 1000;
@@ -48,4 +49,20 @@ export function cleanOrganizer(raw: unknown): string {
 /** นิสิตแก้รายการนี้ได้ไหม: เป็นรายการที่อัปโหลดเอง และยังไม่ผ่านการตรวจ */
 export function studentCanEditTraining(t: { source?: string | null; status: string }): boolean {
   return isStudentUploadSource(t.source) && t.status !== "APPROVED";
+}
+
+/**
+ * วันที่ลงกิจกรรม (YYYY-MM-DD) ที่นิสิตกรอก → Date (เที่ยงคืน UTC สำหรับคอลัมน์ @db.Date)
+ * ต้องเป็นวันที่จริง และไม่เป็นวันในอนาคต (นับตามเวลาไทย)
+ */
+export function parseActivityDate(raw: unknown, today: string = todayYmdBangkok()): { date: Date | null; error: string | null } {
+  const v = String(raw ?? "").trim();
+  if (!v) return { date: null, error: "กรุณาระบุวันที่ลงกิจกรรม" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return { date: null, error: "รูปแบบวันที่ลงกิจกรรมไม่ถูกต้อง" };
+  const date = new Date(`${v}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== v) {
+    return { date: null, error: "รูปแบบวันที่ลงกิจกรรมไม่ถูกต้อง" };
+  }
+  if (v > today) return { date: null, error: "วันที่ลงกิจกรรมต้องไม่เป็นวันในอนาคต" };
+  return { date, error: null };
 }

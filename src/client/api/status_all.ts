@@ -679,6 +679,11 @@ window.openTrainingModal = function(editId) {
       <input id="trn-f-title" class="trn-input" type="text" maxlength="200" placeholder="เช่น Google Cybersecurity Professional Certificate" data-field="title" />
       <div class="trn-field-error" data-error="title"></div>
     </div>
+    <div class="trn-field">
+      <label for="trn-f-date">วันที่ลงกิจกรรม <span class="trn-req">*</span></label>
+      <input id="trn-f-date" class="trn-input" type="date" max="${todayYmdBangkokClient()}" data-field="date" />
+      <div class="trn-field-error" data-error="date"></div>
+    </div>
     <div class="trn-field-grid">
       <div class="trn-field">
         <label for="trn-f-type">ประเภท <span class="trn-req">*</span></label>
@@ -726,10 +731,11 @@ window.openTrainingModal = function(editId) {
     (document.getElementById('trn-f-title') as HTMLInputElement).value = editing.title || '';
     (document.getElementById('trn-f-type') as HTMLSelectElement).value = editing.skillType === 'HARD' ? 'hard' : 'soft';
     (document.getElementById('trn-f-hours') as HTMLInputElement).value = String(editing.hours || '');
+    (document.getElementById('trn-f-date') as HTMLInputElement).value = editing.activityDate ? String(editing.activityDate).slice(0, 10) : '';
     (document.getElementById('trn-f-org') as HTMLInputElement).value = editing.organizer || '';
     (document.getElementById('trn-f-link') as HTMLInputElement).value = editing.certificateLink || '';
     // รายการเก่าที่ยังไม่มีผู้จัด/ลิงก์ -> โชว์ข้อความให้กรอกทันที
-    ['org', 'link'].forEach((k) => trainingModalTouched.add(k));
+    ['org', 'link', 'date'].forEach((k) => trainingModalTouched.add(k));
   }
 
   const root = document.getElementById('trn-modal-root');
@@ -934,8 +940,11 @@ function validateTrainingModal() {
   const hours = Number(hoursRaw);
   const link = (document.getElementById('trn-f-link') as HTMLInputElement)?.value.trim() || '';
   const org = (document.getElementById('trn-f-org') as HTMLInputElement)?.value.trim() || '';
-  const errors = { title: '', type: '', hours: '', org: '', link: '', file: '' };
+  const activityDate = (document.getElementById('trn-f-date') as HTMLInputElement)?.value || '';
+  const errors = { title: '', date: '', type: '', hours: '', org: '', link: '', file: '' };
   if (!title) errors.title = 'กรุณากรอกชื่อคอร์ส';
+  if (!activityDate) errors.date = 'กรุณาระบุวันที่ลงกิจกรรม';
+  else if (activityDate > todayYmdBangkokClient()) errors.date = 'วันที่ลงกิจกรรมต้องไม่เป็นวันในอนาคต';
   // T-03: บังคับหน่วยงานผู้จัด + ลิงก์ (http/https) — API ตรวจซ้ำ
   if (!org) errors.org = 'กรุณากรอกหน่วยงานผู้จัด';
   if (!link) errors.link = 'กรุณากรอกลิงก์ประชาสัมพันธ์ / ลงทะเบียน';
@@ -967,7 +976,7 @@ function validateTrainingModal() {
 }
 
 window.submitTrainingModal = async function() {
-  ['title', 'type', 'hours', 'org', 'link', 'file'].forEach((k) => trainingModalTouched.add(k));
+  ['title', 'date', 'type', 'hours', 'org', 'link', 'file'].forEach((k) => trainingModalTouched.add(k));
   if (!validateTrainingModal()) return;
   const submit = document.getElementById('trn-f-submit') as HTMLButtonElement;
   submit.dataset.busy = '1';
@@ -978,6 +987,7 @@ window.submitTrainingModal = async function() {
     formData.append('hours', (document.getElementById('trn-f-hours') as HTMLInputElement).value.trim());
     formData.append('skillType', (document.getElementById('trn-f-type') as HTMLSelectElement).value);
     formData.append('title', (document.getElementById('trn-f-title') as HTMLInputElement).value.trim());
+    formData.append('activityDate', (document.getElementById('trn-f-date') as HTMLInputElement).value);
     formData.append('organizer', (document.getElementById('trn-f-org') as HTMLInputElement).value.trim());
     formData.append('certificateLink', (document.getElementById('trn-f-link') as HTMLInputElement).value.trim());
     if (trainingModalFile) formData.append('certificate', trainingModalFile);
@@ -1748,6 +1758,15 @@ function formatSubmissionDate(value) {
   const d = new Date(value);
   if (isNaN(d.getTime())) return '';
   return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// วันนี้ (YYYY-MM-DD) ตามเวลาไทย — ตรงกับที่ API ตรวจ (todayYmdBangkok) ไม่ขึ้นกับเขตเวลาเครื่อง
+function todayYmdBangkokClient() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return toDateInputValue(null);
+  }
 }
 
 // แปลงวันที่เป็น YYYY-MM-DD ตามเวลาเครื่อง (ใช้กับ <input type="date">)

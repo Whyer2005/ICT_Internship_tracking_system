@@ -63,10 +63,10 @@
       }
     }
 
-    let dateText = '';
+    let dateText = t.activityDate ? formatRange(t.activityDate) : '';
     let timeText = '';
     const noteDate = note.match(/เมื่อวันที่\s+(\d{4}-\d{2}-\d{2})(?:\s*ถึง\s*(\d{4}-\d{2}-\d{2}))?(?:\s*\((\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\s*น\.\))?/);
-    if (noteDate) {
+    if (noteDate && !t.activityDate) {
       dateText = formatRange(noteDate[1], noteDate[2]);
       if (noteDate[3]) timeText = `${noteDate[3]}–${noteDate[4]} น.`;
     }
@@ -79,6 +79,7 @@
     } else if (isStudentUpload) {
       subParts.push(t.status === 'APPROVED' ? 'อัปโหลดโดยนิสิต · อาจารย์ประจำวิชาอนุมัติแล้ว' : t.status === 'REJECTED' ? 'อัปโหลดโดยนิสิต · ไม่ผ่านการตรวจ' : 'อัปโหลดโดยนิสิต · รออาจารย์ประจำวิชาตรวจ');
       if (String(t.organizer || '').trim()) subParts.push(`ผู้จัด: ${String(t.organizer).trim()}`);
+      // วันที่ลงกิจกรรม: แสดงต่อท้ายในตาราง (ไม่มีคอลัมน์วันที่) · หน้ารายละเอียดมีแถวแยกแล้ว จึงไม่ใส่ใน detailSub
     } else {
       // BASE_IMPORT = ชั่วโมงพื้นฐานจากรายงานสรุปชั่วโมงกิจกรรม (src/utils/baseTrainingHours.ts)
       subParts.push(t.source === 'BASE_IMPORT' ? 'ชั่วโมงพื้นฐาน (รายงานกิจกรรม)' : t.source === 'ADMIN_IMPORT' ? 'อาจารย์ประจำวิชาเพิ่มให้' : 'นำเข้าโดยเจ้าหน้าที่คณะ');
@@ -91,7 +92,9 @@
     const statusKey = t.status === 'APPROVED' ? 'APPROVED' : t.status === 'REJECTED' ? 'REJECTED' : 'PENDING';
     // รายการเก่าที่ยังไม่มีหน่วยงานผู้จัด/ลิงก์ (T-03)
     const missingEvidence = isStudentUpload && (!String(t.organizer || '').trim() || !isHttpLink(t.certificateLink));
-    return { title: title || '-', sub: subParts.join(' · '), dateText: dateText || '-', extraNote, sourceKey, statusKey, isStudentUpload, missingEvidence };
+    const detailSub = subParts.join(' · ');
+    if (isStudentUpload && t.activityDate) subParts.push(`ลงกิจกรรม ${formatRange(t.activityDate)}`);
+    return { title: title || '-', sub: subParts.join(' · '), detailSub, dateText: dateText || '-', extraNote, sourceKey, statusKey, isStudentUpload, missingEvidence };
   }
 
   /** URL รูปของ Certificate: รูปภาพใช้ตรง ๆ, PDF บน Cloudinary → .jpg (หน้าแรก), อื่น ๆ → '' (ใช้ PDF viewer) */
@@ -287,10 +290,10 @@
       </div>`;
     return `
       ${row('ชื่อกิจกรรม', esc(v.title))}
-      ${v.sub ? row('ช่วง / เวลา', esc(v.sub)) : ''}
+      ${v.detailSub ? row('ช่วง / เวลา', esc(v.detailSub)) : ''}
       ${row('ประเภท', esc(window.TrainingRules.label(t.skillType)))}
       ${row('ชั่วโมง', `${Number(t.hours) || 0} ชม.`)}
-      ${row('วันที่', esc(v.dateText))}
+      ${row(t.activityDate ? 'วันที่ลงกิจกรรม' : 'วันที่', esc(v.dateText))}
       ${row('แหล่งที่มา', sourceText)}
       ${row('สถานะ', statusText)}
       ${t.note ? row('หมายเหตุ', esc(t.note)) : ''}
