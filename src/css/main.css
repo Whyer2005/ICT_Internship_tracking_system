@@ -1655,22 +1655,38 @@ html.status-drawer-scroll-lock body {
 
 /* ---- การ์ดสรุป ---- */
 .trn-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.trn-stat { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* สีประจำหมวด: --tone (หลัก), --tone-2 (ปลายไล่สี), --tone-ink (ตัวเลข), --tone-tint (พื้นอ่อน), --tone-line (ขอบ) */
+.trn-stat {
+  --tone: #64748b; --tone-2: #94a3b8; --tone-ink: #334155; --tone-tint: #f8fafc; --tone-line: #e2e8f0;
+  position: relative; overflow: hidden;
+  background: linear-gradient(160deg, var(--tone-tint) 0%, #ffffff 55%);
+  border: 1px solid var(--tone-line); border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px -10px var(--tone);
+  padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.trn-stat::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, var(--tone), var(--tone-2)); }
+.trn-stat:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 12px 24px -12px var(--tone); }
+.trn-stat--indigo { --tone: #6366f1; --tone-2: #a855f7; --tone-ink: #4338ca; --tone-tint: #eef2ff; --tone-line: #c7d2fe; }
+.trn-stat--sky { --tone: #0ea5e9; --tone-2: #06b6d4; --tone-ink: #0369a1; --tone-tint: #e0f2fe; --tone-line: #bae6fd; }
+.trn-stat--green { --tone: #10b981; --tone-2: #22c55e; --tone-ink: #047857; --tone-tint: #dcfce7; --tone-line: #bbf7d0; }
 .trn-stat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.trn-stat-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #334155; min-width: 0; }
-.trn-stat-value { font-size: 30px; font-weight: 700; color: #0f172a; line-height: 1.1; }
-.trn-stat-unit { font-size: 13px; font-weight: 500; color: #64748b; margin-left: 6px; }
+.trn-stat-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #1e293b; min-width: 0; }
+.trn-stat .trn-dot { width: 10px; height: 10px; background: var(--tone); box-shadow: 0 0 0 3px #ffffff, 0 0 0 4.5px var(--tone-line); }
+.trn-stat-value { font-size: 32px; font-weight: 800; color: var(--tone-ink, #0f172a); line-height: 1.1; letter-spacing: -0.5px; }
+.trn-stat-unit { font-size: 13px; font-weight: 500; color: #64748b; margin-left: 6px; letter-spacing: 0; }
 .trn-stat-row { display: flex; justify-content: space-between; font-size: 12px; color: #64748b; }
 .trn-stat-pct { font-weight: 700; }
-.trn-stat-pct--green { color: #16a34a; }
+.trn-stat-pct--green { color: #059669; }
 .trn-stat-pct--indigo { color: #4f46e5; }
 .trn-stat-pct--sky { color: #0284c7; }
-.trn-stat-hint { font-size: 11.5px; color: #94a3b8; }
+.trn-stat-hint { font-size: 11.5px; color: #64748b; }
 .trn-bar { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.trn-stat .trn-bar { height: 10px; background: #ffffff; box-shadow: inset 0 0 0 1px var(--tone-line); }
 .trn-bar-fill { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
-.trn-bar-fill--green { background: #16a34a; }
-.trn-bar-fill--indigo { background: #6366f1; }
-.trn-bar-fill--sky { background: #0ea5e9; }
+.trn-bar-fill--green { background: linear-gradient(90deg, #10b981, #22c55e); }
+.trn-bar-fill--indigo { background: linear-gradient(90deg, #6366f1, #a855f7); }
+.trn-bar-fill--sky { background: linear-gradient(90deg, #0ea5e9, #06b6d4); }
 .trn-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 .trn-dot--green { background: #10b981; }
 .trn-dot--indigo { background: #6366f1; }

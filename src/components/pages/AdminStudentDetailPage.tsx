@@ -286,7 +286,6 @@ ${trainingRulesDataScript()}
                 <p style="margin:2px 0 0 0; font-size:11.5px; color:#E0E7FF;">เกณฑ์ผ่านก่อนออกฝึกงาน: ${TRAINING_CRITERIA_TEXT}</p>
               </div>
             </div>
-            <span id="training-summary-text" class="sd-head-pill"></span>
           </div>
           <div class="card-body">
             <!-- การ์ดสรุปชั่วโมง (เติมโดย admin_student_detail.ts) -->

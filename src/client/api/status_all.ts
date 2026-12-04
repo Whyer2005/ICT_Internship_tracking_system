@@ -491,7 +491,7 @@ function renderTrainingSummary(list) {
   const pct = (v, max) => (max > 0 ? Math.min(100, Math.round((v / max) * 100)) : 0);
   const bar = (v, max, tone) => `<div class="trn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${v}"><span class="trn-bar-fill trn-bar-fill--${tone}" style="width:${Math.min(100, pct(v, max))}%"></span></div>`;
   const skillCard = (label, tone, value, max, hint) => `
-    <div class="trn-stat">
+    <div class="trn-stat trn-stat--${tone}">
       <div class="trn-stat-head">
         <span class="trn-stat-label"><span class="trn-dot trn-dot--${tone}"></span>${label}</span>
         <span class="trn-badge trn-badge--${value >= max ? 'pass' : 'muted'}">${value >= max ? '<span class="material-icons">check</span>ครบเกณฑ์' : `ขาดอีก ${max - value} ชม.`}</span>
