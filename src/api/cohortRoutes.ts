@@ -18,7 +18,9 @@ import {
   cohortAcademicYearError,
   cohortCodeOf,
   computeWindowStatus,
+  isSummerWindow,
   isValidTerm,
+  NO_SUMMER_WINDOW_MESSAGE,
   parseYmd,
   partitionRetestRevert,
   shiftDate,
@@ -96,8 +98,9 @@ function windowFieldsFromBody(body: any) {
 
 function validateWindowData(data: Record<string, any>): string | null {
   if (data.term !== undefined && !isValidTerm(data.term)) {
-    return "รูปแบบรอบเทอมไม่ถูกต้อง (ต้องเป็น เทอม/ปี พ.ศ. เช่น 1/2569 หรือ 3/2569)";
+    return "รูปแบบรอบเทอมไม่ถูกต้อง (ต้องเป็น เทอม/ปี พ.ศ. เช่น 1/2569 หรือ 2/2569)";
   }
+  if (isSummerWindow(data)) return NO_SUMMER_WINDOW_MESSAGE;
   return windowDateOrderError(data);
 }
 
@@ -183,6 +186,7 @@ router.post("/super-admin/cohorts", requireStaffOnly, async (req: Request, res: 
       if (source) {
         const years = parseInt(code, 10) - parseInt(source.code, 10);
         for (const w of source.windows) {
+          if (isSummerWindow(w)) continue; // คณะไม่มีรอบ Summer (BR-03)
           await prisma.internshipWindow.create({
             data: {
               cohortId: cohort.id,

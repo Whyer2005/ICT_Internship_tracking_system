@@ -199,8 +199,17 @@ export function resolveSubmissionWindow<T extends { id: number }>(
   return { window: null, error: "มีรอบออกฝึกเปิดรับมากกว่า 1 รอบ กรุณาเลือกรอบที่ต้องการฝึก" };
 }
 
+/** คณะไม่มีรอบ Summer (BR-03 · CR-039 มติ 2 ธ.ค. 2569) — นิสิตไปฝึกช่วง Summer เองได้ แต่คณะไม่ออกเอกสาร */
+export const NO_SUMMER_WINDOW_MESSAGE =
+  "คณะไม่มีรอบ Summer (เทอม 3) — นิสิตไปฝึกช่วง Summer เองได้ แต่คณะไม่ออกเอกสารให้ (BR-03)";
+
+/** รอบ Summer = เทอม 3/xxxx หรือประเภท SUMMER (ห้ามสร้าง/แก้เป็นรอบแบบนี้) */
+export function isSummerWindow(w: { term?: string | null; termType?: string | null }): boolean {
+  return w.termType === "SUMMER" || /^\s*3\s*\//.test(String(w.term || ""));
+}
+
 /**
- * ข้อความแสดงรอบ เช่น "3/2569 (Summer)"
+ * ข้อความแสดงรอบ เช่น "3/2569 (Summer)" (เหลือไว้แสดงข้อมูลเก่า — สร้างรอบ Summer ใหม่ไม่ได้แล้ว)
  * (ป้าย "ไม่บังคับ" เอาออกไปก่อน เพราะยังไม่มีกติกาผูกกับ isOptional — คอลัมน์ใน DB ยังเก็บไว้)
  */
 export function windowDisplayLabel(w: { term: string; termType: string }): string {

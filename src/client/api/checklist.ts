@@ -1242,7 +1242,7 @@ function renderInternshipWindowBox(compData) {
       <div style="font-size:12px; color:#92400E; margin-bottom:8px;">
         ${compData.isStraggler
           ? 'คุณมีสิทธิ์เลือกรอบออกฝึกที่เปิดอยู่ของรุ่นถัดไปได้'
-          : 'ขณะนี้เปิดรับหลายรอบพร้อมกัน (เช่น Summer และภาคปกติ) — เลือกรอบที่คุณจะออกฝึก'}
+          : 'ขณะนี้เปิดรับหลายรอบพร้อมกัน — เลือกรอบที่คุณจะออกฝึก'}
       </div>
       <select id="internship-window-select" class="input-field" style="width:100%; padding:8px 10px; font-size:13px; border:1px solid #FCD34D; border-radius:10px; background:white;">
         <option value="">-- เลือกรอบออกฝึก --</option>

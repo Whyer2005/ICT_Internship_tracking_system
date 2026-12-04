@@ -7,6 +7,7 @@ import {
   cohortAcademicYearError,
   cohortCodeOf,
   computeWindowStatus,
+  isSummerWindow,
   isValidTerm,
   parseYmd,
   partitionRetestRevert,
@@ -71,6 +72,15 @@ describe("cohort & term helpers", () => {
     assert.ok(termSortKey("3/2568") < termSortKey("1/2569"));
     assert.equal(shiftTerm("2/2568", 1), "2/2569");
     assert.equal(shiftDate(parseYmd("2026-06-01"), 1)?.toISOString().slice(0, 10), "2027-06-01");
+  });
+
+  test("คณะไม่มีรอบ Summer (BR-03): เทอม 3/xxxx หรือประเภท SUMMER = รอบ Summer", () => {
+    assert.ok(isSummerWindow({ term: "3/2569" }));
+    assert.ok(isSummerWindow({ term: " 3 /2569" }));
+    assert.ok(isSummerWindow({ term: "1/2570", termType: "SUMMER" }));
+    assert.ok(!isSummerWindow({ term: "1/2570", termType: "REGULAR" }));
+    assert.ok(!isSummerWindow({ term: "2/2569" }));
+    assert.ok(!isSummerWindow({})); // แก้เฉพาะวันที่ (ไม่ส่งเทอม/ประเภท) ไม่ถูกกัน
   });
 
   test("parseYmd rejects invalid input and Bangkok date is YYYY-MM-DD", () => {

@@ -3113,12 +3113,6 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
       <tr id="${p}-row">
         <td>
           <input type="text" id="${p}-term" value="${escapeHtmlText(w.term)}" ${dis} ${onEdit} class="input-field" style="width:85px; padding:5px 8px !important; font-size:12px; font-weight:700;" />
-          <div style="margin-top:4px; display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <select id="${p}-type" ${dis} ${onEdit} class="input-field" style="width:auto; padding:3px 6px; font-size:11px;">
-              <option value="REGULAR" ${w.termType === 'REGULAR' ? 'selected' : ''}>ภาคปกติ</option>
-              <option value="SUMMER" ${w.termType === 'SUMMER' ? 'selected' : ''}>Summer</option>
-            </select>
-          </div>
         </td>
         <td>
           <div style="display:flex; align-items:center; gap:4px; font-size:11.5px; flex-wrap:wrap;">
@@ -3252,15 +3246,6 @@ window.closeCohortBatchModal = function() {
   if (modal) modal.style.display = 'none';
 };
 
-// พิมพ์รอบเทอม 3/xxxx = Summer อัตโนมัติ (เหมือนปุ่ม "เพิ่มรอบออกฝึกให้สาขานี้")
-window.syncBatchTermType = function() {
-  const term = (document.getElementById('cb-term') as HTMLInputElement | null)?.value.trim() || '';
-  const type = document.getElementById('cb-type') as HTMLSelectElement | null;
-  if (!type) return;
-  if (/^3\s*\//.test(term)) type.value = 'SUMMER';
-  else if (/^[12]\s*\//.test(term)) type.value = 'REGULAR';
-};
-
 // ===== แก้ข้อมูลในตารางรอบ: แถวสีเหลือง + ปุ่ม "บันทึก" โผล่เฉพาะแถวที่แก้ =====
 window.markWindowDirty = function(id: number) {
   dirtyWindowIds.add(id);
@@ -3304,7 +3289,6 @@ function readWindowRow(id: number) {
   const v = (s: string) => (document.getElementById(`win-${id}-${s}`) as HTMLInputElement | null);
   return {
     term: v('term')?.value.trim(),
-    termType: (v('type') as any)?.value,
     openDate: v('open')?.value || '',
     closeDate: v('close')?.value || '',
     internStartDate: v('start')?.value || '',
@@ -3340,14 +3324,12 @@ window.deleteWindow = async function(id: number) {
 };
 
 window.addWindowForMajor = async function(cohortId: number, majorCode: string) {
-  const term = prompt(`เพิ่มรอบออกฝึกให้สาขา ${majorCode}\nระบุรอบเทอม (เทอม/ปี พ.ศ.) เช่น 1/2570 หรือ 3/2569 (Summer):`);
+  const term = prompt(`เพิ่มรอบออกฝึกให้สาขา ${majorCode}\nระบุรอบเทอม (เทอม/ปี พ.ศ.) เช่น 1/2570 หรือ 2/2570\n(คณะไม่มีรอบ Summer)`);
   if (!term) return;
-  const t = term.trim();
   const data = await cohortApi('/api/admin/super-admin/windows', 'POST', {
     cohortId,
     majorCodes: [majorCode],
-    term: t,
-    termType: t.startsWith('3/') ? 'SUMMER' : 'REGULAR',
+    term: term.trim(),
   });
   if (data.success) {
     expandedCohortMajors.add(`${cohortId}:${majorCode}`);
@@ -3385,7 +3367,7 @@ window.saveBatchWindows = async function() {
   }
   if (!confirm(lines.join('\n'))) return;
   // ส่งเฉพาะวันที่ที่กรอก — กันวันเปิด/ปิดยื่นเดิมถูกล้างเมื่อใช้ฟอร์มนี้เติมแค่วันเริ่ม/สิ้นสุดการฝึก
-  const body: any = { cohortId: cohort.id, majorCodes: majors, term, termType: val('cb-type') || 'REGULAR' };
+  const body: any = { cohortId: cohort.id, majorCodes: majors, term };
   const dates: Array<[string, string]> = [['openDate', 'cb-open'], ['closeDate', 'cb-close'], ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end']];
   dates.forEach(([key, id]) => { if (val(id)) body[key] = val(id); });
   const btn = document.getElementById('cohort-batch-confirm') as HTMLButtonElement | null;

@@ -1421,7 +1421,7 @@ ${thaiProvincesDataScript()}
             <span class="material-icons header-icon">lock_open</span>
             <div>
               <h2 class="card-title" style="margin:0;">รอบออกฝึก &amp; ปลดล็อก แยกตามรุ่นและสาขา</h2>
-              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">เลือกรุ่น → กดที่สาขาเพื่อดู/แก้รอบออกฝึก (ปกติ / Summer) และปลดล็อกการยื่นบริษัท</p>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">เลือกรุ่น → กดที่สาขาเพื่อดู/แก้รอบออกฝึก และปลดล็อกการยื่นบริษัท</p>
             </div>
           </div>
           <div id="cohort-header-actions" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
@@ -2945,16 +2945,9 @@ ${majorOptionsHtml("              ")}
         </div>
         <p id="cohort-batch-subtitle" class="cw-modal-sub"></p>
         <div class="cw-form-grid">
-          <label class="cw-field">
+          <label class="cw-field" style="grid-column:1 / -1;">
             <span class="cw-field-label">รอบเทอม <span class="cw-req" aria-hidden="true">*</span></span>
-            <input type="text" id="cb-term" class="input-field" placeholder="เช่น 1/2570" required oninput="window.syncBatchTermType()" />
-          </label>
-          <label class="cw-field">
-            <span class="cw-field-label">ประเภท</span>
-            <select id="cb-type" class="input-field">
-              <option value="REGULAR">ภาคปกติ</option>
-              <option value="SUMMER">Summer</option>
-            </select>
+            <input type="text" id="cb-term" class="input-field" placeholder="เช่น 1/2570 หรือ 2/2570 (คณะไม่มีรอบ Summer)" required />
           </label>
           <label class="cw-field">
             <span class="cw-field-label">เปิดยื่น</span>
