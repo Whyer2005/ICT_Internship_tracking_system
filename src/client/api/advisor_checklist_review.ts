@@ -41,8 +41,10 @@ async function loadStudentChecklistData() {
             backBtn.href = '/admin-dashboard';
             if (backText) backText.textContent = 'กลับไปหน้า Dashboard ภาพรวม';
           } else {
-            backBtn.href = '/advisor-dashboard';
-            if (backText) backText.textContent = 'กลับไปหน้า Dashboard ที่ปรึกษา';
+            // เปิดมาจากคิว "Checklist รอตรวจ" (CR-044) → กลับไปที่คิวเดิม
+            const fromQueue = new URLSearchParams(window.location.search).get('from') === 'queue';
+            backBtn.href = fromQueue ? '/advisor-dashboard?ws=checklist' : '/advisor-dashboard';
+            if (backText) backText.textContent = fromQueue ? 'กลับไปคิว Checklist รอตรวจ' : 'กลับไปหน้า Dashboard ที่ปรึกษา';
           }
         }
       }
@@ -92,6 +94,13 @@ async function loadStudentChecklistData() {
         </div>
       `;
       container.appendChild(banner);
+    }
+
+    // บริษัทที่นิสิตพิมพ์เพิ่มเองและยังไม่อยู่ในฐานข้อมูลกลาง → ชวนไปยืนยันชื่อ / ยุบรวม (CR-042) — โหลดแยก ไม่ให้หน้าช้า
+    if (effectiveCanReview && companies && companies.length > 0) {
+      const newCompanyBanner = document.createElement('div');
+      container.appendChild(newCompanyBanner);
+      showNewCompanyHint(newCompanyBanner, companies.map((c) => c.id));
     }
 
     // 1. ถ้ามีใบตอบรับที่นิสิตอัปโหลดส่งมา ให้อาจารย์ที่ปรึกษาตรวจอนุมัติก่อนส่งให้ Super Admin
@@ -517,6 +526,30 @@ function escapeHtmlText(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+// แถบแจ้ง "บริษัทใหม่ ยังไม่อยู่ในฐานข้อมูลกลาง" ของ Checklist นี้ (CR-042) — กดไปหน้าบริษัทใหม่รอตรวจของอาจารย์ที่ปรึกษา
+async function showNewCompanyHint(el, companyIds) {
+  try {
+    const res = await fetch('/api/advisor/company-review');
+    const data = await res.json();
+    if (!data.success) return;
+    const ids = new Set(companyIds);
+    const names = (data.items || [])
+      .filter((item) => (item.students || []).some((r) => (r.companyIds || []).some((id) => ids.has(id))))
+      .map((item) => item.name);
+    if (names.length === 0) return;
+    el.setAttribute('style', 'margin-bottom:24px; padding:14px 18px; border:1px solid #BFDBFE; border-radius:16px; background:#EFF6FF; color:#1E3A8A; display:flex; align-items:center; gap:12px; flex-wrap:wrap;');
+    el.innerHTML = `
+      <span class="material-icons" style="color:#2563EB;" aria-hidden="true">domain_add</span>
+      <div style="flex:1; min-width:220px; font-size:13.5px; line-height:1.6;">
+        <strong>บริษัทใหม่ ยังไม่อยู่ในฐานข้อมูลกลาง:</strong> ${names.map((n) => `"${escapeHtmlText(n)}"`).join(', ')}<br>
+        ยืนยันชื่อ (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้ว ได้ที่เมนู "บริษัทใหม่รอตรวจ"
+      </div>
+      <a href="/advisor-dashboard?ws=companies" style="padding:8px 14px; border-radius:10px; background:#4338CA; color:#FFFFFF; font-size:13px; font-weight:700; text-decoration:none; white-space:nowrap;">ไปตรวจบริษัทใหม่</a>`;
+  } catch (err) {
+    console.error('Load new company hint error:', err);
+  }
 }
 
 function renderAcceptanceReviewCard(wf, canReview) {

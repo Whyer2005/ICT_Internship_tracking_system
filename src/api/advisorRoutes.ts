@@ -5,9 +5,30 @@ import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPa
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { systemStatusText } from "../utils/notInterning";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
-import { CV_STATE_LABEL, cvState, hasCv, uploadedAfterLastComment } from "../utils/cvReview";
+import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, cvState, hasCv, isCommentForOlderFile, uploadedAfterLastComment } from "../utils/cvReview";
+import type { CvCommentRole } from "../utils/cvReview";
+import {
+  REVIEW_RECENT_DAYS,
+  acceptanceQueueTab,
+  acceptanceReviewBlockReason,
+  checklistQueueTab,
+  cvQueueTab,
+  isWithinRecentDays,
+} from "../utils/reviewQueue";
 import requireAdvisor from "../auth/requireAdvisor";
 import { loadSuperAdminState, saveSuperAdminState, getStudentRoundState } from "../utils/superAdminStore";
+import type { MasterCompanyRecord, SuperAdminState } from "../utils/superAdminStore";
+import {
+  buildCompanyReviewItems,
+  cleanCompanyName,
+  editableRows,
+  isNameStillUsed,
+  mergeTargetCompanies,
+  undoBlockReason,
+  validateConfirmName,
+} from "../utils/companyReview";
+import type { CompanyReviewItem } from "../utils/companyReview";
+import { undoCompanyMerge } from "../utils/companyMergeDb";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { checklistResultPayload, docWorkflowPayload, placementResultPayload, withNote } from "../utils/notificationRules";
 
@@ -171,6 +192,10 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     let pendingChecklistCount = 0;
     let pendingPlacementCount = 0;
     let mismatchedPlacementCount = 0;
+    // ตัวเลขงานค้างบนแถบเมนูด้านซ้าย (CR-041)
+    let pendingAcceptanceCount = 0;
+    let cvWaitingCount = 0;
+    const summaryState = loadSuperAdminState();
 
     students.forEach((s) => {
       const cStatus = getStudentChecklistStatus(s);
@@ -188,7 +213,29 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       if (s.placement && !checkPlacementMatchesChecklist(s.placement, s.companies || [])) {
         mismatchedPlacementCount++;
       }
+      if (summaryState.docWorkflowMap[String(s.id)]?.companyResponseStatus === "WAITING_ADVISOR_APPROVAL") {
+        pendingAcceptanceCount++;
+      }
+      if (cvState(s.cv) === "WAITING") cvWaitingCount++;
     });
+
+    // บริษัทใหม่รอตรวจ (CR-042) — เฉพาะโหมดอาจารย์ที่ปรึกษา
+    const pendingCompanyCount = isSupervisorMode
+      ? 0
+      : buildCompanyReviewItems(
+          students.map((s) => ({
+            id: s.id,
+            studentCode: s.studentCode,
+            nameTh: s.nameTh,
+            companies: (s.companies || []).map((c) => ({ id: c.id, name: c.name, checklistStatus: String(c.checklistStatus) })),
+            placement: s.placement
+              ? { id: s.placement.id, companyNameTh: s.placement.companyNameTh, status: String(s.placement.status) }
+              : null,
+          })),
+          summaryState.companyMasterData,
+          summaryState.docWorkflowMap,
+          summaryState.dismissedCompanyNames || []
+        ).length;
 
     res.json({
       success: true,
@@ -199,6 +246,9 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       pendingChecklistCount,
       pendingPlacementCount,
       mismatchedPlacementCount,
+      pendingAcceptanceCount,
+      cvWaitingCount,
+      pendingCompanyCount,
     });
   } catch (err) {
     console.error("GET /api/advisor/dashboard-summary error:", err);
@@ -427,10 +477,17 @@ router.get("/students", async (req: Request, res: Response) => {
         case "checklist_passed":
           mapped = mapped.filter((s) => s.checklistStatusCode === "APPROVED");
           break;
+        // รอตรวจ = มีบริษัทที่ยื่นแล้วรออาจารย์ตรวจ (ตรงกับตัวเลขบนการ์ด/เมนู) · ไม่ผ่าน = ทุกบริษัทไม่ผ่าน
         case "checklist_pending":
+          mapped = mapped.filter((s) => s.hasPendingChecklist);
+          break;
         case "checklist_rejected":
         case "checklist_failed":
-          mapped = mapped.filter((s) => s.checklistStatusCode !== "APPROVED");
+          mapped = mapped.filter((s) => s.checklistStatusCode === "REJECTED");
+          break;
+        // แบบตอบรับที่นิสิตอัปโหลดแล้ว รออาจารย์ที่ปรึกษาตรวจ (CR-041)
+        case "acceptance_waiting":
+          mapped = mapped.filter((s) => s.acceptanceStatus === "WAITING_ADVISOR_APPROVAL");
           break;
         case "placement_approved":
           mapped = mapped.filter((s) => s.placementStatus === "APPROVED");
@@ -971,6 +1028,416 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
 });
 
 // ==========================================
+// 5.2 ตรวจบริษัทที่นิสิตในที่ปรึกษาเพิ่มใหม่ (CR-042 · BR-35 · ตรรกะ src/utils/companyReview.ts)
+// อาจารย์ที่ปรึกษา: ยืนยันชื่อ (แก้ตัวสะกดได้) / ยุบรวมกับบริษัทเดิม / ย้อนกลับการยุบรวมของตัวเอง
+// แก้ข้อมูลอื่นในฐานข้อมูลบริษัทกลางไม่ได้ · ทำได้เฉพาะแถวของนิสิตในที่ปรึกษาตัวเองที่ยังไม่ออกหนังสือ
+// ==========================================
+function isAdvisorActiveRole(req: Request): boolean {
+  const activeRole = req.session.user?.activeRole || req.session.user?.role;
+  return activeRole === "ADVISOR";
+}
+
+const COMPANY_REVIEW_FORBIDDEN = "เฉพาะอาจารย์ที่ปรึกษา (ไม่ใช่โหมดอาจารย์นิเทศก์) เท่านั้นที่ตรวจบริษัทใหม่ได้";
+
+async function loadOwnCompanyReview(advisorStaffId: number, state: SuperAdminState) {
+  const students = await prisma.student.findMany({
+    where: { advisorId: advisorStaffId, isDropped: false },
+    select: {
+      id: true,
+      studentCode: true,
+      nameTh: true,
+      companies: { select: { id: true, name: true, checklistStatus: true } },
+      placement: {
+        select: {
+          id: true,
+          companyNameTh: true,
+          status: true,
+          province: true,
+          companyAddress: true,
+          contactPersonName: true,
+          companyPhone1: true,
+          companyEmail: true,
+          position: true,
+        },
+      },
+    },
+  });
+  const items = buildCompanyReviewItems(
+    students.map((s) => ({
+      id: s.id,
+      studentCode: s.studentCode,
+      nameTh: s.nameTh,
+      companies: s.companies.map((c) => ({ id: c.id, name: c.name, checklistStatus: String(c.checklistStatus) })),
+      placement: s.placement
+        ? { id: s.placement.id, companyNameTh: s.placement.companyNameTh, status: String(s.placement.status) }
+        : null,
+    })),
+    state.companyMasterData,
+    state.docWorkflowMap,
+    state.dismissedCompanyNames || []
+  );
+  return { items, students };
+}
+
+/** ชื่อบริษัททุกแถวในระบบ (Checklist + ที่ฝึกงาน) — ใช้ตัดสินว่ายังมีนิสิตคนอื่นใช้ชื่อเดิมอยู่ไหม */
+async function allUsedCompanyNames(): Promise<string[]> {
+  const [companies, placements] = await Promise.all([
+    prisma.company.findMany({ select: { name: true } }),
+    prisma.internshipPlacement.findMany({ select: { companyNameTh: true } }),
+  ]);
+  return [...companies.map((c) => c.name), ...placements.map((p) => p.companyNameTh || "")];
+}
+
+function reviewItemPayload(item: CompanyReviewItem) {
+  return {
+    key: item.key,
+    name: item.name,
+    province: item.pending?.province || "",
+    address: item.pending?.address || "",
+    submittedByStudentName: item.pending?.submittedByStudentName || "",
+    students: item.students,
+    editableCount: item.students.filter((r) => !r.letterIssued).length,
+  };
+}
+
+router.get("/company-review", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
+    const advisorStaffId = req.staff!.id;
+    const state = loadSuperAdminState();
+    const { items } = await loadOwnCompanyReview(advisorStaffId, state);
+    const actor = { role: "ADVISOR" as const, staffId: advisorStaffId };
+    const logs = (state.companyMergeLogs || [])
+      .filter((l) => l.byRole === "ADVISOR" && l.byStaffId === advisorStaffId)
+      .slice(0, 50)
+      .map((l) => ({
+        id: l.id,
+        mergedAt: l.mergedAt,
+        fromName: l.fromName,
+        targetName: l.targetName,
+        studentCount: l.studentIds.length,
+        undoneAt: l.undoneAt || null,
+        undoBlockReason: undoBlockReason(l, state.docWorkflowMap, actor),
+      }));
+    res.json({
+      success: true,
+      items: items.map(reviewItemPayload),
+      targets: mergeTargetCompanies(state.companyMasterData).map((c) => ({
+        id: c.id,
+        nameTh: c.nameTh,
+        nameEn: c.nameEn && c.nameEn !== "-" ? c.nameEn : "",
+        province: c.province && c.province !== "-" ? c.province : "",
+      })),
+      logs,
+    });
+  } catch (err) {
+    console.error("GET /api/advisor/company-review error:", err);
+    res.status(500).json({ success: false, message: "ดึงรายการบริษัทใหม่ไม่สำเร็จ" });
+  }
+});
+
+// ยืนยันชื่อบริษัท (แก้ตัวสะกดได้) → เข้าฐานข้อมูลกลางเป็น "ยืนยันแล้ว"
+router.post("/company-review/confirm", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
+    const advisorStaffId = req.staff!.id;
+    const key = String(req.body?.key || "");
+    const state = loadSuperAdminState();
+    const { items, students } = await loadOwnCompanyReview(advisorStaffId, state);
+    const item = items.find((i) => i.key === key);
+    if (!item) {
+      return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้ในรายการรอตรวจของนิสิตในที่ปรึกษา (อาจถูกตรวจไปแล้ว)" });
+    }
+
+    const error = validateConfirmName(req.body?.nameTh, item.key, state.companyMasterData);
+    if (error) return res.status(400).json({ success: false, message: error });
+    const finalName = cleanCompanyName(req.body.nameTh);
+    const renamed = finalName !== item.name;
+    const rows = editableRows(item);
+
+    if (renamed) {
+      await prisma.company.updateMany({ where: { id: { in: rows.companyIds } }, data: { name: finalName } });
+      await prisma.internshipPlacement.updateMany({ where: { id: { in: rows.placementIds } }, data: { companyNameTh: finalName } });
+    }
+
+    const nowIso = new Date().toISOString();
+    const verifiedBy = {
+      verifiedAt: nowIso,
+      verifiedByRole: "ADVISOR" as const,
+      verifiedByName: req.staff?.name || "อาจารย์ที่ปรึกษา",
+    };
+    const oldNameStillUsed = renamed && isNameStillUsed(item.name, await allUsedCompanyNames());
+    const pending = item.pending ? state.companyMasterData.find((c) => c.id === item.pending!.id) : undefined;
+
+    if (pending && !oldNameStillUsed) {
+      // แปลงรายการรอตรวจเป็นบริษัทที่ยืนยันแล้ว
+      pending.nameTh = finalName;
+      pending.status = "VERIFIED";
+      Object.assign(pending, verifiedBy);
+    } else {
+      // ไม่มีรายการรอตรวจ หรือยังมีนิสิตคนอื่นใช้ชื่อเดิม (เก็บรายการรอตรวจไว้ให้อาจารย์ของนิสิตคนนั้นยุบรวมต่อ) → สร้างรายการใหม่
+      const plc = students.find((s) => rows.studentIds.includes(s.id) && s.placement)?.placement;
+      state.companyMasterData.unshift({
+        id: `COMP-ADV-${Date.now().toString(36)}`,
+        nameTh: finalName,
+        nameEn: pending?.nameEn || "-",
+        province: pending?.province || plc?.province || "รอระบุจังหวัด",
+        address: pending?.address || plc?.companyAddress || "รอตรวจสอบที่อยู่จากนิสิต",
+        hrContactName: pending?.hrContactName || plc?.contactPersonName || "-",
+        hrPhone: pending?.hrPhone || plc?.companyPhone1 || "-",
+        hrEmail: pending?.hrEmail || plc?.companyEmail || "-",
+        recommendedPositions: pending?.recommendedPositions || plc?.position || "นักศึกษาฝึกงาน / สหกิจศึกษา",
+        status: "VERIFIED",
+        createdAt: nowIso,
+        ...verifiedBy,
+      });
+    }
+    saveSuperAdminState(state);
+
+    const skipped = item.students.length - rows.studentIds.length;
+    res.json({
+      success: true,
+      message:
+        `ยืนยัน "${finalName}" เข้าฐานข้อมูลบริษัทกลางแล้ว` +
+        (renamed && skipped > 0 ? ` (ไม่ได้เปลี่ยนชื่อของนิสิต ${skipped} คนที่ออกหนังสือแล้ว)` : ""),
+    });
+  } catch (err) {
+    console.error("POST /api/advisor/company-review/confirm error:", err);
+    res.status(500).json({ success: false, message: "ยืนยันบริษัทไม่สำเร็จ" });
+  }
+});
+
+// ยุบรวมชื่อที่นิสิตพิมพ์เข้ากับบริษัทเดิมในฐานข้อมูลกลาง (เฉพาะแถวของนิสิตในที่ปรึกษาตัวเอง)
+router.post("/company-review/merge", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
+    const advisorStaffId = req.staff!.id;
+    const key = String(req.body?.key || "");
+    const targetId = String(req.body?.targetCompanyId || "");
+    const state = loadSuperAdminState();
+    const { items } = await loadOwnCompanyReview(advisorStaffId, state);
+    const item = items.find((i) => i.key === key);
+    if (!item) {
+      return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้ในรายการรอตรวจของนิสิตในที่ปรึกษา (อาจถูกตรวจไปแล้ว)" });
+    }
+    const target = mergeTargetCompanies(state.companyMasterData).find((c) => c.id === targetId);
+    if (!target) return res.status(400).json({ success: false, message: "กรุณาเลือกบริษัทปลายทางจากฐานข้อมูลกลาง" });
+
+    const rows = editableRows(item);
+    if (rows.studentIds.length === 0) {
+      return res.status(400).json({ success: false, message: "นิสิตทุกคนที่ใช้ชื่อนี้ออกหนังสือขอความอนุเคราะห์แล้ว ยุบรวมไม่ได้" });
+    }
+    await prisma.company.updateMany({ where: { id: { in: rows.companyIds } }, data: { name: target.nameTh } });
+    await prisma.internshipPlacement.updateMany({ where: { id: { in: rows.placementIds } }, data: { companyNameTh: target.nameTh } });
+
+    // ลบรายการรอตรวจเมื่อไม่มีใครใช้ชื่อเดิมแล้ว (เก็บสำเนาไว้ใน log เพื่อย้อนกลับ)
+    let removedPending: MasterCompanyRecord | null = null;
+    if (item.pending && !isNameStillUsed(item.name, await allUsedCompanyNames())) {
+      removedPending = state.companyMasterData.find((c) => c.id === item.pending!.id) || null;
+      state.companyMasterData = state.companyMasterData.filter((c) => c.id !== item.pending!.id);
+    }
+    state.companyMergeLogs = state.companyMergeLogs || [];
+    state.companyMergeLogs.unshift({
+      id: `MRG-${Date.now().toString(36)}`,
+      mergedAt: new Date().toISOString(),
+      byRole: "ADVISOR",
+      byStaffId: advisorStaffId,
+      byName: req.staff?.name || "อาจารย์ที่ปรึกษา",
+      fromName: item.name,
+      targetId: target.id,
+      targetName: target.nameTh,
+      companyIds: rows.companyIds,
+      placementIds: rows.placementIds,
+      studentIds: rows.studentIds,
+      removedPending,
+    });
+    saveSuperAdminState(state);
+
+    const skipped = item.students.length - rows.studentIds.length;
+    res.json({
+      success: true,
+      message:
+        `ยุบรวม "${item.name}" เข้ากับ "${target.nameTh}" แล้ว (นิสิต ${rows.studentIds.length} คน)` +
+        (skipped > 0 ? ` · ข้ามนิสิต ${skipped} คนที่ออกหนังสือแล้ว` : "") +
+        ` — ถ้ายุบผิด กด "ย้อนกลับ" ได้ในประวัติการยุบรวม`,
+    });
+  } catch (err) {
+    console.error("POST /api/advisor/company-review/merge error:", err);
+    res.status(500).json({ success: false, message: "ยุบรวมไม่สำเร็จ" });
+  }
+});
+
+// ย้อนกลับการยุบรวมของตัวเอง (ก่อนออกหนังสือขอความอนุเคราะห์)
+router.post("/company-merges/:id/undo", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
+    const state = loadSuperAdminState();
+    const log = (state.companyMergeLogs || []).find((l) => l.id === req.params.id);
+    if (!log) return res.status(404).json({ success: false, message: "ไม่พบประวัติการยุบรวมนี้" });
+    const blocked = undoBlockReason(log, state.docWorkflowMap, { role: "ADVISOR", staffId: req.staff!.id });
+    if (blocked) return res.status(400).json({ success: false, message: blocked });
+
+    await undoCompanyMerge(log, state, req.staff?.name || "อาจารย์ที่ปรึกษา");
+    saveSuperAdminState(state);
+    res.json({ success: true, message: `ย้อนกลับแล้ว — ชื่อบริษัทของนิสิตกลับเป็น "${log.fromName}" (รอตรวจอีกครั้ง)` });
+  } catch (err) {
+    console.error("POST /api/advisor/company-merges/:id/undo error:", err);
+    res.status(500).json({ success: false, message: "ย้อนกลับไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
+// 5.3 คิวงานค้างของอาจารย์ที่ปรึกษา (CR-044): CV รอคอมเมนต์ · แบบตอบรับรอตรวจ · Checklist รอตรวจ
+//     แต่ละคิวมีแท็บ "รอตรวจ" และ "ตรวจล่าสุด" (REVIEW_RECENT_DAYS วัน) · เฉพาะนิสิตในที่ปรึกษาของตัวเอง
+// ==========================================
+const REVIEW_QUEUE_FORBIDDEN = "เฉพาะอาจารย์ที่ปรึกษา (ไม่ใช่โหมดอาจารย์นิเทศก์) เท่านั้นที่ใช้คิวตรวจได้";
+
+const queueTimeOf = (v: Date | string | null | undefined): number => {
+  const t = v ? new Date(v).getTime() : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
+
+/** รอตรวจ: รอนานสุดก่อน · ตรวจล่าสุด: ล่าสุดก่อน */
+function sortQueue<T extends { tab: string; pendingSince: number; reviewedAt: number }>(items: T[]): T[] {
+  return items.sort((a, b) => {
+    if (a.tab !== b.tab) return a.tab === "pending" ? -1 : 1;
+    return a.tab === "pending" ? a.pendingSince - b.pendingSince : b.reviewedAt - a.reviewedAt;
+  });
+}
+
+router.get("/review-queues", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: REVIEW_QUEUE_FORBIDDEN });
+    const advisorStaffId = req.staff!.id;
+    const myUserId = req.session.user!.id;
+    const now = new Date();
+    const state = loadSuperAdminState();
+    const students = await prisma.student.findMany({
+      where: { advisorId: advisorStaffId, isDropped: false },
+      select: {
+        id: true,
+        studentCode: true,
+        nameTh: true,
+        major: true,
+        cv: { select: { fileUrl: true, fileName: true, uploadedAt: true, lastCommentAt: true } },
+        cvComments: {
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          select: { id: true, authorUserId: true, authorName: true, authorRole: true, message: true, createdAt: true, cvUploadedAt: true },
+        },
+        companies: { select: { id: true, name: true, checklistStatus: true, checklistNote: true, reviewedAt: true, createdAt: true } },
+      },
+      orderBy: { studentCode: "asc" },
+    });
+
+    const cv: any[] = [];
+    const acceptance: any[] = [];
+    const checklist: any[] = [];
+    for (const s of students) {
+      const who = { id: s.id, studentCode: s.studentCode, nameTh: s.nameTh, major: s.major };
+
+      const cvTab = cvQueueTab(s.cv, now);
+      if (cvTab && s.cv) {
+        cv.push({
+          tab: cvTab,
+          pendingSince: queueTimeOf(s.cv.uploadedAt),
+          reviewedAt: queueTimeOf(s.cv.lastCommentAt),
+          student: who,
+          cv: {
+            fileUrl: s.cv.fileUrl,
+            fileName: s.cv.fileName,
+            uploadedAt: s.cv.uploadedAt,
+            lastCommentAt: s.cv.lastCommentAt,
+            reuploaded: uploadedAfterLastComment(s.cv),
+          },
+          comments: s.cvComments.map((c) => ({
+            id: c.id,
+            authorName: c.authorName,
+            roleLabel: CV_COMMENT_ROLE_LABEL[c.authorRole as CvCommentRole] || "อาจารย์",
+            message: c.message,
+            createdAt: c.createdAt,
+            mine: c.authorUserId === myUserId,
+            forOlderFile: isCommentForOlderFile(c.cvUploadedAt, s.cv?.uploadedAt),
+          })),
+        });
+      }
+
+      const wf = state.docWorkflowMap[String(s.id)];
+      const accTab = acceptanceQueueTab(wf, now);
+      if (accTab && wf) {
+        acceptance.push({
+          tab: accTab,
+          pendingSince: queueTimeOf(wf.companyResponseUploadedAt),
+          reviewedAt: queueTimeOf(wf.advisorAcceptanceReviewedAt),
+          student: who,
+          companyName: wf.companyName || "",
+          fileName: wf.companyResponseFileName || "",
+          fileUrl: wf.companyResponseFileUrl || "",
+          uploadedAt: wf.companyResponseUploadedAt || null,
+          status: wf.companyResponseStatus,
+          reviewedAtIso: wf.advisorAcceptanceReviewedAt || null,
+          reviewedBy: wf.advisorAcceptanceReviewedBy || "",
+          note: accTab === "recent" ? wf.advisorAcceptanceNote || "" : "",
+          canChange: acceptanceReviewBlockReason(wf.companyResponseStatus, "REJECTED") === null,
+        });
+      }
+      // ไม่อนุมัติแล้ว = ย้ายเข้าประวัติ (Archive) — แสดงในตรวจล่าสุดแบบอ่านอย่างเดียว
+      for (const a of state.archivedApplications) {
+        if (a.studentId !== s.id || a.reason !== "ADVISOR_REJECTED" || !isWithinRecentDays(a.archivedAt, now)) continue;
+        acceptance.push({
+          tab: "recent",
+          pendingSince: 0,
+          reviewedAt: queueTimeOf(a.archivedAt),
+          student: who,
+          companyName: a.companyName || "",
+          fileName: a.fileName || "",
+          fileUrl: a.fileUrl || "",
+          uploadedAt: null,
+          status: "REJECTED",
+          reviewedAtIso: a.archivedAt,
+          reviewedBy: "",
+          note: a.note || "",
+          canChange: false,
+        });
+      }
+
+      const companies = s.companies
+        .map((c) => ({ ...c, tab: checklistQueueTab(c, now) }))
+        .filter((c) => c.tab);
+      for (const tab of ["pending", "recent"] as const) {
+        const inTab = companies.filter((c) => c.tab === tab);
+        if (!inTab.length) continue;
+        checklist.push({
+          tab,
+          pendingSince: Math.min(...inTab.map((c) => queueTimeOf(c.createdAt))),
+          reviewedAt: Math.max(...inTab.map((c) => queueTimeOf(c.reviewedAt))),
+          student: who,
+          companies: inTab.map((c) => ({
+            id: c.id,
+            name: c.name,
+            status: c.checklistStatus,
+            note: c.checklistNote || "",
+            submittedAt: c.createdAt,
+            reviewedAt: c.reviewedAt,
+          })),
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      recentDays: REVIEW_RECENT_DAYS,
+      cv: sortQueue(cv),
+      acceptance: sortQueue(acceptance),
+      checklist: sortQueue(checklist),
+    });
+  } catch (err) {
+    console.error("GET /api/advisor/review-queues error:", err);
+    res.status(500).json({ success: false, message: "โหลดคิวตรวจไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
 // 6. Export ข้อมูลนิสิตแบบละเอียด (สำหรับ CSV)
 // ==========================================
 router.get("/export", async (req: Request, res: Response) => {
@@ -1304,6 +1771,11 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
     const wf = state.docWorkflowMap[wfKey];
     if (!wf || !wf.companyResponseFileUrl) {
       return res.status(400).json({ success: false, message: "ไม่พบไฟล์แบบตอบรับของนิสิต" });
+    }
+    // เปลี่ยนผลได้จนกว่าเจ้าหน้าที่จะยืนยัน (CR-044 · src/utils/reviewQueue.ts)
+    const reviewBlock = acceptanceReviewBlockReason(wf.companyResponseStatus, status === "APPROVED" ? "APPROVED" : "REJECTED");
+    if (reviewBlock) {
+      return res.status(400).json({ success: false, message: reviewBlock });
     }
 
     if (status === "APPROVED") {

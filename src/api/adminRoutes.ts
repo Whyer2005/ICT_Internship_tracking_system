@@ -3,6 +3,8 @@ import multer from "multer";
 import prisma from "../db";
 import requireAdmin from "../auth/requireAdmin";
 import { isStaffRequest, requireStaffOnly } from "../auth/requireStaffOnly";
+import { undoBlockReason } from "../utils/companyReview";
+import { undoCompanyMerge } from "../utils/companyMergeDb";
 import { parseStudentSpreadsheet, parseCheckInSpreadsheet } from "../utils/studentImportParser";
 import {
   loadSuperAdminState,
@@ -56,6 +58,7 @@ import {
 } from "../utils/trainingHours";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
+import { REVIEW_RECENT_DAYS, buildTrainingQueue, countStudentsWithPendingTraining } from "../utils/reviewQueue";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
@@ -121,6 +124,9 @@ router.use(requireAdmin);
 
 // งานเอกสารราชการ / ตั้งค่าหนังสือ = งานของเจ้าหน้าที่ฝ่ายฝึกงานคนเดียว (Role Matrix ง.) — อาจารย์ประจำวิชาดูสถานะได้ แต่สั่งทำไม่ได้
 const requireDocumentStaff = requireStaffOnly("เฉพาะเจ้าหน้าที่ฝ่ายฝึกงาน (Staff) เท่านั้นที่ออกหนังสือ / บันทึกผลแบบตอบรับ / ล็อกเอกสารได้");
+// ฐานข้อมูลบริษัทกลาง: เพิ่ม/แก้/ลบ/นำเข้า/ยืนยัน/ยุบรวม เป็นงานเจ้าหน้าที่ — อาจารย์ประจำวิชาดูอย่างเดียว (CR-041)
+// อาจารย์ที่ปรึกษาตรวจบริษัทใหม่ของนิสิตในที่ปรึกษาผ่าน /api/advisor/company-review (CR-042)
+const requireCompanyStaff = requireStaffOnly("เฉพาะเจ้าหน้าที่ฝ่ายฝึกงาน (Staff) เท่านั้นที่แก้ไขฐานข้อมูลบริษัทกลางได้");
 const requireLetterSettingsStaff = requireStaffOnly("เฉพาะเจ้าหน้าที่ฝ่ายฝึกงาน (Staff) เท่านั้นที่ตั้งค่าหนังสือราชการ (เลขที่หนังสือ / ผู้ลงนาม / ลายเซ็น) ได้");
 
 // รุ่น & รอบออกฝึก (หน้า "รอบฝึกงาน & ปลดล็อก")
@@ -461,6 +467,11 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     const totalDropped = droppedStudents.length;
     // แท็บ "ยังไม่ไปฝึกงาน" (BR-58) — นับรวมอยู่ใน totalStudents ด้วย
     const totalNotInterning = activeStudents.filter((s) => s.notInterning).length;
+    // เมนู "ชั่วโมงอบรมรออนุมัติ" ของอาจารย์ประจำวิชา (CR-041/043) — นับเหมือนแท็บ "รอตรวจ" ของคิว
+    // (นิสิตทุกคนในขอบเขต ไม่ขึ้นกับตัวกรองรุ่น/ภาคเรียนของหน้าภาพรวม)
+    const pendingTrainingCount = countStudentsWithPendingTraining(
+      filterStudentsByScope(allStudentsRaw, req).filter((s) => !s.isDropped)
+    );
 
     // --- กราฟ 1: สถานะความพร้อม ---
     const readinessStats: Record<string, number> = {
@@ -599,6 +610,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       totalStudents,
       totalDropped,
       totalNotInterning,
+      pendingTrainingCount,
       studentsWithAdvisor,
       studentsWithoutAdvisor,
       readinessStats,
@@ -682,6 +694,7 @@ router.get("/students", async (req: Request, res: Response) => {
         statusCategory: cats.statusCategory,
         activeStatus,
         trainingCategory: cats.trainingCategory,
+        hasPendingTraining: cats.hasPendingTraining, // มีชั่วโมงอบรมรออาจารย์ประจำวิชาอนุมัติ (เมนูด้านซ้าย · CR-041)
         cvCategory: cats.cvCategory,
         placementCategory: cats.placementCategory,
         readinessCategory: cats.readinessCategory,
@@ -825,6 +838,9 @@ router.get("/students", async (req: Request, res: Response) => {
           break;
         case "training_not_checked":
           mapped = mapped.filter((s) => s.trainingCategory === "completeNotChecked");
+          break;
+        case "training_pending":
+          mapped = mapped.filter((s) => s.hasPendingTraining);
           break;
         case "training_failed":
           mapped = mapped.filter((s) => s.trainingCategory === "checkedNotPass" || !s.isTrainingComplete);
@@ -1269,6 +1285,35 @@ router.put("/students/:studentId/training/:trainingId/status", async (req: Reque
   } catch (err) {
     console.error("PUT /api/admin/students/:id/training/:id/status error:", err);
     res.status(500).json({ success: false, message: "อัพเดตสถานะการอบรมไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
+// 5.0 คิวตรวจชั่วโมงอบรมของอาจารย์ประจำวิชา (CR-043)
+//     แท็บ: รอตรวจ · ไม่ผ่าน · ตรวจล่าสุด REVIEW_RECENT_DAYS วัน — ตรวจด้วย PUT .../training/:id/status เดิม
+// ==========================================
+router.get("/training-review", async (req: Request, res: Response) => {
+  if (!isCourseAdminRequest(req)) {
+    return res.status(403).json({ success: false, message: "เฉพาะอาจารย์ประจำวิชาเท่านั้นที่ตรวจชั่วโมงอบรมได้" });
+  }
+  try {
+    const raw = await prisma.student.findMany({
+      where: { isDropped: false },
+      select: {
+        id: true,
+        studentCode: true,
+        nameTh: true,
+        major: true,
+        curriculum: true,
+        trainingRecords: true,
+      },
+      orderBy: { studentCode: "asc" },
+    });
+    const queue = buildTrainingQueue(filterStudentsByScope(raw, req), new Date());
+    res.json({ success: true, recentDays: REVIEW_RECENT_DAYS, ...queue });
+  } catch (err) {
+    console.error("GET /api/admin/training-review error:", err);
+    res.status(500).json({ success: false, message: "โหลดคิวตรวจชั่วโมงอบรมไม่สำเร็จ" });
   }
 });
 
@@ -2991,6 +3036,19 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       pendingMasterCompaniesCount: state.companyMasterData.filter(
         (c) => c.status === "PENDING_REVIEW"
       ).length,
+      // ประวัติการยุบรวมชื่อบริษัท (อาจารย์ที่ปรึกษา + เจ้าหน้าที่) — เจ้าหน้าที่ย้อนกลับได้ทุกรายการ (CR-042)
+      companyMergeLogs: (state.companyMergeLogs || []).slice(0, 100).map((l) => ({
+        id: l.id,
+        mergedAt: l.mergedAt,
+        byRole: l.byRole,
+        byName: l.byName,
+        fromName: l.fromName,
+        targetName: l.targetName,
+        studentCount: l.studentIds.length,
+        undoneAt: l.undoneAt || null,
+        undoneByName: l.undoneByName || null,
+        undoBlockReason: undoBlockReason(l, state.docWorkflowMap, { role: "STAFF", staffId: req.staff?.id ?? null }),
+      })),
       documentQueue,
       // นิสิตสหกิจ (ใบสมัครที่ยังไม่จบ) สำหรับ Export Co-op 01 — ตัวกรองประเภท ฝึกงาน / สหกิจ
       coopExportRows: await buildCoopExportRows(),
@@ -3684,7 +3742,7 @@ router.delete("/super-admin/events/:eventId/checkin/:studentCode", async (req: R
 });
 
 // 9.6 เพิ่ม / แก้ไขข้อมูลบริษัทในฐานข้อมูลกลาง (Company Master Data)
-router.post("/super-admin/companies", async (req: Request, res: Response) => {
+router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
     const {
@@ -3873,7 +3931,7 @@ router.get("/super-admin/companies/import-template", (_req: Request, res: Respon
 });
 
 // 9.6.1 พรีวิวการนำเข้าสถานประกอบการจากไฟล์ Excel / CSV (ยังไม่บันทึก)
-router.post("/super-admin/companies/import-preview", upload.single("file"), async (req: Request, res: Response) => {
+router.post("/super-admin/companies/import-preview", requireCompanyStaff, upload.single("file"), async (req: Request, res: Response) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์ Excel (.xlsx, .xls) หรือ .csv" });
@@ -3915,7 +3973,7 @@ router.post("/super-admin/companies/import-preview", upload.single("file"), asyn
 
 // 9.6.1b ยืนยันนำเข้าสถานประกอบการ → เพิ่มเฉพาะรายการใหม่ ด้วยสถานะ "คณะ ICT เป็นผู้เพิ่ม" (PARTNER)
 // client ส่งไฟล์เดิมมาอีกครั้ง (multipart) แทนการส่ง JSON รายการ เพราะ express.json() ทั้งระบบจำกัดไว้ 100kb
-router.post("/super-admin/companies/import-confirm", upload.single("file"), async (req: Request, res: Response) => {
+router.post("/super-admin/companies/import-confirm", requireCompanyStaff, upload.single("file"), async (req: Request, res: Response) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์ Excel (.xlsx, .xls) หรือ .csv" });
@@ -3981,7 +4039,7 @@ router.post("/super-admin/companies/import-confirm", upload.single("file"), asyn
 });
 
 // 9.6.2 ลบสถานประกอบการออกจาก Master Data หรือรายการรออนุมัติ
-router.delete("/super-admin/companies/:id", async (req: Request, res: Response) => {
+router.delete("/super-admin/companies/:id", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
     const { id } = req.params;
@@ -4013,8 +4071,25 @@ router.delete("/super-admin/companies/:id", async (req: Request, res: Response) 
   }
 });
 
+// 9.6.1 ย้อนกลับการยุบรวมชื่อบริษัท (CR-042) — เจ้าหน้าที่ย้อนได้ทุกรายการ จนกว่าจะออกหนังสือขอความอนุเคราะห์
+router.post("/super-admin/company-merges/:id/undo", requireCompanyStaff, async (req: Request, res: Response) => {
+  try {
+    const state = loadSuperAdminState();
+    const log = (state.companyMergeLogs || []).find((l) => l.id === req.params.id);
+    if (!log) return res.status(404).json({ success: false, message: "ไม่พบประวัติการยุบรวมนี้" });
+    const blocked = undoBlockReason(log, state.docWorkflowMap, { role: "STAFF", staffId: req.staff?.id ?? null });
+    if (blocked) return res.status(400).json({ success: false, message: blocked });
+    await undoCompanyMerge(log, state, req.staff?.name || req.session.user?.username || "เจ้าหน้าที่");
+    saveSuperAdminState(state);
+    res.json({ success: true, message: `ย้อนกลับแล้ว — ชื่อบริษัทของนิสิตกลับเป็น "${log.fromName}" (รอตรวจอีกครั้ง)` });
+  } catch (err) {
+    console.error("POST /api/admin/super-admin/company-merges/:id/undo error:", err);
+    res.status(500).json({ success: false, message: "ย้อนกลับไม่สำเร็จ" });
+  }
+});
+
 // 9.7 พี่จอมกดยืนยัน (Confirm) บริษัทใหม่ที่นิสิตกรอกเข้าสู่ Master Data หรือยุบรวมชื่อซ้ำ (Merge Duplicate)
-router.post("/super-admin/companies/:id/confirm", async (req: Request, res: Response) => {
+router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
     const { id } = req.params;
@@ -4033,6 +4108,11 @@ router.post("/super-admin/companies/:id/confirm", async (req: Request, res: Resp
       if (!masterComp) {
         return res.status(404).json({ success: false, message: "ไม่พบบริษัทหลักที่ต้องการยุบรวม" });
       }
+      // เก็บแถวที่จะถูกเปลี่ยนชื่อไว้ใน log เพื่อกด "ย้อนกลับ" ได้ (CR-042)
+      const [affectedCompanies, affectedPlacements] = await Promise.all([
+        prisma.company.findMany({ where: { name: originalName }, select: { id: true, studentId: true } }),
+        prisma.internshipPlacement.findMany({ where: { companyNameTh: originalName }, select: { id: true, studentId: true } }),
+      ]);
       await prisma.company.updateMany({
         where: { name: originalName },
         data: { name: masterComp.nameTh },
@@ -4042,6 +4122,21 @@ router.post("/super-admin/companies/:id/confirm", async (req: Request, res: Resp
         data: { companyNameTh: masterComp.nameTh },
       });
       state.companyMasterData = state.companyMasterData.filter((c) => c.id !== id);
+      state.companyMergeLogs = state.companyMergeLogs || [];
+      state.companyMergeLogs.unshift({
+        id: `MRG-${Date.now().toString(36)}`,
+        mergedAt: new Date().toISOString(),
+        byRole: "STAFF",
+        byStaffId: req.staff?.id ?? null,
+        byName: req.staff?.name || req.session.user?.username || "เจ้าหน้าที่",
+        fromName: originalName,
+        targetId: masterComp.id,
+        targetName: masterComp.nameTh,
+        companyIds: affectedCompanies.map((c) => c.id),
+        placementIds: affectedPlacements.map((p) => p.id),
+        studentIds: [...new Set([...affectedCompanies, ...affectedPlacements].map((r) => r.studentId))],
+        removedPending: { ...target },
+      });
       saveSuperAdminState(state);
 
       return res.json({
@@ -4057,6 +4152,8 @@ router.post("/super-admin/companies/:id/confirm", async (req: Request, res: Resp
     if (address) target.address = String(address).trim();
     target.status = status === "PARTNER" ? "PARTNER" : "VERIFIED";
     target.verifiedAt = new Date().toISOString();
+    target.verifiedByRole = "STAFF";
+    target.verifiedByName = req.staff?.name || req.session.user?.username || "เจ้าหน้าที่";
 
     if (finalName !== originalName) {
       await prisma.company.updateMany({

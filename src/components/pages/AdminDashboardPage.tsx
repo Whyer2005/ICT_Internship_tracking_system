@@ -7,6 +7,8 @@ import { ICT_MAJORS, majorLabel, majorOptionsHtml, ictMajorsDataScript } from ".
 import { jobPositionsDataScript } from "../../utils/jobPositions";
 import { thaiProvincesDataScript } from "../../utils/thaiProvinces";
 import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/notInterning";
+import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
+import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
 
 // ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
 const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
@@ -40,6 +42,21 @@ const PAGE_STYLES: string[] = [`
 
   #admin-dashboard .admin-layout.no-sidebar .admin-sidebar {
     display: none !important;
+  }
+
+  /* อาจารย์ประจำวิชา (CR-041): เห็นแถบเมนูแบบย่อ · เมนู/ปุ่มงานเจ้าหน้าที่ (.staff-only) ซ่อน · ฐานข้อมูลบริษัทดูอย่างเดียว */
+  #admin-dashboard.is-course-admin .staff-only {
+    display: none !important;
+  }
+
+  #admin-dashboard:not(.is-course-admin) .course-admin-only {
+    display: none !important;
+  }
+
+  #admin-dashboard #badge-training-pending.has-work {
+    border-color: #FDE68A;
+    background: #FEF3C7;
+    color: #B45309;
   }
 
   #admin-dashboard .admin-sidebar {
@@ -947,15 +964,17 @@ const PAGE_STYLES: string[] = [`
     #admin-dashboard #workspace-unlock .cw-row .cw-sched,
     #admin-dashboard #workspace-unlock .cw-row .cw-chips { grid-column: 2 / -1; }
   }
-`];
+`, REVIEW_QUEUE_CSS];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/training_rules.js",
+  "../components/training_view.js",
   "../components/official_letter.js",
   "../components/student_overview.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
-  "../api/admin_issue_reports.js"
+  "../api/admin_issue_reports.js",
+  "../api/admin_training_queue.js"
 ];
 const PAGE_BODY_HTML = `
 ${ictMajorsDataScript()}
@@ -970,7 +989,7 @@ ${thaiProvincesDataScript()}
           <div class="admin-brand-mark" aria-hidden="true">ICT</div>
           <div>
             <div class="admin-brand-title">ระบบเตรียมฝึกงาน</div>
-            <div class="admin-brand-subtitle">Super Admin · ICT UP</div>
+            <div class="admin-brand-subtitle" id="admin-brand-subtitle">Super Admin · ICT UP</div>
           </div>
         </div>
         <div class="admin-nav-label">เมนูจัดการ</div>
@@ -979,12 +998,17 @@ ${thaiProvincesDataScript()}
             <span class="material-icons" aria-hidden="true">grid_view</span>
             <span>ภาพรวม &amp; รายชื่อนิสิต</span>
           </button>
-          <button type="button" id="ws-tab-events" aria-current="false" onclick="switchAdminWorkspace('events')">
+          <button type="button" id="ws-tab-training" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('training')">
+            <span class="material-icons" aria-hidden="true">pending_actions</span>
+            <span>ชั่วโมงอบรมรออนุมัติ</span>
+            <span id="badge-training-pending" class="admin-nav-badge">0</span>
+          </button>
+          <button type="button" id="ws-tab-events" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('events')">
             <span class="material-icons" aria-hidden="true">event_available</span>
             <span>กิจกรรมอบรม &amp; Check-in</span>
             <span id="badge-events-count" class="admin-nav-badge">2 กิจกรรม</span>
           </button>
-          <button type="button" id="ws-tab-checklist" aria-current="false" onclick="switchAdminWorkspace('checklist')">
+          <button type="button" id="ws-tab-checklist" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('checklist')">
             <span class="material-icons" aria-hidden="true">fact_check</span>
             <span>แบบฟอร์มเลือกสถานประกอบการ</span>
             <span id="badge-checklist-version" class="admin-nav-badge">แยกสาขา</span>
@@ -992,35 +1016,35 @@ ${thaiProvincesDataScript()}
           <button type="button" id="ws-tab-companies" aria-current="false" onclick="switchAdminWorkspace('companies')">
             <span class="material-icons" aria-hidden="true">business</span>
             <span>ฐานข้อมูลบริษัท</span>
-            <span id="badge-pending-companies" class="admin-nav-badge">0 รอยืนยัน</span>
+            <span id="badge-pending-companies" class="admin-nav-badge staff-only">0 รอยืนยัน</span>
           </button>
-          <button type="button" id="ws-tab-coopjobs" aria-current="false" onclick="switchAdminWorkspace('coopjobs')">
+          <button type="button" id="ws-tab-coopjobs" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coopjobs')">
             <span class="material-icons" aria-hidden="true">campaign</span>
             <span>ประกาศสหกิจศึกษา</span>
             <span id="badge-coop-postings" class="admin-nav-badge">…</span>
           </button>
-          <button type="button" id="ws-tab-documents" aria-current="false" onclick="switchAdminWorkspace('documents')">
+          <button type="button" id="ws-tab-documents" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('documents')">
             <span class="material-icons" aria-hidden="true">description</span>
             <span>ออกหนังสือ &amp; ใบตอบรับ</span>
             <span id="badge-doc-queue" class="admin-nav-badge">0 รายการ</span>
           </button>
-          <button type="button" id="ws-tab-unlock" aria-current="false" onclick="switchAdminWorkspace('unlock')">
+          <button type="button" id="ws-tab-unlock" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('unlock')">
             <span class="material-icons" aria-hidden="true">lock_open</span>
             <span>รอบฝึกงาน &amp; ปลดล็อก</span>
             <span id="badge-unlocked-majors" class="admin-nav-badge" title="จำนวนสาขาที่มีรอบเปิดยื่นอยู่ตอนนี้ (นับรวมทุกรุ่น)">4/8 เปิด</span>
           </button>
-          <button type="button" id="ws-tab-coop" aria-current="false" onclick="switchAdminWorkspace('coop')">
+          <button type="button" id="ws-tab-coop" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coop')">
             <span class="material-icons" aria-hidden="true">cloud_upload</span>
             <span>ส่งต่อระบบ Co-op</span>
           </button>
-          <button type="button" id="ws-tab-issues" aria-current="false" onclick="switchAdminWorkspace('issues')">
+          <button type="button" id="ws-tab-issues" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('issues')">
             <span class="material-icons" aria-hidden="true">support_agent</span>
             <span>แจ้งปัญหาจากนิสิต</span>
             <span id="badge-issue-open" class="admin-nav-badge" style="display:none;">0 ใหม่</span>
           </button>
 
         </nav>
-        <div class="admin-sidebar-note">
+        <div class="admin-sidebar-note" id="admin-sidebar-note">
           <strong>ศูนย์กลางคณะ ICT</strong>
           จัดการข้อมูลการฝึกงานและสหกิจศึกษาครบทั้ง 8 สาขาวิชา
         </div>
@@ -1215,6 +1239,7 @@ ${thaiProvincesDataScript()}
                   
                     <!-- ขั้นตอนที่ 3: ชั่วโมงอบรมเตรียมความพร้อม -->
                     <div class="status-group-header">🎓 3. ชั่วโมงอบรมเตรียมความพร้อม</div>
+                    <div class="status-option" data-val="training_pending" onclick="window.selectStatusFilter('training_pending', '⏳ มีชั่วโมงรออนุมัติ')">⏳ มีชั่วโมงรออนุมัติ</div>
                     <div class="status-option" data-val="training_not_checked" onclick="window.selectStatusFilter('training_not_checked', '⏳ ชม.ครบ ยังไม่ตรวจ')">⏳ ชม.ครบ รอตรวจ</div>
                     <div class="status-option" data-val="training_incomplete" onclick="window.selectStatusFilter('training_incomplete', '⏳ ชั่วโมงยังไม่ครบ')">⏳ ชั่วโมงยังไม่ครบ</div>
                     <div class="status-option" data-val="training_passed" onclick="window.selectStatusFilter('training_passed', '🟢 ผ่านการตรวจชม.ครบ')">🟢 ผ่านการตรวจชม.ครบ</div>
@@ -1348,6 +1373,42 @@ ${thaiProvincesDataScript()}
           </div>
         </section>
       </div>
+    </div>
+
+    <!-- =====================================================================
+         คิวตรวจชั่วโมงอบรม (อาจารย์ประจำวิชา · CR-043) — สคริปต์ admin_training_queue.js
+         ===================================================================== -->
+    <div id="workspace-training" style="display:none;">
+      <section class="card">
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+            <span class="material-icons header-icon">pending_actions</span>
+            <div style="min-width:0;">
+              <h2 class="card-title" style="margin:0;">ตรวจชั่วโมงอบรม</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">กดชื่อนิสิตเพื่อเปิดรายการ แล้วกดปุ่มดู (รูปตา) เพื่อดูหลักฐาน ปรับชั่วโมง และให้ผ่าน / ไม่ผ่าน</p>
+            </div>
+          </div>
+          <button type="button" onclick="window.loadTrainingQueue && window.loadTrainingQueue()" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 14px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+            <span class="material-icons" style="font-size:16px;">refresh</span> โหลดใหม่
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="rq-toolbar">
+            <div class="rq-tabs" role="tablist" aria-label="สถานะรายการอบรม">
+              <button type="button" class="rq-tab rq-tab--wait" role="tab" id="trq-tab-pending" aria-selected="true" onclick="setTrainingQueueTab('pending')">รอตรวจ <span class="rq-tab-count" id="trq-count-pending">0</span></button>
+              <button type="button" class="rq-tab" role="tab" id="trq-tab-rejected" aria-selected="false" onclick="setTrainingQueueTab('rejected')">ไม่ผ่าน <span class="rq-tab-count" id="trq-count-rejected">0</span></button>
+              <button type="button" class="rq-tab" role="tab" id="trq-tab-recent" aria-selected="false" onclick="setTrainingQueueTab('recent')">ตรวจล่าสุด ${REVIEW_RECENT_DAYS} วัน <span class="rq-tab-count" id="trq-count-recent">0</span></button>
+            </div>
+            <label class="rq-search">
+              <span class="material-icons" aria-hidden="true">search</span>
+              <input type="search" id="trq-search" class="input-field" placeholder="ค้นหารหัสนิสิต หรือชื่อ" oninput="renderTrainingQueue()" aria-label="ค้นหานิสิตในคิวตรวจ" />
+            </label>
+          </div>
+          <p class="rq-intro" id="trq-intro"></p>
+          <div class="rq-toast" id="trq-toast" role="status"></div>
+          <div class="rq-list" id="trq-list"><div class="rq-empty">กำลังโหลด...</div></div>
+        </div>
+      </section>
     </div>
 
     <!-- =====================================================================
@@ -1761,10 +1822,10 @@ ${majorOptionsHtml("                    ")}
             </div>
           </div>
           <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-shrink:0;">
-            <button type="button" onclick="openCompanyImportModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
+            <button type="button" class="staff-only" onclick="openCompanyImportModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">upload_file</span> นำเข้าบริษัท (Excel)
             </button>
-            <button type="button" onclick="openAddMasterCompanyModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
+            <button type="button" class="staff-only" onclick="openAddMasterCompanyModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">add_business</span> เพิ่มสถานประกอบการเข้า Master Data
             </button>
             <button type="button" id="master-companies-toggle"
@@ -1812,7 +1873,7 @@ ${majorOptionsHtml("                    ")}
                 <th style="width:22%;">ผู้ติดต่อ (HR) / เบอร์โทร</th>
                 <th style="width:19%;">ตำแหน่งงานที่เปิดรับ</th>
                 <th style="width:12%;" class="text-center">สถานะ</th>
-                <th style="width:12%;" class="text-center">จัดการ</th>
+                <th style="width:12%;" class="text-center staff-only">จัดการ</th>
               </tr>
             </thead>
             <tbody id="master-companies-tbody">
@@ -1824,7 +1885,7 @@ ${majorOptionsHtml("                    ")}
       </section>
 
       <!-- ส่วนที่ 2: รายการสถานประกอบการใหม่รออนุมัติ (Pending Master Data) -->
-      <section class="card" id="pending-companies-section">
+      <section class="card staff-only" id="pending-companies-section">
         <div class="card-header" style="background:linear-gradient(135deg, #92400E 0%, #D97706 100%); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
             <span class="material-icons header-icon">notification_important</span>
@@ -1905,6 +1966,21 @@ ${majorOptionsHtml("                    ")}
             </table>
             <div id="pending-companies-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- ส่วนที่ 3: ประวัติการยุบรวมชื่อบริษัท (อาจารย์ที่ปรึกษา + เจ้าหน้าที่) — ย้อนกลับได้จนกว่าจะออกหนังสือขอความอนุเคราะห์ (CR-042) -->
+      <section class="card staff-only" id="company-merge-logs-section">
+        <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+          <span class="material-icons header-icon">history</span>
+          <div style="min-width:0;">
+            <h2 class="card-title" style="margin:0;">ประวัติการยุบรวมชื่อบริษัท</h2>
+            <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">รวมรายการที่อาจารย์ที่ปรึกษาและเจ้าหน้าที่ยุบรวม · ยุบผิดกด "ย้อนกลับ" ได้จนกว่าจะออกหนังสือขอความอนุเคราะห์</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="company-merge-logs-toast" role="status" aria-live="polite" style="display:none; margin-bottom:12px; padding:9px 12px; border-radius:8px; font-size:13px;"></div>
+          <div id="company-merge-logs"><div class="text-center py-6 text-gray-400">ยังไม่มีประวัติการยุบรวม</div></div>
         </div>
       </section>
     </div>

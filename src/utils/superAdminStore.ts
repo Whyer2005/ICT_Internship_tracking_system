@@ -70,6 +70,34 @@ export interface MasterCompanyRecord {
   submittedByStudentName?: string;
   createdAt: string;
   verifiedAt?: string;
+  /** ผู้ยืนยันชื่อบริษัท (CR-042: อาจารย์ที่ปรึกษายืนยันบริษัทที่นิสิตในที่ปรึกษาเพิ่มใหม่ได้) */
+  verifiedByRole?: "ADVISOR" | "STAFF";
+  verifiedByName?: string;
+}
+
+/**
+ * ประวัติการยุบรวมชื่อบริษัท (CR-042) — เก็บไว้เพื่อกด "ย้อนกลับ" ได้ถ้ายุบผิด
+ * ย้อนกลับได้จนกว่าจะออกหนังสือขอความอนุเคราะห์ (ตรรกะอยู่ที่ src/utils/companyReview.ts)
+ */
+export interface CompanyMergeLog {
+  id: string;
+  mergedAt: string;
+  byRole: "ADVISOR" | "STAFF";
+  byStaffId: number | null;
+  byName: string;
+  /** ชื่อเดิมที่นิสิตพิมพ์ */
+  fromName: string;
+  targetId: string;
+  /** ชื่อบริษัทปลายทางในฐานข้อมูลกลาง ณ ตอนยุบรวม */
+  targetName: string;
+  /** แถวที่ถูกเปลี่ยนชื่อ — ย้อนกลับเฉพาะแถวเหล่านี้ */
+  companyIds: number[];
+  placementIds: number[];
+  studentIds: number[];
+  /** รายการ "รอตรวจ" ที่ถูกลบออกจากฐานข้อมูลกลางตอนยุบรวม (null = ไม่ได้ลบ เพราะยังมีนิสิตคนอื่นใช้ชื่อเดิม) */
+  removedPending: MasterCompanyRecord | null;
+  undoneAt?: string;
+  undoneByName?: string;
 }
 
 export interface StudentDocWorkflowRecord {
@@ -265,6 +293,8 @@ export interface SuperAdminState {
    * นิสิตกดบันทึกยืนยันแล้ว → ลบออก (ล็อกกลับ) จนกว่า admin จะเปิดให้ใหม่
    */
   profileEditUnlocks?: Record<string, ProfileEditUnlock>;
+  /** ประวัติการยุบรวมชื่อบริษัท (ใหม่สุดอยู่หน้า) — CR-042 */
+  companyMergeLogs?: CompanyMergeLog[];
 }
 
 export interface CourseInstructorContact {
@@ -546,6 +576,7 @@ export function loadSuperAdminState(): SuperAdminState {
       letterBatches: parsed.letterBatches || {},
       issueReports: Array.isArray(parsed.issueReports) ? parsed.issueReports : [],
       profileEditUnlocks: parsed.profileEditUnlocks || {},
+      companyMergeLogs: Array.isArray(parsed.companyMergeLogs) ? parsed.companyMergeLogs : [],
     };
   } catch (err) {
     console.error("Failed to load super_admin_state.json, using default:", err);

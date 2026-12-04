@@ -101,9 +101,23 @@ async function initAdminDashboard() {
           majorSelect.title = `คุณดูแลเฉพาะสาขาวิชา${user.department}`;
         }
 
-        // 1. ซ่อนแถบเมนู Super Admin ด้านซ้าย และปรับ layout ขยายเต็มจอ
-        if (adminSidebar) adminSidebar.style.display = 'none';
-        if (adminLayout) adminLayout.classList.add('no-sidebar');
+        // 1. แถบเมนูด้านซ้ายแบบอาจารย์ประจำวิชา (CR-041): ภาพรวม · ชั่วโมงอบรมรออนุมัติ · ฐานข้อมูลบริษัท (ดูอย่างเดียว)
+        //    เมนู/ปุ่มงานเจ้าหน้าที่ (class staff-only) ซ่อนด้วย CSS ของ .is-course-admin — API ฝั่งเขียนก็กันไว้ที่ requireCompanyStaff
+        document.getElementById('admin-dashboard')?.classList.add('is-course-admin');
+        if (adminSidebar) adminSidebar.style.display = 'flex';
+        if (adminLayout) adminLayout.classList.remove('no-sidebar');
+        const brandSubtitle = document.getElementById('admin-brand-subtitle');
+        if (brandSubtitle) brandSubtitle.textContent = `อาจารย์ประจำวิชา · ${user.department || 'ICT UP'}`;
+        const sidebarNote = document.getElementById('admin-sidebar-note');
+        if (sidebarNote) {
+          sidebarNote.innerHTML = '<strong></strong>ดูรายชื่อนิสิต อนุมัติชั่วโมงอบรม และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)';
+          const strong = sidebarNote.querySelector('strong');
+          if (strong) strong.textContent = `สาขา ${user.department || ''}`.trim();
+        }
+        const wsParamCi = urlParams.get('ws');
+        if ((wsParamCi === 'companies' || wsParamCi === 'training') && typeof window.switchAdminWorkspace === 'function') {
+          window.switchAdminWorkspace(wsParamCi);
+        }
 
         // 2. ซ่อนปุ่มเฉพาะงานส่วนกลางของ Super Admin / เจ้าหน้าที่คณะ (พี่จอม)
         if (btnSetSupervisor) btnSetSupervisor.style.display = 'none';
@@ -226,6 +240,12 @@ async function loadDashboardSummary() {
     if (tabActiveBadge) tabActiveBadge.textContent = totalActiveStudents;
     if (tabDroppedBadge) tabDroppedBadge.textContent = totalDroppedStudents;
     if (tabNiBadge) tabNiBadge.textContent = totalNotInterningStudents;
+    const trainingPendingBadge = document.getElementById('badge-training-pending');
+    if (trainingPendingBadge) {
+      const n = Number(data.pendingTrainingCount) || 0;
+      trainingPendingBadge.textContent = `${n} คน`;
+      trainingPendingBadge.classList.toggle('has-work', n > 0);
+    }
   } catch (err) {
     showSummaryError('เชื่อมต่อเพื่อโหลดข้อมูลสรุปไม่ได้ กรุณาลองใหม่อีกครั้ง');
     console.error('Load dashboard summary error:', err);
@@ -2450,7 +2470,7 @@ let superAdminData = {
   letterBatches: [] as any[],
 };
 
-type AdminWorkspace = 'overview' | 'unlock' | 'events' | 'companies' | 'coopjobs' | 'documents' | 'coop' | 'checklist' | 'issues';
+type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'coopjobs' | 'documents' | 'coop' | 'checklist' | 'issues';
 
 let currentWorkspace: AdminWorkspace = 'overview';
 
@@ -2481,7 +2501,7 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
     }
   }
   currentWorkspace = wsKey;
-  const workspaces: AdminWorkspace[] = ['overview', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
   workspaces.forEach(k => {
     const panel = document.getElementById(`workspace-${k}`);
     const tabBtn = document.getElementById(`ws-tab-${k}`);
@@ -2492,7 +2512,12 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
       tabBtn.setAttribute('aria-current', k === wsKey ? 'page' : 'false');
     }
   });
-  if (wsKey === 'companies') renderPendingCompaniesTable();
+  if (wsKey === 'companies') {
+    renderPendingCompaniesTable();
+    renderCompanyMergeLogs();
+  }
+  // คิวตรวจชั่วโมงอบรมของอาจารย์ประจำวิชา (admin_training_queue.js · CR-043)
+  if (wsKey === 'training' && window.loadTrainingQueue) window.loadTrainingQueue();
   // โหลดข้อมูลรุ่นแยกจาก overview (ถ้า overview ล้ม หน้านี้ยังทำงาน/แสดง error ได้)
   if (wsKey === 'unlock' && window.loadCohorts) window.loadCohorts();
   // ประกาศสหกิจศึกษา (admin_coop_postings.js)
@@ -2533,6 +2558,7 @@ window.loadSuperAdminOverview = async function() {
       badgePendingComp.style.background = cnt > 0 ? '#FEF3C7' : '#E2E8F0';
       badgePendingComp.style.color = cnt > 0 ? '#B45309' : '#475569';
     }
+    if (currentWorkspace === 'companies') renderCompanyMergeLogs();
 
     const docQueueCount = (data.documentQueue || []).filter(
       d => d.companyName !== 'ยังไม่ยื่นบริษัท' && !d.dispatchLetterIssued
@@ -5780,8 +5806,10 @@ window.renderMasterCompanyTable = function() {
             <div style="font-size:11.5px; color:#64748B;">📞 ${escapePendingCompanyHtml(c.hrPhone || '-')} | ✉️ ${escapePendingCompanyHtml(c.hrEmail || '-')}</div>
           </td>
           <td style="font-size:12px; color:#475569;">${escapePendingCompanyHtml(c.recommendedPositions || '-')}</td>
-          <td class="text-center">${badge}</td>
-          <td class="text-center">
+          <td class="text-center">${badge}${c.verifiedByRole === 'ADVISOR' && c.verifiedByName
+            ? `<div style="margin-top:4px; font-size:11px; color:#64748B;">ยืนยันโดย ${escapePendingCompanyHtml(c.verifiedByName)}</div>`
+            : ''}</td>
+          <td class="text-center staff-only">
             <div style="display:inline-flex; align-items:center; justify-content:center; gap:6px;">
               <button type="button" onclick="window.openEditMasterCompanyModal('${safeId}')"
                 title="แก้ไขข้อมูลสถานประกอบการ"
@@ -5944,6 +5972,76 @@ window.submitNewMasterCompany = async function() {
     }
   } catch (err) {
     console.error(err);
+  }
+};
+
+// ประวัติการยุบรวมชื่อบริษัท (CR-042) — เจ้าหน้าที่ย้อนกลับได้ทุกรายการ จนกว่าจะออกหนังสือขอความอนุเคราะห์
+function renderCompanyMergeLogs() {
+  const el = document.getElementById('company-merge-logs');
+  if (!el) return;
+  const logs = (superAdminData as any).companyMergeLogs || [];
+  if (logs.length === 0) {
+    el.innerHTML = '<div class="text-center py-6 text-gray-400">ยังไม่มีประวัติการยุบรวม</div>';
+    return;
+  }
+  const fmt = (iso: string) => {
+    try { return new Date(iso).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (_) { return iso; }
+  };
+  const roleLabel = (r: string) => (r === 'ADVISOR' ? 'อาจารย์ที่ปรึกษา' : 'เจ้าหน้าที่');
+  el.innerHTML = `
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr>
+          <th style="width:16%;">วันที่</th>
+          <th style="width:20%;">ผู้ยุบรวม</th>
+          <th>ชื่อเดิม → บริษัทในฐานข้อมูลกลาง</th>
+          <th style="width:9%;" class="text-center">นิสิต</th>
+          <th style="width:20%;" class="text-center">ย้อนกลับ</th>
+        </tr></thead>
+        <tbody>
+          ${logs.map((l: any) => {
+            let action: string;
+            if (l.undoneAt) {
+              action = `<span style="color:#64748B; font-size:12px;">ย้อนกลับแล้ว${l.undoneByName ? ` โดย ${escapePendingCompanyHtml(l.undoneByName)}` : ''}</span>`;
+            } else if (l.undoBlockReason) {
+              action = `<span style="color:#92400E; font-size:12px;">${escapePendingCompanyHtml(l.undoBlockReason)}</span>`;
+            } else {
+              action = `<button type="button" onclick="window.undoCompanyMerge('${escapePendingCompanyHtml(l.id)}')"
+                style="background:#FFFFFF; color:#3730A3; border:1px solid #C7D2FE; padding:5px 12px; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+                <span class="material-icons" style="font-size:14px;" aria-hidden="true">undo</span> ย้อนกลับ</button>`;
+            }
+            return `<tr>
+              <td style="font-size:12px; color:#475569;">${escapePendingCompanyHtml(fmt(l.mergedAt))}</td>
+              <td style="font-size:12.5px;">${escapePendingCompanyHtml(l.byName)}<div style="font-size:11px; color:#94A3B8;">${roleLabel(l.byRole)}</div></td>
+              <td style="font-size:13px;"><span style="color:#64748B;">${escapePendingCompanyHtml(l.fromName)}</span> → <strong>${escapePendingCompanyHtml(l.targetName)}</strong></td>
+              <td class="text-center">${Number(l.studentCount) || 0} คน</td>
+              <td class="text-center">${action}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+window.undoCompanyMerge = async function(logId: string) {
+  if (!window.confirm('ย้อนกลับการยุบรวมนี้? ชื่อบริษัทของนิสิตจะกลับเป็นชื่อเดิม และกลับไปอยู่ในรายการรอตรวจ')) return;
+  const toast = document.getElementById('company-merge-logs-toast');
+  const showToast = (message: string, isError: boolean) => {
+    if (!toast) return;
+    toast.textContent = message;
+    toast.style.display = 'block';
+    toast.style.background = isError ? '#FEF2F2' : '#F0FDF4';
+    toast.style.color = isError ? '#991B1B' : '#166534';
+    toast.style.border = `1px solid ${isError ? '#FECACA' : '#BBF7D0'}`;
+  };
+  try {
+    const res = await fetch(`/api/admin/super-admin/company-merges/${encodeURIComponent(logId)}/undo`, { method: 'POST' });
+    const data = await res.json();
+    showToast(data.message || (data.success ? 'ย้อนกลับแล้ว' : 'ย้อนกลับไม่สำเร็จ'), !data.success);
+    if (data.success) await window.loadSuperAdminOverview();
+  } catch (err) {
+    console.error('Undo company merge error:', err);
+    showToast('เกิดข้อผิดพลาดในการเชื่อมต่อ', true);
   }
 };
 

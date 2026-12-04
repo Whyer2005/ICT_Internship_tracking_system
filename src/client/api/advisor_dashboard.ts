@@ -73,6 +73,7 @@ function updateAdvisorModeButtonsUI() {
     if (mainTitle) mainTitle.textContent = 'ระบบติดตามดูแลนิสิตฝึกงาน (เฉพาะนิสิตในความรับผิดชอบ)';
     if (tableTitle) tableTitle.textContent = 'รายชื่อนิสิตในที่ปรึกษา';
   }
+  updateAdvisorSidebarMode();
 }
 
 window.switchAdvisorViewMode = async function(mode) {
@@ -132,6 +133,11 @@ async function initAdvisorDashboard() {
   // เติม dropdown ชั้นปีก่อน เพื่อให้ค่า default (นิสิตปี 3 ปัจจุบัน) มีผลตั้งแต่โหลดตารางครั้งแรก
   await populateYearFilter('/api/advisor/students');
   updateFilterUI();
+  // ลิงก์ /advisor-dashboard?ws=companies|checklist|acceptance|cv → เปิดหน้านั้นทันที (เช่น ปุ่มกลับจากหน้าตรวจ Checklist)
+  const wsParam = new URLSearchParams(window.location.search).get('ws') || '';
+  if (['companies', ...ADV_QUEUE_KINDS].includes(wsParam) && currentRoleMode !== 'SUPERVISOR') {
+    window.advSidebarGo(wsParam);
+  }
   await loadStudents();
 }
 
@@ -149,9 +155,14 @@ async function loadDashboardSummary() {
     const pendPlcEl = document.getElementById('notif-pending-placement');
     const mismatchEl = document.getElementById('notif-mismatch-placement');
     if (totalEl) totalEl.textContent = data.totalStudents ?? 0;
-    if (pendChkEl) pendChkEl.textContent = data.notifications?.pendingChecklistCount ?? (data.checklistStats?.pending ?? 0);
-    if (pendPlcEl) pendPlcEl.textContent = data.notifications?.pendingPlacementCount ?? 0;
-    if (mismatchEl) mismatchEl.textContent = data.notifications?.mismatchedPlacementCount ?? 0;
+    if (pendChkEl) pendChkEl.textContent = data.pendingChecklistCount ?? 0;
+    if (pendPlcEl) pendPlcEl.textContent = data.pendingPlacementCount ?? 0;
+    if (mismatchEl) mismatchEl.textContent = data.mismatchedPlacementCount ?? 0;
+    // ตัวเลขงานค้างบนแถบเมนูด้านซ้าย (CR-041 / CR-042)
+    setAdvBadge('adv-badge-checklist', data.pendingChecklistCount);
+    setAdvBadge('adv-badge-acceptance', data.pendingAcceptanceCount);
+    setAdvBadge('adv-badge-cv', data.cvWaitingCount);
+    setAdvBadge('adv-badge-companies', data.pendingCompanyCount);
     renderDashboardCharts(data.checklistStats, data.readinessStats, data.totalStudents);
   } catch (err) {
     console.error('Load advisor dashboard summary error:', err);
@@ -995,6 +1006,7 @@ function updateFilterUI() {
   if (btn) {
     btn.style.display = hasAnyFilter ? 'inline-flex' : 'none';
   }
+  syncAdvisorSidebar();
 }
 
 // Clear filter (จากกราฟ)
@@ -1230,6 +1242,258 @@ window.submitBatchStatus = async function() {
     console.error('Batch status update error:', err);
     alert('เกิดข้อผิดพลาดในการเชื่อมต่อ');
   }
+};
+
+// ==========================================
+// แถบเมนูด้านซ้าย (CR-041) + บริษัทใหม่รอตรวจ (CR-042)
+// เมนูงานค้าง (Checklist / แบบตอบรับ / CV) = หน้าคิวตรวจ (CR-044 · advisor_review_queue.js)
+// ==========================================
+let currentAdvisorWorkspace = 'overview'; // 'overview' | 'companies' | 'queue'
+let currentAdvisorQueueKind = '';
+const ADV_QUEUE_KINDS = ['checklist', 'acceptance', 'cv'];
+
+function advEsc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function setAdvBadge(id, count) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const n = Number(count) || 0;
+  el.textContent = String(n);
+  el.classList.toggle('has-work', n > 0);
+}
+
+function showAdvisorWorkspace(ws) {
+  currentAdvisorWorkspace = ws === 'companies' || ws === 'queue' ? ws : 'overview';
+  ['overview', 'companies', 'queue'].forEach((k) => {
+    const panel = document.getElementById(`advisor-workspace-${k}`);
+    if (panel) panel.style.display = currentAdvisorWorkspace === k ? 'block' : 'none';
+  });
+}
+
+// ไฮไลต์เมนูตามหน้าที่เปิด
+function syncAdvisorSidebar() {
+  let active = 'overview';
+  if (currentAdvisorWorkspace === 'companies') active = 'companies';
+  else if (currentAdvisorWorkspace === 'queue') active = currentAdvisorQueueKind;
+  ['overview', 'checklist', 'acceptance', 'cv', 'companies'].forEach((k) => {
+    const btn = document.getElementById(`adv-nav-${k}`);
+    if (btn) btn.setAttribute('aria-current', k === active ? 'page' : 'false');
+  });
+}
+
+function updateAdvisorSidebarMode() {
+  const root = document.getElementById('advisor-dashboard');
+  const isSupervisor = currentRoleMode === 'SUPERVISOR';
+  if (root) root.classList.toggle('is-supervisor-mode', isSupervisor);
+  const subtitle = document.getElementById('adv-side-subtitle');
+  if (subtitle) subtitle.textContent = isSupervisor ? 'อาจารย์นิเทศก์ · ICT UP' : 'อาจารย์ที่ปรึกษา · ICT UP';
+  const note = document.getElementById('adv-side-note');
+  if (note) {
+    note.innerHTML = isSupervisor
+      ? '<strong>นิสิตในการนิเทศ</strong>ดูติดตามสถานะได้อย่างเดียว'
+      : '<strong>นิสิตในที่ปรึกษา</strong>ตัวเลขบนเมนูคืองานที่รออาจารย์ดำเนินการ';
+  }
+  if (isSupervisor && currentAdvisorWorkspace !== 'overview') showAdvisorWorkspace('overview');
+  syncAdvisorSidebar();
+}
+
+window.advSidebarGo = function(key) {
+  if (key === 'companies') {
+    showAdvisorWorkspace('companies');
+    syncAdvisorSidebar();
+    loadAdvisorCompanyReview();
+    return;
+  }
+  if (ADV_QUEUE_KINDS.includes(key)) {
+    // งานค้าง: หน้าคิวตรวจ (รายชื่อนิสิต กดเปิดแล้วตรวจได้ทันที)
+    currentAdvisorQueueKind = key;
+    showAdvisorWorkspace('queue');
+    syncAdvisorSidebar();
+    if (typeof window.openAdvisorQueue === 'function') window.openAdvisorQueue(key);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  showAdvisorWorkspace('overview');
+  syncAdvisorSidebar();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+// ---------- บริษัทใหม่รอตรวจ ----------
+let advCompanyItems = [];
+let advCompanyTargets = [];
+
+function showAdvCompanyToast(message, isError) {
+  const el = document.getElementById('adv-co-toast');
+  if (!el) return;
+  el.textContent = message;
+  el.className = `adv-co-toast ${isError ? 'is-error' : 'is-ok'}`;
+}
+
+const ADV_CHECKLIST_TAG = {
+  PENDING: '<span class="adv-co-tag adv-co-tag--wait">Checklist รอตรวจ</span>',
+  APPROVED: '<span class="adv-co-tag adv-co-tag--ok">Checklist ผ่าน</span>',
+};
+
+function renderAdvCompanyItems() {
+  const listEl = document.getElementById('adv-co-list');
+  if (!listEl) return;
+  if (advCompanyItems.length === 0) {
+    listEl.innerHTML = '<div class="adv-co-empty">ไม่มีบริษัทใหม่รอตรวจ — บริษัทของนิสิตในที่ปรึกษาอยู่ในฐานข้อมูลกลางครบแล้ว</div>';
+    return;
+  }
+  listEl.innerHTML = advCompanyItems.map((item, i) => {
+    const meta = [item.province, item.address].filter((v) => v && v !== '-' && !/^รอ/.test(v)).join(' · ');
+    const students = item.students.map((r) => `
+      <li>${advEsc(r.studentCode)} ${advEsc(r.nameTh)}${ADV_CHECKLIST_TAG[r.checklistStatus] || ''}${r.letterIssued ? '<span class="adv-co-tag adv-co-tag--lock">ออกหนังสือแล้ว · ไม่เปลี่ยนชื่อ</span>' : ''}</li>`).join('');
+    const locked = item.editableCount === 0;
+    return `
+      <article class="adv-co-item">
+        <div class="adv-co-head">
+          <div style="min-width:0;">
+            <div class="adv-co-name">${advEsc(item.name)}</div>
+            <div class="adv-co-meta">${meta ? advEsc(meta) : 'นิสิตยังไม่ได้ระบุที่อยู่'}</div>
+          </div>
+          <span class="adv-co-count">นิสิต ${item.students.length} คน</span>
+        </div>
+        <ul class="adv-co-students">${students}</ul>
+        <div class="adv-co-actions">
+          <div class="adv-co-action">
+            <label for="adv-co-name-${i}">ยืนยันชื่อบริษัท (แก้ตัวสะกดได้)</label>
+            <div class="adv-co-row">
+              <input type="text" class="input-field" id="adv-co-name-${i}" value="${advEsc(item.name)}" maxlength="200" ${locked ? 'disabled' : ''}>
+              <button type="button" class="adv-co-btn adv-co-btn--confirm" onclick="advConfirmCompany(${i})" ${locked ? 'disabled' : ''}>
+                <span class="material-icons" style="font-size:16px;" aria-hidden="true">check_circle</span> ยืนยันชื่อ
+              </button>
+            </div>
+          </div>
+          <div class="adv-co-action">
+            <label for="adv-co-target-${i}">หรือยุบรวมกับบริษัทที่มีอยู่แล้ว</label>
+            <div class="adv-co-row">
+              <input type="text" class="input-field" id="adv-co-target-${i}" list="adv-co-targets" placeholder="พิมพ์ค้นหาชื่อบริษัทในฐานข้อมูลกลาง" ${locked ? 'disabled' : ''}>
+              <button type="button" class="adv-co-btn adv-co-btn--merge" onclick="advMergeCompany(${i})" ${locked ? 'disabled' : ''}>
+                <span class="material-icons" style="font-size:16px;" aria-hidden="true">merge_type</span> ยุบรวม
+              </button>
+            </div>
+          </div>
+        </div>
+        ${locked ? '<div class="adv-co-locked-note">นิสิตทุกคนที่ใช้ชื่อนี้ออกหนังสือขอความอนุเคราะห์แล้ว — ถ้าต้องแก้ชื่อ ติดต่อเจ้าหน้าที่</div>' : ''}
+      </article>`;
+  }).join('');
+}
+
+function renderAdvCompanyLogs(logs) {
+  const el = document.getElementById('adv-co-logs');
+  if (!el) return;
+  if (!logs || logs.length === 0) {
+    el.innerHTML = '<div class="adv-co-empty">ยังไม่มีประวัติการยุบรวม</div>';
+    return;
+  }
+  const fmt = (iso) => {
+    try { return new Date(iso).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (_) { return iso; }
+  };
+  el.innerHTML = `
+    <div style="overflow-x:auto;">
+      <table class="data-table" style="width:100%;">
+        <thead><tr><th style="width:20%;">วันที่</th><th>ชื่อเดิม → บริษัทในฐานข้อมูลกลาง</th><th style="width:12%;" class="text-center">นิสิต</th><th style="width:24%;" class="text-center">ย้อนกลับ</th></tr></thead>
+        <tbody>
+          ${logs.map((l) => {
+            let action;
+            if (l.undoneAt) action = `<span style="color:#64748B; font-size:12.5px;">ย้อนกลับแล้ว (${advEsc(fmt(l.undoneAt))})</span>`;
+            else if (l.undoBlockReason) action = `<span style="color:#92400E; font-size:12.5px;">${advEsc(l.undoBlockReason)}</span>`;
+            else action = `<button type="button" class="adv-co-btn adv-co-btn--undo" onclick="advUndoMerge('${advEsc(l.id)}')"><span class="material-icons" style="font-size:16px;" aria-hidden="true">undo</span> ย้อนกลับ</button>`;
+            return `<tr>
+              <td style="font-size:12.5px; color:#475569;">${advEsc(fmt(l.mergedAt))}</td>
+              <td style="font-size:13px;"><span style="color:#64748B;">${advEsc(l.fromName)}</span> → <strong>${advEsc(l.targetName)}</strong></td>
+              <td class="text-center">${Number(l.studentCount) || 0} คน</td>
+              <td class="text-center">${action}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+async function loadAdvisorCompanyReview() {
+  const listEl = document.getElementById('adv-co-list');
+  try {
+    const res = await fetch('/api/advisor/company-review');
+    const data = await res.json();
+    if (!data.success) {
+      if (listEl) listEl.innerHTML = `<div class="adv-co-empty">${advEsc(data.message || 'โหลดรายการไม่สำเร็จ')}</div>`;
+      return;
+    }
+    advCompanyItems = data.items || [];
+    advCompanyTargets = data.targets || [];
+    const dl = document.getElementById('adv-co-targets');
+    if (dl) {
+      dl.innerHTML = advCompanyTargets.map((t) =>
+        `<option value="${advEsc(t.nameTh)}">${advEsc([t.nameEn, t.province].filter(Boolean).join(' · '))}</option>`
+      ).join('');
+    }
+    renderAdvCompanyItems();
+    renderAdvCompanyLogs(data.logs || []);
+    setAdvBadge('adv-badge-companies', advCompanyItems.length);
+  } catch (err) {
+    console.error('Load advisor company review error:', err);
+    if (listEl) listEl.innerHTML = '<div class="adv-co-empty">โหลดรายการไม่สำเร็จ กรุณาลองใหม่</div>';
+  }
+}
+
+async function postAdvCompanyAction(url, body) {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json();
+    showAdvCompanyToast(data.message || (data.success ? 'บันทึกแล้ว' : 'บันทึกไม่สำเร็จ'), !data.success);
+    if (data.success) {
+      await loadAdvisorCompanyReview();
+      loadDashboardSummary();
+    }
+  } catch (err) {
+    console.error('Advisor company action error:', err);
+    showAdvCompanyToast('เกิดข้อผิดพลาดในการเชื่อมต่อ', true);
+  }
+}
+
+window.advConfirmCompany = function(index) {
+  const item = advCompanyItems[index];
+  const input = document.getElementById(`adv-co-name-${index}`);
+  if (!item || !input) return;
+  const nameTh = input.value.replace(/\s+/g, ' ').trim();
+  if (!nameTh) {
+    showAdvCompanyToast('กรุณาระบุชื่อบริษัท', true);
+    input.focus();
+    return;
+  }
+  const renamedNote = nameTh !== item.name ? `\nชื่อบริษัทใน Checklist ของนิสิตจะเปลี่ยนจาก "${item.name}" เป็น "${nameTh}"` : '';
+  if (!window.confirm(`ยืนยันเพิ่ม "${nameTh}" เข้าฐานข้อมูลบริษัทกลาง?${renamedNote}`)) return;
+  postAdvCompanyAction('/api/advisor/company-review/confirm', { key: item.key, nameTh });
+};
+
+window.advMergeCompany = function(index) {
+  const item = advCompanyItems[index];
+  const input = document.getElementById(`adv-co-target-${index}`);
+  if (!item || !input) return;
+  const typed = input.value.replace(/\s+/g, '').toLowerCase();
+  const target = advCompanyTargets.find((t) => String(t.nameTh).replace(/\s+/g, '').toLowerCase() === typed);
+  if (!target) {
+    showAdvCompanyToast('กรุณาเลือกบริษัทปลายทางจากรายการที่ระบบแนะนำ', true);
+    input.focus();
+    return;
+  }
+  const count = item.editableCount;
+  if (!window.confirm(`ยุบรวม "${item.name}" เข้ากับ "${target.nameTh}"?\nชื่อบริษัทใน Checklist ของนิสิต ${count} คนจะเปลี่ยนเป็น "${target.nameTh}" (ย้อนกลับได้ในประวัติการยุบรวม)`)) return;
+  postAdvCompanyAction('/api/advisor/company-review/merge', { key: item.key, targetCompanyId: target.id });
+};
+
+window.advUndoMerge = function(logId) {
+  if (!window.confirm('ย้อนกลับการยุบรวมนี้? ชื่อบริษัทของนิสิตจะกลับเป็นชื่อเดิม และกลับไปอยู่ในรายการรอตรวจ')) return;
+  postAdvCompanyAction(`/api/advisor/company-merges/${encodeURIComponent(logId)}/undo`, {});
 };
 
 // เริ่มโหลด

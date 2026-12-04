@@ -4,9 +4,12 @@ import React from "react";
 import PageShell from "./PageShell";
 import { TRAINING_REQUIRED_HOURS as REQ, TRAINING_TOTAL_REQUIRED_HOURS, trainingRulesDataScript } from "../../utils/trainingHours";
 import { ictMajorsDataScript } from "../../utils/majors";
+import { ADVISOR_SIDEBAR_CSS } from "./advisorSidebarStyles";
+import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
+import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 
 const PAGE_TITLE = "Dashboard อาจารย์ที่ปรึกษา / อาจารย์นิเทศก์ - คณะ ICT ม.พะเยา";
-const PAGE_STYLES: string[] = [`
+const PAGE_STYLES: string[] = [ADVISOR_SIDEBAR_CSS, REVIEW_QUEUE_CSS, `
   /* ป้ายเส้นทางข้างชื่อนิสิต: ฝึกงาน / สหกิจ (ยังไม่เลือก = ไม่มีป้าย) — สีเดียวกับหน้าภาพรวมของอาจารย์ประจำวิชา/เจ้าหน้าที่ */
   #adv-students .prog-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 2px; }
   #adv-students .prog-tag--intern { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
@@ -17,6 +20,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/training_rules.js",
   "../components/acceptance_review.js",
   "../components/student_overview.js",
+  "../api/advisor_review_queue.js",
   "../api/advisor_dashboard.js"
 ];
 const PAGE_BODY_HTML = `
@@ -26,7 +30,51 @@ ${trainingRulesDataScript()}
   <div id="header-placeholder"></div>
 
   <!-- Main Content -->
-  <main class="main-content dashboard-content">
+  <div id="advisor-dashboard">
+    <div class="role-layout">
+      <!-- แถบเมนูด้านซ้าย (CR-041) — ตัวเลข = งานที่รออาจารย์ดำเนินการ · โหมดอาจารย์นิเทศก์เห็นเฉพาะภาพรวม (ดูอย่างเดียว) -->
+      <aside class="role-sidebar" aria-label="เมนูอาจารย์">
+        <div class="role-brand">
+          <div class="role-brand-mark" aria-hidden="true">ICT</div>
+          <div style="min-width:0;">
+            <div class="role-brand-title">ระบบเตรียมฝึกงาน</div>
+            <div class="role-brand-subtitle" id="adv-side-subtitle">อาจารย์ที่ปรึกษา · ICT UP</div>
+          </div>
+        </div>
+        <div class="role-nav-label">งานของฉัน</div>
+        <nav class="role-nav" aria-label="ส่วนงานอาจารย์">
+          <button type="button" id="adv-nav-overview" aria-current="page" onclick="advSidebarGo('overview')">
+            <span class="material-icons" aria-hidden="true">grid_view</span>
+            <span>ภาพรวม &amp; รายชื่อนิสิต</span>
+          </button>
+          <button type="button" id="adv-nav-checklist" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('checklist')">
+            <span class="material-icons" aria-hidden="true">fact_check</span>
+            <span>Checklist รอตรวจ</span>
+            <span id="adv-badge-checklist" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-acceptance" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('acceptance')">
+            <span class="material-icons" aria-hidden="true">assignment_turned_in</span>
+            <span>แบบตอบรับรอตรวจ</span>
+            <span id="adv-badge-acceptance" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-cv" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('cv')">
+            <span class="material-icons" aria-hidden="true">description</span>
+            <span>CV รอคอมเมนต์</span>
+            <span id="adv-badge-cv" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-companies" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companies')">
+            <span class="material-icons" aria-hidden="true">domain_add</span>
+            <span>บริษัทใหม่รอตรวจ</span>
+            <span id="adv-badge-companies" class="role-nav-badge">0</span>
+          </button>
+        </nav>
+        <div class="role-sidebar-note" id="adv-side-note">
+          <strong>นิสิตในที่ปรึกษา</strong>
+          ตัวเลขบนเมนูคืองานที่รออาจารย์ดำเนินการ
+        </div>
+      </aside>
+      <main class="main-content dashboard-content role-main">
+      <div id="advisor-workspace-overview">
 
     <!-- [REQ-10 & REQ-06] Top Role Header + Notification Alert Banner -->
     <section class="card" style="margin-bottom: 20px;">
@@ -167,7 +215,8 @@ ${trainingRulesDataScript()}
               <option value="training_incomplete">⏳ อบรมยังไม่ครบ</option>
               <option value="training_passed">🟢 อบรมครบ ${TRAINING_TOTAL_REQUIRED_HOURS} ชม.</option>
             </optgroup>
-            <optgroup label="💼 4. ที่ฝึกงาน">
+            <optgroup label="💼 4. ที่ฝึกงาน &amp; แบบตอบรับ">
+              <option value="acceptance_waiting">⏳ แบบตอบรับรออาจารย์ตรวจ</option>
               <option value="placement_approved">🟢 อนุมัติที่ฝึกงานแล้ว</option>
             </optgroup>
             <optgroup label="🎓 5. สหกิจศึกษา">
@@ -232,6 +281,74 @@ ${trainingRulesDataScript()}
 
       </div>
     </section>
+      </div><!-- /advisor-workspace-overview -->
+
+      <!-- บริษัทใหม่รอตรวจ (CR-042) — ยืนยันชื่อ (แก้ตัวสะกดได้) / ยุบรวม / ย้อนกลับ · แก้ข้อมูลในฐานข้อมูลกลางไม่ได้ -->
+      <div id="advisor-workspace-companies" style="display:none;">
+        <section class="card" style="margin-bottom:20px;">
+          <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+            <span class="material-icons header-icon">domain_add</span>
+            <div>
+              <h2 class="card-title" style="margin:0;">บริษัทใหม่รอตรวจ</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">บริษัทที่นิสิตในที่ปรึกษาพิมพ์เพิ่มเอง และยังไม่อยู่ในฐานข้อมูลบริษัทกลาง</p>
+            </div>
+          </div>
+          <div class="card-body" style="padding:18px 24px !important;">
+            <div class="adv-co-note">
+              ยืนยันชื่อบริษัท (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้วในฐานข้อมูลกลาง ·
+              ที่อยู่ ผู้ติดต่อ และสถานะบริษัทแก้ได้เฉพาะเจ้าหน้าที่ · นิสิตที่ออกหนังสือขอความอนุเคราะห์แล้วจะไม่ถูกเปลี่ยนชื่อบริษัท
+            </div>
+            <div id="adv-co-toast" class="adv-co-toast" role="status" aria-live="polite"></div>
+            <div id="adv-co-list"><div class="adv-co-empty">กำลังโหลด...</div></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+            <span class="material-icons header-icon">history</span>
+            <div>
+              <h2 class="card-title" style="margin:0;">ประวัติการยุบรวมของฉัน</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">ถ้ายุบผิด กด "ย้อนกลับ" ได้จนกว่าจะออกหนังสือขอความอนุเคราะห์</p>
+            </div>
+          </div>
+          <div class="card-body" style="padding:18px 24px !important;">
+            <div id="adv-co-logs"><div class="adv-co-empty">ยังไม่มีประวัติการยุบรวม</div></div>
+          </div>
+        </section>
+        <datalist id="adv-co-targets"></datalist>
+      </div>
+
+      <!-- คิวตรวจงานค้าง: CV รอคอมเมนต์ · แบบตอบรับรอตรวจ · Checklist รอตรวจ (CR-044 · advisor_review_queue.js) -->
+      <div id="advisor-workspace-queue" style="display:none;">
+        <section class="card">
+          <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+              <span class="material-icons header-icon" id="adv-q-icon">fact_check</span>
+              <div style="min-width:0;">
+                <h2 class="card-title" style="margin:0;" id="adv-q-title">คิวตรวจ</h2>
+                <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;" id="adv-q-sub"></p>
+              </div>
+            </div>
+            <button type="button" onclick="window.loadAdvisorQueue && window.loadAdvisorQueue()" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 14px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+              <span class="material-icons" style="font-size:16px;">refresh</span> โหลดใหม่
+            </button>
+          </div>
+          <div class="card-body" style="padding:18px 24px !important;">
+            <div class="rq-toolbar">
+              <div class="rq-tabs" role="tablist" aria-label="สถานะงาน">
+                <button type="button" class="rq-tab rq-tab--wait" role="tab" id="adv-q-tab-pending" aria-selected="true" onclick="setAdvisorQueueTab('pending')">รอตรวจ <span class="rq-tab-count" id="adv-q-count-pending">0</span></button>
+                <button type="button" class="rq-tab" role="tab" id="adv-q-tab-recent" aria-selected="false" onclick="setAdvisorQueueTab('recent')">ตรวจล่าสุด ${REVIEW_RECENT_DAYS} วัน <span class="rq-tab-count" id="adv-q-count-recent">0</span></button>
+              </div>
+              <label class="rq-search">
+                <span class="material-icons" aria-hidden="true">search</span>
+                <input type="search" id="adv-q-search" class="input-field" placeholder="ค้นหารหัสนิสิต หรือชื่อ" oninput="renderAdvisorQueue()" aria-label="ค้นหานิสิตในคิวตรวจ" />
+              </label>
+            </div>
+            <p class="rq-intro" id="adv-q-intro"></p>
+            <div class="rq-toast" id="adv-q-toast" role="status"></div>
+            <div class="rq-list" id="adv-q-list"><div class="rq-empty">กำลังโหลด...</div></div>
+          </div>
+        </section>
+      </div>
 
     <!-- Modal: ตั้งสถานะนิสิต (อาจารย์ที่ปรึกษา) -->
     <div id="batch-status-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; justify-content:center; align-items:center; backdrop-filter:blur(4px);">
@@ -329,7 +446,9 @@ ${trainingRulesDataScript()}
       </div>
     </div>
 
-  </main>
+      </main>
+    </div>
+  </div>
 `;
 
 export default function AdvisorDashboardPage() {

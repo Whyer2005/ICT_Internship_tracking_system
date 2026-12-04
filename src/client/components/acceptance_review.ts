@@ -225,7 +225,9 @@ window.IctAcceptanceReview = {
     }
 
     const statusInfo = A.STATUS_LABEL[wf.companyResponseStatus] || [wf.companyResponseStatus || 'ไม่ทราบสถานะ', 'wait'];
-    const reviewable = Boolean(data.canReview) && wf.companyResponseStatus === 'WAITING_ADVISOR_APPROVAL';
+    // อนุมัติไปแล้วแต่เจ้าหน้าที่ยังไม่ยืนยัน → เปลี่ยนเป็นไม่อนุมัติได้ (ตรวจผิด · CR-044 / acceptanceReviewBlockReason ฝั่ง server)
+    const changingApproved = Boolean(data.canReview) && wf.companyResponseStatus === 'ADVISOR_APPROVED';
+    const reviewable = Boolean(data.canReview) && (wf.companyResponseStatus === 'WAITING_ADVISOR_APPROVAL' || changingApproved);
 
     overlay.querySelector('#acr-body').innerHTML = `
       <section class="acr-doc" aria-label="เอกสารที่บริษัทเซ็น">${A.docPaneHtml(wf)}</section>
@@ -233,13 +235,14 @@ window.IctAcceptanceReview = {
         ${A.ocrCardHtml(wf.companyResponseOcr)}
         <div class="acr-status acr-status--${statusInfo[1]}"><span class="material-icons" aria-hidden="true">${statusInfo[1] === 'ok' ? 'task_alt' : statusInfo[1] === 'bad' ? 'block' : 'hourglass_top'}</span>${esc(statusInfo[0])}</div>
         ${reviewable ? `
+          ${changingApproved ? '<div class="acr-readonly">อนุมัติไปแล้ว — ถ้าตรวจผิด เปลี่ยนเป็นไม่อนุมัติได้จนกว่าเจ้าหน้าที่จะยืนยัน</div>' : ''}
           <fieldset class="acr-choices">
-            <legend>ผลการตรวจ</legend>
-            <label class="acr-choice acr-choice--ok">
+            <legend>${changingApproved ? 'เปลี่ยนผลการตรวจ' : 'ผลการตรวจ'}</legend>
+            ${changingApproved ? '' : `<label class="acr-choice acr-choice--ok">
               <input type="radio" name="acr-choice" value="APPROVED" />
               <span class="material-icons" aria-hidden="true">check_circle</span>
               <span class="acr-choice-text"><b>อนุมัติแบบตอบรับ</b><small>ส่งต่อเจ้าหน้าที่คณะเพื่อออกหนังสือส่งตัว</small></span>
-            </label>
+            </label>`}
             <label class="acr-choice acr-choice--bad">
               <input type="radio" name="acr-choice" value="REJECTED" />
               <span class="material-icons" aria-hidden="true">cancel</span>
