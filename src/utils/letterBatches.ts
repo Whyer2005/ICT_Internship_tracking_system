@@ -126,6 +126,142 @@ export function getLetterBatch(state: BatchState, batchId?: string | null): Lett
   return state.letterBatches?.[batchId] || null;
 }
 
+// ===== ยกเลิกหนังสือขอความอนุเคราะห์ที่ออกผิด (BR-45.1 · CR-027) =====
+// ยกเลิกทั้งฉบับ (1 ฉบับ = 1 เลขที่) · ฉบับเดิมเก็บเป็นประวัติ · นิสิตในฉบับกลับไป "รอออกหนังสือ" แล้วเจ้าหน้าที่ออกฉบับใหม่
+
+export function isBatchCancelled(batch: LetterBatch | null | undefined): boolean {
+  return Boolean(batch?.cancelledAt);
+}
+
+/** นิสิตที่ยังใช้หนังสือฉบับนี้อยู่ (คนที่บริษัทปฏิเสธแล้ว หรือย้ายไปฉบับอื่น ไม่นับ) */
+export function activeStudentIdsOfBatch(state: BatchState, batch: LetterBatch): number[] {
+  return batch.students
+    .map((s) => s.studentId)
+    .filter((id) => {
+      const wf = state.docWorkflowMap[String(id)];
+      return Boolean(wf?.requestLetterIssued && wf.requestLetterBatchId === batch.batchId);
+    });
+}
+
+/**
+ * หนังสือขอความอนุเคราะห์ที่ "ไม่ได้ใช้แล้ว" (ยังไม่ยกเลิก แต่ไม่มีนิสิตในฉบับใช้อยู่)
+ * → เลขที่ฉบับใหม่ที่นิสิตในฉบับใช้แทนอยู่ตอนนี้ ([] = ไม่มีฉบับใหม่แทน เช่น บริษัทปฏิเสธ)
+ * null = ฉบับยังมีนิสิตใช้อยู่ / ถูกยกเลิกแล้ว / ไม่ใช่หนังสือขอความอนุเคราะห์
+ */
+export function supersededByDocNos(state: BatchState, batch: LetterBatch): string[] | null {
+  if (batch.type !== "REQUEST" || isBatchCancelled(batch)) return null;
+  if (activeStudentIdsOfBatch(state, batch).length > 0) return null;
+  const docNos = new Set<string>();
+  for (const s of batch.students) {
+    const wf = state.docWorkflowMap[String(s.studentId)];
+    if (wf?.requestLetterIssued && wf.requestLetterBatchId && wf.requestLetterBatchId !== batch.batchId && wf.requestLetterDocNo) {
+      docNos.add(wf.requestLetterDocNo);
+    }
+  }
+  return Array.from(docNos);
+}
+
+/** แบบตอบรับเริ่มเดินแล้ว = บริษัทได้หนังสือฉบับนี้ไปใช้แล้ว (นิสิตอัปโหลด / อาจารย์ตรวจ / เจ้าหน้าที่ยืนยัน / ส่งตัว) */
+function acceptanceStarted(wf: StudentDocWorkflowRecord | undefined): boolean {
+  if (!wf) return false;
+  return Boolean(
+    wf.companyResponseFileUrl ||
+      wf.companyResponseSubmittedByStudent ||
+      wf.dispatchLetterIssued ||
+      (wf.companyResponseStatus !== "WAITING_RESPONSE" && wf.companyResponseStatus !== "NOT_SENT")
+  );
+}
+
+/** เหตุผลที่ยกเลิกฉบับนี้ไม่ได้ (null = ยกเลิกได้) */
+export function cancelLetterBlockReason(state: BatchState, batchId: string): string | null {
+  const batch = getLetterBatch(state, batchId);
+  if (!batch) return "ไม่พบหนังสือฉบับนี้";
+  if (batch.type !== "REQUEST") return "ยกเลิกได้เฉพาะหนังสือขอความอนุเคราะห์";
+  if (isBatchCancelled(batch)) return "หนังสือฉบับนี้ถูกยกเลิกไปแล้ว";
+  const active = activeStudentIdsOfBatch(state, batch);
+  if (active.length === 0) {
+    return "ไม่มีนิสิตในฉบับนี้ที่ยังรอผลจากบริษัท (บริษัทปฏิเสธ หรือได้ฉบับอื่นไปแล้ว) จึงไม่ต้องยกเลิก";
+  }
+  const started = active.filter((id) => acceptanceStarted(state.docWorkflowMap[String(id)]));
+  if (started.length > 0) {
+    const names = started
+      .map((id) => batch.students.find((s) => s.studentId === id)?.nameTh || String(id))
+      .join(", ");
+    return `ยกเลิกไม่ได้ เพราะมีนิสิตอัปโหลดแบบตอบรับของฉบับนี้แล้ว: ${names}`;
+  }
+  return null;
+}
+
+/**
+ * ยกเลิกฉบับ: บันทึกผู้ยกเลิก/เหตุผลไว้ในฉบับ แล้วตั้งนิสิตที่ยังใช้ฉบับนี้กลับเป็น "รอออกหนังสือ"
+ * (Checklist ยังอนุมัติอยู่ · ชื่อบริษัทและวันสัมภาษณ์เดิมคงไว้ให้ออกฉบับใหม่ได้ทันที)
+ */
+export function cancelLetterBatch(
+  state: BatchState,
+  batchId: string,
+  opts: { by: string; reason: string; now?: string }
+): { batch: LetterBatch; studentIds: number[] } {
+  const block = cancelLetterBlockReason(state, batchId);
+  if (block) throw new Error(block);
+  const reason = (opts.reason || "").trim();
+  if (!reason) throw new Error("กรุณาระบุเหตุผลที่ยกเลิก");
+
+  const batch = getLetterBatch(state, batchId)!;
+  const studentIds = activeStudentIdsOfBatch(state, batch);
+  for (const id of studentIds) {
+    const key = String(id);
+    const wf = state.docWorkflowMap[key];
+    state.docWorkflowMap[key] = {
+      ...wf,
+      requestLetterIssued: false,
+      requestLetterDocNo: "",
+      requestLetterDate: "",
+      requestLetterBatchId: "",
+      requestLetterSignatureSnapshot: "",
+      companyResponseStatus: "NOT_SENT",
+      companyResponseFileName: "",
+      companyResponseFileUrl: "",
+      companyResponseUploadedAt: "",
+      companyResponseNote: "",
+      companyResponseSubmittedByStudent: false,
+      companyResponseOcr: undefined,
+      advisorAcceptanceStatus: "NONE",
+      advisorAcceptanceNote: "",
+      advisorAcceptanceReviewedAt: "",
+      advisorAcceptanceReviewedBy: "",
+      dispatchLetterIssued: false,
+      isLocked: false,
+      unlockedByAdmin: false,
+    };
+  }
+  batch.cancelledAt = opts.now || new Date().toISOString();
+  batch.cancelledBy = opts.by;
+  batch.cancelReason = reason;
+  batch.cancelledStudentIds = studentIds;
+  return { batch, studentIds };
+}
+
+/** ฉบับที่ถูกยกเลิกล่าสุดของนิสิตคนนี้ (นิสิตถูกตั้งกลับเป็นรอออกหนังสือจากฉบับนั้น) */
+export function latestCancelledRequestBatch(state: BatchState, studentId: number): LetterBatch | null {
+  return (
+    Object.values(state.letterBatches || {})
+      .filter((b) => b.type === "REQUEST" && b.cancelledAt && (b.cancelledStudentIds || []).includes(studentId))
+      .sort((a, b) => (b.cancelledAt || "").localeCompare(a.cancelledAt || ""))[0] || null
+  );
+}
+
+/**
+ * อาจารย์ที่ปรึกษาเปลี่ยนผล Checklist ไม่ได้ เมื่อออกหนังสือขอความอนุเคราะห์แล้ว
+ * (ไม่งั้นนิสิตจะเปลี่ยนบริษัทเองได้ — BR-45.1) · เจ้าหน้าที่ต้องยกเลิกหนังสือ หรือบันทึกว่าบริษัทปฏิเสธก่อน
+ */
+export function checklistChangeBlockReason(
+  wf: StudentDocWorkflowRecord | null | undefined,
+  nextStatus: string
+): string | null {
+  if (!wf?.requestLetterIssued || nextStatus === "APPROVED") return null;
+  return `ออกหนังสือขอความอนุเคราะห์แล้ว (เลขที่ ${wf.requestLetterDocNo || "-"}) จึงเปลี่ยนผล Checklist ไม่ได้ — ถ้าต้องแก้ ติดต่อเจ้าหน้าที่ให้ยกเลิกหนังสือก่อน`;
+}
+
 /** ทุกฉบับที่มีชื่อนิสิตคนนี้ (ใหม่ → เก่า) — ใช้ให้นิสิตดาวน์โหลดย้อนหลัง */
 export function batchesForStudent(state: BatchState, studentId: number): LetterBatch[] {
   return Object.values(state.letterBatches || {})

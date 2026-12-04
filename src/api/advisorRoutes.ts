@@ -17,6 +17,7 @@ import {
 } from "../utils/reviewQueue";
 import requireAdvisor from "../auth/requireAdvisor";
 import { loadSuperAdminState, saveSuperAdminState, getStudentRoundState } from "../utils/superAdminStore";
+import { checklistChangeBlockReason } from "../utils/letterBatches";
 import type { MasterCompanyRecord, SuperAdminState } from "../utils/superAdminStore";
 import {
   buildCompanyReviewItems,
@@ -577,6 +578,20 @@ router.get("/students", async (req: Request, res: Response) => {
 // ==========================================
 // 3. Batch ตั้งสถานะ Checklist นิสิตหลายคนพร้อมกัน
 // ==========================================
+/**
+ * แยกนิสิตที่เปลี่ยนผล Checklist ไม่ได้ เพราะออกหนังสือขอความอนุเคราะห์แล้ว (BR-45.1)
+ * — ไม่งั้นอาจารย์ตั้ง "ไม่ผ่าน" แล้วนิสิตยื่นบริษัทใหม่เองได้ ทั้งที่หนังสือฉบับเดิมยังใช้อยู่
+ */
+function splitByLetterLock(ids: number[], status: string): { allowed: number[]; locked: number[] } {
+  const docMap = loadSuperAdminState().docWorkflowMap;
+  const locked = ids.filter((id) => checklistChangeBlockReason(docMap[String(id)], status));
+  return { allowed: ids.filter((id) => !locked.includes(id)), locked };
+}
+
+const LETTER_LOCK_ALL_MESSAGE =
+  "นิสิตที่เลือกทุกคนออกหนังสือขอความอนุเคราะห์แล้ว จึงเปลี่ยนผล Checklist ไม่ได้ — ถ้าต้องแก้ ติดต่อเจ้าหน้าที่ให้ยกเลิกหนังสือก่อน";
+const letterLockSkipNote = (n: number) => (n > 0 ? ` · ข้าม ${n} คนที่ออกหนังสือขอความอนุเคราะห์แล้ว` : "");
+
 router.put("/batch-checklist-status", async (req: Request, res: Response) => {
   try {
     const advisorStaffId = req.staff!.id;
@@ -599,9 +614,13 @@ router.put("/batch-checklist-status", async (req: Request, res: Response) => {
       select: { id: true },
     });
 
-    const validIds = validStudents.map((s) => s.id);
-    if (validIds.length === 0) {
+    const ownIds = validStudents.map((s) => s.id);
+    if (ownIds.length === 0) {
       return res.status(403).json({ success: false, message: "ไม่มีนิสิตในความดูแลที่ตรงกับที่เลือก" });
+    }
+    const { allowed: validIds, locked } = splitByLetterLock(ownIds, status);
+    if (validIds.length === 0) {
+      return res.status(400).json({ success: false, message: LETTER_LOCK_ALL_MESSAGE });
     }
 
     // อัปเดตสถานะ Checklist ของทุกบริษัทที่นิสิตส่ง
@@ -623,7 +642,7 @@ router.put("/batch-checklist-status", async (req: Request, res: Response) => {
 
     res.json({
       success: true,
-      message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว`,
+      message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว${letterLockSkipNote(locked.length)}`,
     });
   } catch (err) {
     console.error("PUT /api/advisor/batch-checklist-status error:", err);
@@ -666,6 +685,11 @@ router.put("/batch-status", async (req: Request, res: Response) => {
     }
 
     if (statusType === "checklist") {
+      const split = splitByLetterLock(validIds, status);
+      if (split.allowed.length === 0) {
+        return res.status(400).json({ success: false, message: LETTER_LOCK_ALL_MESSAGE });
+      }
+      validIds.splice(0, validIds.length, ...split.allowed);
       const updateResult = await prisma.company.updateMany({
         where: { studentId: { in: validIds } },
         data: {
@@ -684,7 +708,7 @@ router.put("/batch-status", async (req: Request, res: Response) => {
 
       return res.json({
         success: true,
-        message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว`,
+        message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว${letterLockSkipNote(split.locked.length)}`,
       });
     } else if (statusType === "placement") {
       await Promise.all(
@@ -916,6 +940,10 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
         message: "ไม่มีสิทธิ์ประเมิน Checklist (สิทธิ์นี้เป็นของอาจารย์ที่ปรึกษาที่ดูแลนิสิตคนนี้เท่านั้น)",
       });
     }
+
+    // ออกหนังสือขอความอนุเคราะห์แล้ว → เปลี่ยนผลไม่ได้ (BR-45.1)
+    const letterLock = checklistChangeBlockReason(loadSuperAdminState().docWorkflowMap[String(company.studentId)], status);
+    if (letterLock) return res.status(400).json({ success: false, message: letterLock });
 
     const updated = await prisma.company.update({
       where: { id: companyId },

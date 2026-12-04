@@ -131,7 +131,11 @@ async function loadStudentChecklistData() {
       companies.forEach((comp, idx) => {
         editUnlockedCompanyIds = Array.isArray(data.editUnlockedCompanyIds) ? data.editUnlockedCompanyIds : [];
         currentPlacement = data.placement || null;
-        const card = renderCompanyReviewCard(comp, sections, idx, effectiveCanReview);
+        // ออกหนังสือขอความอนุเคราะห์แล้ว → เปลี่ยนผล Checklist ไม่ได้ (BR-45.1) จนกว่าเจ้าหน้าที่จะยกเลิกหนังสือ
+        const letterLock = comp.checklistStatus === 'APPROVED' && acceptanceWorkflow && acceptanceWorkflow.requestLetterIssued
+          ? `ออกหนังสือขอความอนุเคราะห์แล้ว (เลขที่ ${acceptanceWorkflow.requestLetterDocNo || '-'}) จึงเปลี่ยนผล Checklist ไม่ได้ — ถ้าต้องแก้ ติดต่อเจ้าหน้าที่ให้ยกเลิกหนังสือก่อน`
+          : '';
+        const card = renderCompanyReviewCard(comp, sections, idx, effectiveCanReview, letterLock);
         container.appendChild(card);
       });
     }
@@ -241,7 +245,7 @@ function renderCompanyInfoBlock(comp) {
       </div>`;
 }
 
-function renderCompanyReviewCard(comp, sections, index, canReview = true) {
+function renderCompanyReviewCard(comp, sections, index, canReview = true, letterLock = '') {
   const card = document.createElement('div');
   card.className = 'company-card';
   card.id = `company-card-${comp.id}`;
@@ -332,7 +336,7 @@ function renderCompanyReviewCard(comp, sections, index, canReview = true) {
       <div class="border-t border-gray-200 mt-8 pt-8 px-6 pb-6 bg-gray-50/50 rounded-2xl">
         <div class="max-w-xl mx-auto space-y-6">
 
-          ${canReview ? `
+          ${canReview && !letterLock ? `
           <!-- Dropdown สถานะผลรีวิว -->
           <div>
             <label class="block text-base font-bold text-gray-800 mb-2">
@@ -374,8 +378,13 @@ function renderCompanyReviewCard(comp, sections, index, canReview = true) {
             </button>
           </div>
           ` : `
-          <!-- แสดงผลสถานะแบบ Read-Only สำหรับผู้ที่ไม่มีสิทธิ์ประเมิน เช่น Admin หรืออาจารย์ท่านอื่น -->
+          <!-- แสดงผลสถานะแบบ Read-Only สำหรับผู้ที่ไม่มีสิทธิ์ประเมิน เช่น Admin หรืออาจารย์ท่านอื่น / หรือออกหนังสือแล้ว -->
           <div class="space-y-4">
+            ${letterLock ? `
+            <div class="p-3.5 rounded-xl text-sm flex items-start gap-2" style="background:#FFFBEB; border:1px solid #FCD34D; color:#92400E;">
+              <span class="material-icons" style="font-size:18px;">lock</span>
+              <span>${letterLock}</span>
+            </div>` : ''}
             <div>
               <span class="block text-sm font-semibold text-gray-600 mb-2">สถานะผลการตรวจ Checklist ปัจจุบัน:</span>
               <span class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold ${
@@ -392,6 +401,7 @@ function renderCompanyReviewCard(comp, sections, index, canReview = true) {
                 ${comp.checklistNote ? comp.checklistNote : '<span class="text-gray-400 italic">ไม่มีหมายเหตุ</span>'}
               </div>
             </div>
+            ${canReview && letterLock && comp.checklistStatus === 'APPROVED' ? renderInfoEditUnlockBox(comp.id, editUnlockedCompanyIds.includes(comp.id)) : ''}
           </div>
           `}
 

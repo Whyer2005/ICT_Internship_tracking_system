@@ -14,7 +14,13 @@ import {
   termSortKey,
   windowDisplayLabel,
 } from "../utils/internshipWindows";
-import { batchesForStudent, getLetterBatch, letterHeaderSnapshot, toBatchStudent } from "../utils/letterBatches";
+import {
+  batchesForStudent,
+  getLetterBatch,
+  latestCancelledRequestBatch,
+  letterHeaderSnapshot,
+  toBatchStudent,
+} from "../utils/letterBatches";
 import { analyzeAcceptanceForm } from "../utils/acceptanceOcr";
 import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/acceptanceForm";
 import {
@@ -1017,18 +1023,46 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
     }
     // หนังสือฉบับก่อนหน้าที่มีชื่อนิสิต (เช่น บริษัทเดิมที่ปฏิเสธ) — ยังดาวน์โหลดย้อนหลังได้
     const currentIds = new Set([wf?.requestLetterBatchId, wf?.dispatchLetterBatchId].filter(Boolean));
+    // ฉบับที่เจ้าหน้าที่ยกเลิก (ออกผิด) แสดงในประวัติแต่ดาวน์โหลดไม่ได้ — กันนิสิตส่งฉบับผิดให้บริษัท (BR-45.1)
     view.pastLetters = batchesForStudent(state, student.id)
       .filter((b) => !currentIds.has(b.batchId))
-      .map((b) => ({
-        batchId: b.batchId,
-        type: b.type,
-        companyName: b.companyName,
-        docNo: b.docNo,
-        letterDate: b.letterDate,
-        signatureSnapshot: state.academicConfig?.signatureDataUrl || b.signatureSnapshot || "",
-        students: b.students,
-        header: headerOf(b, b.students, false),
-      }));
+      .map((b) =>
+        b.cancelledAt
+          ? {
+              batchId: b.batchId,
+              type: b.type,
+              companyName: b.companyName,
+              docNo: b.docNo,
+              letterDate: b.letterDate,
+              cancelled: true,
+              cancelledAt: b.cancelledAt,
+              cancelReason: b.cancelReason || "",
+            }
+          : {
+              batchId: b.batchId,
+              type: b.type,
+              companyName: b.companyName,
+              docNo: b.docNo,
+              letterDate: b.letterDate,
+              signatureSnapshot: state.academicConfig?.signatureDataUrl || b.signatureSnapshot || "",
+              students: b.students,
+              header: headerOf(b, b.students, false),
+            }
+      );
+    // ยังไม่มีหนังสือฉบับใหม่ หลังเจ้าหน้าที่ยกเลิกฉบับเดิม → แจ้งในสถานะ "รอออกหนังสือ"
+    if (wf && !wf.requestLetterIssued) {
+      const cancelled = latestCancelledRequestBatch(state, student.id);
+      const sameCompany = (a?: string | null, b?: string | null) =>
+        (a || "").replace(/\s+/g, "").toLowerCase() === (b || "").replace(/\s+/g, "").toLowerCase();
+      if (cancelled && sameCompany(cancelled.companyName, wf.companyName)) {
+        view.cancelledRequestLetter = {
+          docNo: cancelled.docNo,
+          companyName: cancelled.companyName,
+          cancelledAt: cancelled.cancelledAt,
+          cancelReason: cancelled.cancelReason || "",
+        };
+      }
+    }
 
     res.json({ success: true, acceptance: view });
   } catch (err) {

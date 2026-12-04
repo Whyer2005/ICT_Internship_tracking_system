@@ -6395,12 +6395,19 @@ window.renderDocumentQueueTable = function() {
             style="background:#F8FAFC; color:#475569; border:1px solid #CBD5E1; padding:3px 7px; border-radius:6px; font-size:10.5px; cursor:pointer;" title="ปลดล็อกกรณีฉุกเฉินโดย Super Admin">
             ${d.isLocked ? '🔒 ล็อกอยู่' : '🔓 ปลดล็อกแล้ว'}
           </button>
+          ${studentRowCancelButtonHtml(d)}
         </div>
       `;
     } else if (d.checklistStatus !== 'APPROVED') {
       reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">รอ อ.ที่ปรึกษาอนุมัติ Checklist ก่อน</span>`;
     } else {
+      const cancelledBatch = latestCancelledBatchOf(d.studentId);
       reqColHtml = `
+        ${cancelledBatch ? `
+          <div title="${escapeHtmlText(cancelledBatch.cancelReason || '')}"
+            style="margin-bottom:4px; font-size:10.5px; color:#B91C1C; background:#FEF2F2; border:1px solid #FECACA; border-radius:6px; padding:3px 6px;">
+            ฉบับเดิม ${escapeHtmlText(cancelledBatch.docNo || '-')} ถูกยกเลิก — ${escapeHtmlText(cancelledBatch.cancelReason || '-')}
+          </div>` : ''}
         <div style="margin-bottom:4px;">
           <label style="font-size:10.5px; color:#64748B;">วันสัมภาษณ์:</label>
           <input type="date" id="interview-date-${d.studentId}" value="${d.interviewDate || '2026-02-15'}" class="input-field" style="font-size:11px; padding:3px 6px !important; width:125px;" />
@@ -6611,10 +6618,19 @@ window.renderDocumentQueueTable = function() {
               <span style="color:#64748B;">${thaiDateOf(b.letterDate)}</span>
               <span style="color:#334155;">${b.students.length} คน: ${batchStudentNamesHtml(b.students)}</span>
               ${b.legacy ? `<span title="สร้างย้อนหลังจากข้อมูลเดิม" style="color:#94A3B8; font-size:11px;">(ข้อมูลเดิม)</span>` : ''}
-              <button type="button" onclick='openOfficialLetterPreview("${b.type}", [], "${escapedComp}", "${b.batchId}")'
-                style="margin-left:auto; background:#FFFFFF; color:#312E81; border:1px solid #C7D2FE; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
-                👁 พรีวิว
-              </button>
+              ${b.cancelledAt ? `
+                <span title="${escapeHtmlText(`ยกเลิกโดย ${b.cancelledBy || '-'} · ${thaiDateOf(b.cancelledAt)}`)}"
+                  style="background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;">
+                  ✕ ยกเลิกแล้ว: ${escapeHtmlText(b.cancelReason || '-')}
+                </span>` : ''}
+              ${supersededBadgeHtml(b)}
+              <span style="margin-left:auto; display:inline-flex; gap:4px;">
+                ${letterCancelButtonHtml(b)}
+                <button type="button" onclick='openOfficialLetterPreview("${b.type}", [], "${escapedComp}", "${b.batchId}")'
+                  style="background:#FFFFFF; color:#312E81; border:1px solid #C7D2FE; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
+                  👁 พรีวิว
+                </button>
+              </span>
             </div>
           `).join('')}
           ${batchToggleHtml}
@@ -6681,8 +6697,13 @@ window.issueSingleRequestLetter = async function(studentId, companyName) {
 window.issueGroupRequestLetter = async function(studentIds, companyName, interviewDate) {
   const defaultPrefix = superAdminData.academicConfig?.defaultDocPrefix || 'อว 7316/';
   const suggestedNo = `${defaultPrefix}ว ${Math.floor(100 + Math.random() * 899)}`;
+  // ฉบับที่ยกเลิกไปของนิสิตกลุ่มนี้ (ถ้ามี) — ให้เห็นเลขเดิมก่อนออกฉบับใหม่ (ใช้เลขเดิมซ้ำได้)
+  const cancelledNos = Array.from(new Set(studentIds
+    .map(id => latestCancelledBatchOf(id)?.docNo)
+    .filter(Boolean)));
+  const cancelledHint = cancelledNos.length > 0 ? `\nฉบับที่ยกเลิกไป: ${cancelledNos.join(', ')}` : '';
   const docNo = prompt(
-    `ระบุเลขที่หนังสือขอความอนุเคราะห์ สำหรับ "${companyName}" (${studentIds.length} คน):\n(ระบบจะแนบแบบฟอร์มใบตอบรับของสถานประกอบการไปพร้อมหนังสือฉบับนี้)`,
+    `ระบุเลขที่หนังสือขอความอนุเคราะห์ สำหรับ "${companyName}" (${studentIds.length} คน):\n(ระบบจะแนบแบบฟอร์มใบตอบรับของสถานประกอบการไปพร้อมหนังสือฉบับนี้)${cancelledHint}`,
     suggestedNo
   );
   if (!docNo) return;
@@ -7063,6 +7084,89 @@ function letterBatchById(batchId) {
   return (superAdminData.letterBatches || []).find(b => b.batchId === batchId) || null;
 }
 
+/** ฉบับหนังสือขอความอนุเคราะห์ที่ถูกยกเลิกล่าสุด ซึ่งตั้งนิสิตคนนี้กลับเป็น "รอออกหนังสือ" (BR-45.1) */
+function latestCancelledBatchOf(studentId) {
+  return (superAdminData.letterBatches || [])
+    .filter(b => b.type === 'REQUEST' && b.cancelledAt && (b.cancelledStudentIds || []).includes(studentId))
+    .sort((a, b) => String(b.cancelledAt || '').localeCompare(String(a.cancelledAt || '')))[0] || null;
+}
+
+/** ปุ่มยกเลิกฉบับ: เฉพาะหนังสือขอความอนุเคราะห์ที่ยังมีนิสิตใช้อยู่ · ยกเลิกไม่ได้ → ปุ่มจาง + เหตุผลใน tooltip */
+function letterCancelButtonHtml(b) {
+  if (b.type !== 'REQUEST' || b.cancelledAt || Array.isArray(b.supersededBy)) return '';
+  const blocked = b.cancelBlock || '';
+  return `
+    <button type="button" ${blocked ? 'disabled' : ''} onclick="event.stopPropagation(); window.cancelRequestLetter('${escapeHtmlText(b.batchId)}')"
+      title="${escapeHtmlText(blocked || 'ยกเลิกหนังสือฉบับนี้ (ออกผิด) แล้วออกฉบับใหม่')}"
+      style="background:#FFFFFF; color:${blocked ? '#CBD5E1' : '#B91C1C'}; border:1px solid ${blocked ? '#E2E8F0' : '#FECACA'}; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:${blocked ? 'not-allowed' : 'pointer'};">
+      ✕ ยกเลิก
+    </button>`;
+}
+
+/** ฉบับที่ไม่มีนิสิตใช้แล้ว (ออกฉบับใหม่ทับ / บริษัทปฏิเสธ) → ป้ายเทาแทนปุ่มยกเลิก */
+function supersededBadgeHtml(b) {
+  if (!Array.isArray(b.supersededBy)) return '';
+  const text = b.supersededBy.length > 0
+    ? `มีฉบับใหม่แทนแล้ว (${b.supersededBy.join(', ')})`
+    : 'ไม่ได้ใช้แล้ว';
+  return `
+    <span title="นิสิตในฉบับนี้ไม่ได้ใช้ฉบับนี้แล้ว (ออกฉบับใหม่แทน หรือบริษัทปฏิเสธ) จึงไม่ต้องยกเลิก"
+      style="background:#F1F5F9; color:#64748B; border:1px solid #E2E8F0; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;">
+      ${escapeHtmlText(text)}
+    </span>`;
+}
+
+/** ปุ่มยกเลิกในแถวนิสิต: ยกเลิกฉบับที่นิสิตใช้อยู่ (ทั้งฉบับ) — แสดงเฉพาะตอนยกเลิกได้ */
+function studentRowCancelButtonHtml(d) {
+  const b = d.requestLetterBatchId ? letterBatchById(d.requestLetterBatchId) : null;
+  if (!b || b.type !== 'REQUEST' || b.cancelledAt || b.cancelBlock) return '';
+  return `
+    <button type="button" onclick="event.stopPropagation(); window.cancelRequestLetter('${escapeHtmlText(b.batchId)}')"
+      title="ยกเลิกหนังสือเลขที่ ${escapeHtmlText(b.docNo || '-')} (ออกผิด) แล้วออกฉบับใหม่"
+      style="background:#FFFFFF; color:#B91C1C; border:1px solid #FECACA; padding:3px 7px; border-radius:6px; font-size:10.5px; font-weight:700; cursor:pointer;">
+      ✕ ยกเลิกหนังสือ
+    </button>`;
+}
+
+window.cancelRequestLetter = async function(batchId) {
+  const b = letterBatchById(batchId);
+  if (!b) return;
+  // นิสิตที่จะถูกยกเลิก = คนที่ยังใช้ฉบับนี้อยู่ (ยกเลิกทั้งฉบับ ไม่ใช่รายคน)
+  const activeIds = Array.isArray(b.activeStudentIds) ? b.activeStudentIds : (b.students || []).map(s => s.studentId);
+  const affected = (b.students || []).filter(s => activeIds.includes(s.studentId));
+  const names = affected.map(s => s.nameTh).join(', ');
+  const multiWarn = affected.length > 1
+    ? `⚠️ ฉบับนี้มีนิสิต ${affected.length} คน — ยกเลิกแล้วทุกคนในฉบับจะกลับไปรอออกหนังสือ\n\n`
+    : '';
+  const reason = prompt(
+    `ยกเลิกหนังสือขอความอนุเคราะห์เลขที่ ${b.docNo || '-'} (${b.companyName})\n` +
+    `นิสิต: ${names}\n\n` +
+    multiWarn +
+    `• ฉบับนี้จะเก็บเป็นประวัติ และนิสิตดาวน์โหลดไม่ได้อีก\n` +
+    `• นิสิตกลับไป "รอออกหนังสือ" แล้วออกฉบับใหม่ด้วยปุ่มเดิม\n\n` +
+    `ระบุเหตุผลที่ยกเลิก (นิสิตจะเห็นเหตุผลนี้):`,
+    ''
+  );
+  if (reason === null) return;
+  if (!reason.trim()) {
+    alert('กรุณาระบุเหตุผลที่ยกเลิก');
+    return;
+  }
+  try {
+    const res = await fetch('/api/admin/super-admin/documents/cancel-request-letter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batchId, reason: reason.trim() }),
+    });
+    const data = await res.json();
+    alert(data.success ? '✅ ' + data.message : 'ยกเลิกไม่สำเร็จ: ' + (data.message || ''));
+    if (data.success) await window.loadSuperAdminOverview();
+  } catch (err) {
+    console.error(err);
+    alert('ยกเลิกไม่สำเร็จ กรุณาลองใหม่');
+  }
+};
+
 /** ฉบับหนังสือของบริษัท (เก่า → ใหม่) */
 function batchesOfCompany(companyName) {
   const norm = (s) => String(s || '').trim().toLowerCase();
@@ -7113,7 +7217,7 @@ window.openOfficialLetterPreview = function(type, studentIds, companyName, batch
     const kind = type === 'DISPATCH' ? 'หนังสือส่งตัวนิสิตเข้าฝึกงาน' : 'หนังสือขอความอนุเคราะห์ฝึกงาน';
     titleEl.textContent = isDraft
       ? `พรีวิวร่าง${kind} (${students.length} คน — ยังไม่ออกเลขที่)`
-      : `พรีวิว${kind} เลขที่ ${docNo} (${students.length} คน)`;
+      : `พรีวิว${kind} เลขที่ ${docNo} (${students.length} คน)${batch.cancelledAt ? ' — ยกเลิกแล้ว ห้ามใช้' : ''}`;
   }
 
   // ชั้นปี: ฉบับใหม่เก็บไว้ในฉบับแล้ว · ฉบับเก่า/ร่างใช้ข้อมูลปัจจุบันจากคิวเอกสาร

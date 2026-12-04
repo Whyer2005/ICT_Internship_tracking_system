@@ -182,6 +182,12 @@ export interface LetterBatch {
   issuedBy?: string;
   /** สร้างย้อนหลังจากข้อมูลเดิมที่ออกก่อนมีระบบฉบับหนังสือ */
   legacy?: boolean;
+  /** เจ้าหน้าที่ยกเลิกฉบับนี้ (ออกผิด) — เก็บไว้เป็นประวัติ นิสิตในฉบับกลับไปรอออกหนังสือใหม่ (BR-45.1) */
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelReason?: string;
+  /** นิสิตที่ถูกตั้งกลับเป็น "รอออกหนังสือ" ตอนยกเลิก (คนที่บริษัทปฏิเสธไปก่อนแล้วไม่อยู่ในรายการนี้) */
+  cancelledStudentIds?: number[];
 }
 
 export interface ArchivedCompanyAttempt {

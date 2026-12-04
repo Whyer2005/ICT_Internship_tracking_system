@@ -37,11 +37,15 @@ import {
   planChecklistActivation,
 } from "../utils/checklistForms";
 import {
+  activeStudentIdsOfBatch,
   backfillLegacyBatches,
+  cancelLetterBatch,
+  cancelLetterBlockReason,
   findIneligibleForLetter,
   letterHeaderSnapshot,
   newBatchId,
   saveLetterBatch,
+  supersededByDocNos,
   toBatchStudent,
 } from "../utils/letterBatches";
 import { findMajor } from "../utils/majors";
@@ -3056,7 +3060,17 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       companyGroups: Object.values(companyGroupsMap),
       archivedApplications: state.archivedApplications,
       // ฉบับหนังสือราชการที่ออกแล้ว (รายชื่อ snapshot ณ วันที่ออก) — ใช้แสดงรายฉบับและพรีวิวในคิวออกหนังสือ
-      letterBatches: Object.values(state.letterBatches || {}),
+      // cancelBlock = เหตุผลที่ยกเลิกฉบับนี้ไม่ได้ (null = ยกเลิกได้) — ปุ่ม "ยกเลิกหนังสือ" (BR-45.1)
+      // activeStudentIds = นิสิตที่ยังใช้ฉบับนี้ (คนที่จะถูกยกเลิก) · supersededBy = ฉบับใหม่ที่ใช้แทน (null = ยังใช้อยู่)
+      letterBatches: Object.values(state.letterBatches || {}).map((b) => {
+        const isOpenRequest = b.type === "REQUEST" && !b.cancelledAt;
+        return {
+          ...b,
+          cancelBlock: isOpenRequest ? cancelLetterBlockReason(state, b.batchId) : null,
+          activeStudentIds: isOpenRequest ? activeStudentIdsOfBatch(state, b) : [],
+          supersededBy: supersededByDocNos(state, b),
+        };
+      }),
     });
   } catch (err) {
     console.error("GET /api/admin/super-admin/overview error:", err);
@@ -4328,6 +4342,43 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
   } catch (err) {
     console.error("POST /api/admin/super-admin/documents/issue-request-letter error:", err);
     res.status(500).json({ success: false, message: "ออกหนังสือขอความอนุเคราะห์ไม่สำเร็จ" });
+  }
+});
+
+// 9.8.1 ยกเลิกหนังสือขอความอนุเคราะห์ที่ออกผิด (BR-45.1 · CR-027 · SCRUM-128)
+// ยกเลิกทั้งฉบับ · ฉบับเดิมเก็บเป็นประวัติ · นิสิตกลับไป "รอออกหนังสือ" แล้วออกฉบับใหม่ด้วยปุ่มเดิม
+// ยกเลิกได้จนกว่าจะมีนิสิตในฉบับอัปโหลดแบบตอบรับ (= บริษัทได้หนังสือฉบับนั้นไปใช้แล้ว)
+router.post("/super-admin/documents/cancel-request-letter", requireDocumentStaff, async (req: Request, res: Response) => {
+  try {
+    const batchId = typeof req.body?.batchId === "string" ? req.body.batchId.trim() : "";
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (!batchId) return res.status(400).json({ success: false, message: "กรุณาระบุหนังสือที่จะยกเลิก" });
+    if (!reason) return res.status(400).json({ success: false, message: "กรุณาระบุเหตุผลที่ยกเลิก" });
+    if (reason.length > 500) return res.status(400).json({ success: false, message: "เหตุผลยาวเกิน 500 ตัวอักษร" });
+
+    const state = loadSuperAdminState();
+    const block = cancelLetterBlockReason(state, batchId);
+    if (block) return res.status(400).json({ success: false, message: block });
+
+    const { batch, studentIds } = cancelLetterBatch(state, batchId, {
+      by: req.session.user?.email || "",
+      reason,
+    });
+    saveSuperAdminStateOrThrow(state);
+
+    await notifyStudents(studentIds, (st) =>
+      docWorkflowPayload(st.id, "REQUEST_LETTER_CANCELLED", "หนังสือขอความอนุเคราะห์ถูกยกเลิก",
+        `เลขที่ ${batch.docNo || "-"} · ${batch.companyName} — เหตุผล: ${reason} · รอเจ้าหน้าที่ออกฉบับใหม่ (อย่าส่งฉบับเดิมให้บริษัท)`, "HIGH")
+    );
+
+    res.json({
+      success: true,
+      message: `ยกเลิกหนังสือเลขที่ ${batch.docNo || "-"} แล้ว · นิสิต ${studentIds.length} คนกลับไปรอออกหนังสือฉบับใหม่`,
+      studentIds,
+    });
+  } catch (err) {
+    console.error("POST /api/admin/super-admin/documents/cancel-request-letter error:", err);
+    res.status(500).json({ success: false, message: "ยกเลิกหนังสือไม่สำเร็จ" });
   }
 });
 

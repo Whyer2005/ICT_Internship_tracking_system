@@ -2309,6 +2309,13 @@ function renderStudentAcceptanceCell() {
     `<div class="sub-note sub-note--${tone}"><span class="material-icons">${icon}</span><span>${text}${extra}</span></div>`;
 
   if (!acc || !acc.requestLetterIssued) {
+    // เจ้าหน้าที่ยกเลิกฉบับเดิม (ออกผิด) → รอฉบับใหม่ · ห้ามใช้ฉบับเดิม (BR-45.1)
+    const c = acc?.cancelledRequestLetter;
+    if (c) {
+      const why = c.cancelReason ? ` — ${escapeStudentHtml(c.cancelReason)}` : '';
+      return callout('amber', 'warning_amber',
+        `หนังสือเลขที่ ${escapeStudentHtml(c.docNo || '-')} ถูกยกเลิก${why} · รอเจ้าหน้าที่ออกฉบับใหม่ (อย่าส่งฉบับเดิมให้บริษัท)`);
+    }
     return callout('amber', 'warning_amber', 'รอเจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์');
   }
   if (acc.status === 'ACCEPTED') {
@@ -2358,9 +2365,14 @@ function renderStudentAcceptanceCard() {
       ${pastLetters.map(b => `
         <div class="acc-past-row">
           <span>${b.type === 'DISPATCH' ? 'หนังสือส่งตัว' : 'หนังสือขอความอนุเคราะห์'} · ${escapeStudentHtml(b.companyName || '-')} · เลขที่ ${escapeStudentHtml(b.docNo || '-')}</span>
+          ${b.cancelled ? `
+          <span class="acc-past-cancelled" title="${escapeStudentHtml(b.cancelReason || '')}"
+            style="display:inline-flex; align-items:center; gap:4px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap;">
+            <span class="material-icons" style="font-size:14px;">block</span>ยกเลิกแล้ว · ห้ามใช้
+          </span>` : `
           <button type="button" class="acc-btn-outline acc-btn-outline--sm" onclick="downloadStudentOfficialLetter('${b.type}', '${escapeStudentHtml(b.batchId)}')">
             <span class="material-icons">download</span>ดาวน์โหลด
-          </button>
+          </button>`}
         </div>
       `).join('')}
     </div>
