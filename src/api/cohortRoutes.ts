@@ -63,6 +63,9 @@ function serializeWindow(w: any, today: string) {
     isOptional: w.isOptional,
     openDate: ymd(w.openDate),
     closeDate: ymd(w.closeDate),
+    requestLetterDeadline: ymd(w.requestLetterDeadline),
+    interviewDeadline: ymd(w.interviewDeadline),
+    acceptanceDeadline: ymd(w.acceptanceDeadline),
     internStartDate: ymd(w.internStartDate),
     internEndDate: ymd(w.internEndDate),
     isUnlocked: w.isUnlocked,
@@ -84,6 +87,10 @@ function windowFieldsFromBody(body: any) {
   if (body.isOptional !== undefined) data.isOptional = Boolean(body.isOptional);
   if (body.openDate !== undefined) data.openDate = parseYmd(body.openDate);
   if (body.closeDate !== undefined) data.closeDate = parseYmd(body.closeDate);
+  // Deadline รายขั้นตอน (BR-26)
+  if (body.requestLetterDeadline !== undefined) data.requestLetterDeadline = parseYmd(body.requestLetterDeadline);
+  if (body.interviewDeadline !== undefined) data.interviewDeadline = parseYmd(body.interviewDeadline);
+  if (body.acceptanceDeadline !== undefined) data.acceptanceDeadline = parseYmd(body.acceptanceDeadline);
   if (body.internStartDate !== undefined) data.internStartDate = parseYmd(body.internStartDate);
   if (body.internEndDate !== undefined) data.internEndDate = parseYmd(body.internEndDate);
   if (body.isUnlocked !== undefined) data.isUnlocked = Boolean(body.isUnlocked);
@@ -196,6 +203,9 @@ router.post("/super-admin/cohorts", requireStaffOnly, async (req: Request, res: 
               isOptional: w.isOptional,
               openDate: shiftDate(w.openDate, years),
               closeDate: shiftDate(w.closeDate, years),
+              requestLetterDeadline: shiftDate(w.requestLetterDeadline, years),
+              interviewDeadline: shiftDate(w.interviewDeadline, years),
+              acceptanceDeadline: shiftDate(w.acceptanceDeadline, years),
               internStartDate: shiftDate(w.internStartDate, years),
               internEndDate: shiftDate(w.internEndDate, years),
               note: w.note,
@@ -447,6 +457,9 @@ router.post("/super-admin/windows", requireStaffOnly, async (req: Request, res: 
       const mergedErr = windowDateOrderError({
         openDate: data.openDate !== undefined ? data.openDate : ex.openDate,
         closeDate: data.closeDate !== undefined ? data.closeDate : ex.closeDate,
+        requestLetterDeadline: data.requestLetterDeadline !== undefined ? data.requestLetterDeadline : ex.requestLetterDeadline,
+        interviewDeadline: data.interviewDeadline !== undefined ? data.interviewDeadline : ex.interviewDeadline,
+        acceptanceDeadline: data.acceptanceDeadline !== undefined ? data.acceptanceDeadline : ex.acceptanceDeadline,
         internStartDate: data.internStartDate !== undefined ? data.internStartDate : ex.internStartDate,
         internEndDate: data.internEndDate !== undefined ? data.internEndDate : ex.internEndDate,
       });
@@ -496,6 +509,9 @@ router.patch("/super-admin/windows/:id", requireStaffOnly, async (req: Request, 
       ...data,
       openDate: data.openDate !== undefined ? data.openDate : current.openDate,
       closeDate: data.closeDate !== undefined ? data.closeDate : current.closeDate,
+      requestLetterDeadline: data.requestLetterDeadline !== undefined ? data.requestLetterDeadline : current.requestLetterDeadline,
+      interviewDeadline: data.interviewDeadline !== undefined ? data.interviewDeadline : current.interviewDeadline,
+      acceptanceDeadline: data.acceptanceDeadline !== undefined ? data.acceptanceDeadline : current.acceptanceDeadline,
       internStartDate: data.internStartDate !== undefined ? data.internStartDate : current.internStartDate,
       internEndDate: data.internEndDate !== undefined ? data.internEndDate : current.internEndDate,
     });

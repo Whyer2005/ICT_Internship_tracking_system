@@ -3064,3 +3064,36 @@ a.pf-tag--edit:hover { background: #d1fae5; }
 .ci-field:focus-within .material-icons { color: #4338ca; }
 #cfg-course-instructors .ci-field input { flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none; color: #0f172a; font-family: inherit; font-size: 13.5px; }
 #cfg-course-instructors .ci-field input::placeholder { color: #94a3b8; }
+
+/* ---- การ์ดสรุปจำนวนนิสิต (แดชบอร์ดอาจารย์) ---- */
+.card-body.stu-sum { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.stu-sum-total { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 14px; background: linear-gradient(135deg, #eff6ff 0%, #ffffff 80%); border: 1px solid #bfdbfe; }
+.stu-sum-total-icon { width: 48px; height: 48px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 26px; color: #ffffff; background: linear-gradient(135deg, #1e3a8a, #2563eb); box-shadow: 0 6px 14px -6px #2563eb; flex-shrink: 0; }
+.stu-sum-total-label { font-size: 13px; font-weight: 600; color: #475569; }
+.stu-sum-total-value { font-size: 32px; font-weight: 800; color: #1e3a8a; line-height: 1.1; letter-spacing: -0.5px; }
+.stu-sum-unit { font-size: 13px; font-weight: 500; color: #64748b; margin-left: 6px; letter-spacing: 0; }
+.stu-sum-split { display: flex; flex-direction: column; gap: 6px; }
+.stu-sum-split-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #64748b; }
+.stu-sum-split-pct { font-weight: 700; color: #16a34a; }
+.stu-sum-bar { height: 10px; border-radius: 999px; background: #fee2e2; overflow: hidden; box-shadow: inset 0 0 0 1px #fecaca; }
+.stu-sum-bar-with { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #16a34a, #22c55e); transition: width 0.4s ease; }
+.stu-sum-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.stu-sum-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff; }
+.stu-sum-item-icon { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.stu-sum-item-label { flex: 1; min-width: 0; font-size: 14px; color: #334155; }
+.stu-sum-item-value { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stu-sum-item--ok { border-color: #bbf7d0; background: #f0fdf4; }
+.stu-sum-item--ok .stu-sum-item-icon { background: #dcfce7; color: #15803d; }
+.stu-sum-item--ok .stu-sum-item-value { color: #15803d; }
+.stu-sum-item--warn { border-color: #fecaca; background: #fef2f2; }
+.stu-sum-item--warn .stu-sum-item-icon { background: #fee2e2; color: #dc2626; }
+.stu-sum-item--warn .stu-sum-item-value { color: #dc2626; }
+
+/* ---- ป้ายเตือนใต้ป้ายสถานะ: พับป้ายที่เกิน 1 ป้ายไว้ในปุ่ม "+N" (compactAlertTagsHtml) ---- */
+.st-more { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.st-more-head { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.st-more-head::-webkit-details-marker { display: none; }
+.st-more-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #1e40af; background: #dbeafe; border: 1px solid #bfdbfe; transition: background 0.15s ease; }
+.st-more-head:hover .st-more-btn { background: #bfdbfe; }
+.st-more[open] .st-more-btn { color: #ffffff; background: #2563eb; border-color: #2563eb; }
+.st-more-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }

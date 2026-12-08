@@ -502,7 +502,7 @@ function renderStudentTable(students, total, page, totalPages) {
           <span class="inline-block px-3 py-1 text-[13px] font-semibold rounded-full ${badgeColor}" style="${badgeStyle}">
             ${badgeText}
           </span>
-          ${s.notInterning ? advisorNotInterningReasonTagHtml(s.notInterningReason) : alertTags.join('')}
+          ${s.notInterning ? advisorNotInterningReasonTagHtml(s.notInterningReason) : compactAlertTagsHtml(alertTags)}
         </div>
       </td>
       <td>
@@ -1534,4 +1534,18 @@ function advisorProgramTagHtml(path) {
 /** escape ข้อความในป้ายสหกิจ (ชื่อบริษัทมาจากประกาศ/นิสิต) */
 function advisorCoopEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// ป้ายเตือนใต้ป้ายสถานะแบบกระชับ: แสดงป้ายที่สำคัญสุด 1 ป้าย ที่เหลือพับไว้ในปุ่ม "+N" (กดเพื่อดู)
+// กันแถวนิสิตสูงขึ้นเรื่อย ๆ เมื่อมีสถานะค้างหลายอย่าง · ลำดับความสำคัญ: แดง (rose) > เหลือง (amber) > อื่น ๆ
+function compactAlertTagsHtml(tags) {
+  if (!tags || tags.length === 0) return '';
+  const rank = (t) => (t.includes('bg-rose-50') ? 0 : t.includes('bg-amber-50') ? 1 : 2);
+  const sorted = tags.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+  if (sorted.length === 1) return sorted[0];
+  const rest = sorted.slice(1);
+  return `<details class="st-more">
+    <summary class="st-more-head">${sorted[0]}<span class="st-more-btn" title="ดูสถานะอื่นอีก ${rest.length} รายการ">+${rest.length}</span></summary>
+    <div class="st-more-body">${rest.join('')}</div>
+  </details>`;
 }

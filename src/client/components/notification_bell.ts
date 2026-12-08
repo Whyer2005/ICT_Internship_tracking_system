@@ -29,6 +29,8 @@
     if (t.endsWith('_APPROVED') || t === 'COMPANY_ACCEPTED' || t === 'ISSUE_RESOLVED') return { icon: 'check_circle', tone: 'green' };
     if (t.endsWith('_REJECTED') || t === 'STUDENT_DROPPED') return { icon: 'cancel', tone: 'red' };
     if (t === 'WINDOW_CLOSING') return { icon: 'alarm', tone: 'red' };
+    if (t === 'STEP_DEADLINE') return { icon: 'alarm', tone: 'red' };
+    if (t === 'STEP_OVERDUE') return { icon: 'event_busy', tone: 'red' };
     if (t === 'WINDOW_OPEN') return { icon: 'event_available', tone: 'indigo' };
     const m = CATEGORY_META[n.category] || { icon: 'notifications', tone: 'slate' };
     return { icon: m.icon, tone: m.tone };

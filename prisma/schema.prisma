@@ -144,7 +144,11 @@ model InternshipWindow {
   isOptional    Boolean            @default(false) // รอบไม่บังคับ (เช่น Summer)
 
   openDate      DateTime?          @db.Date // ช่วงเปิดยื่นบริษัท
-  closeDate     DateTime?          @db.Date
+  closeDate     DateTime?          @db.Date // = Deadline ขั้น "ยื่น Checklist"
+  // Deadline แยกรายขั้นตอน (BR-26 · FR-WIN-06) — แสดง + แจ้งเตือนอย่างเดียว ไม่ล็อกการทำงาน · ว่าง = ไม่กำหนด
+  requestLetterDeadline DateTime?  @db.Date // ขอหนังสือขอความอนุเคราะห์
+  interviewDeadline     DateTime?  @db.Date // สัมภาษณ์
+  acceptanceDeadline    DateTime?  @db.Date // ส่งแบบตอบรับ
   internStartDate DateTime?        @db.Date // วันเริ่มฝึก (ตามแผนของรอบ ใช้ระบุช่วงฝึกในหนังสือ + โปรไฟล์นิสิต)
   internEndDate DateTime?          @db.Date // วันสิ้นสุดการฝึก (ใช้ปลดล็อก CV/ชั่วโมงอบรมอัตโนมัติ)
 

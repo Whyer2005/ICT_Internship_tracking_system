@@ -99,6 +99,50 @@ function renderDashboardInternPeriod(period) {
   setDashText('display-intern-end', fmt(period && period.endDate));
 }
 
+// Deadline รายขั้นตอน (BR-26 · FR-WIN-06): เจ้าหน้าที่ตั้งต่อรอบออกฝึก — แสดง + เตือนอย่างเดียว ไม่ล็อกการทำงาน
+// สร้างการ์ดต่อจากแถบ "ยังไม่ไปฝึกงาน" · ไม่มี Deadline ที่กำหนดไว้ = ซ่อน
+function renderDashboardStepDeadlines(sd) {
+  let box = document.getElementById('dash-step-deadlines');
+  const steps = (sd && sd.steps) || [];
+  if (!steps.length) {
+    if (box) box.style.display = 'none';
+    return;
+  }
+  if (!box) {
+    const anchor = document.getElementById('not-interning-banner') || document.getElementById('dropped-student-banner');
+    if (!anchor || !anchor.parentNode) return;
+    box = document.createElement('section');
+    box.id = 'dash-step-deadlines';
+    box.setAttribute('aria-label', 'กำหนดส่งรายขั้นตอน');
+    box.style.cssText = 'margin-bottom:20px; background:#FFFFFF; border:1px solid #E2E8F0; border-radius:14px; padding:14px 16px; box-shadow:0 1px 2px rgba(15,23,42,0.06);';
+    anchor.parentNode.insertBefore(box, anchor.nextSibling);
+  }
+  box.style.display = 'block';
+  const fmt = (v) => fmtDashDate(v, { dateOnly: true });
+  const item = (st) => {
+    let tone = { bg: '#F8FAFC', border: '#E2E8F0', color: '#475569', icon: 'event', text: `อีก ${st.daysLeft} วัน` };
+    if (st.done) tone = { bg: '#F0FDF4', border: '#BBF7D0', color: '#15803D', icon: 'task_alt', text: 'เสร็จแล้ว' };
+    else if (st.overdue) tone = { bg: '#FEF2F2', border: '#FECACA', color: '#DC2626', icon: 'error', text: `เลยกำหนด ${-st.daysLeft} วัน` };
+    else if (st.daysLeft === 0) tone = { bg: '#FFF7ED', border: '#FED7AA', color: '#C2410C', icon: 'alarm', text: 'ครบกำหนดวันนี้' };
+    else if (st.daysLeft <= 3) tone = { bg: '#FFF7ED', border: '#FED7AA', color: '#C2410C', icon: 'alarm', text: `อีก ${st.daysLeft} วัน` };
+    return `<li style="flex:1 1 180px; min-width:0; display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border-radius:12px; background:${tone.bg}; border:1px solid ${tone.border};">
+        <span class="material-icons" aria-hidden="true" style="font-size:20px; color:${tone.color};">${tone.icon}</span>
+        <div style="min-width:0;">
+          <div style="font-size:13px; font-weight:700; color:#1E293B;">${escapeDashHtml(st.label)}</div>
+          <div style="font-size:12px; color:#64748B;">ภายใน ${escapeDashHtml(fmt(st.date))}</div>
+          <div style="font-size:12px; font-weight:700; color:${tone.color};">${tone.text}</div>
+        </div>
+      </li>`;
+  };
+  const label = sd.window && sd.window.label ? ` · รอบ ${escapeDashHtml(sd.window.label)}` : '';
+  box.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+      <span class="material-icons" aria-hidden="true" style="color:#4338CA;">event_note</span>
+      <h3 style="margin:0; font-size:15px; font-weight:700; color:#1E1B4B;">กำหนดส่งรายขั้นตอน${label}</h3>
+    </div>
+    <ul style="list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px;">${steps.map(item).join('')}</ul>`;
+}
+
 // การ์ด Checklist (ซ้ายสุดของแถบบริษัท): ไอคอน/ป้ายสถานะ + จำนวนบริษัท
 function renderDashboardChecklist(companies, approvedCount) {
   const card = document.getElementById('dash-checklist-card');
@@ -182,6 +226,7 @@ function loadDashboardData() {
     document.getElementById('display-name').textContent = `${s.studentCode || ''} ${s.nameTh || data.user.username}`.trim();
     renderDashboardStudentInfo(s, data.user);
     renderDashboardInternPeriod(data.internshipPeriod);
+    renderDashboardStepDeadlines(s.isDropped ? null : data.stepDeadlines);
 
     if (s.profileImageUrl) {
       const img = document.getElementById('profile-img');

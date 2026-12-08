@@ -950,6 +950,17 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard #workspace-unlock tr.is-dirty > td { background: #FFFBEB; }
   #admin-dashboard #workspace-unlock .cw-dirty-note { display: none; font-size: 12.5px; font-weight: 600; color: #B45309; }
   #admin-dashboard #workspace-unlock tr.is-dirty .cw-dirty-note { display: inline; }
+  /* Deadline รายขั้นตอน (BR-26) ใต้ช่วงเปิดยื่นของแต่ละรอบ */
+  #admin-dashboard #workspace-unlock .cw-deadlines { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px 10px; border-radius: 10px; background: linear-gradient(180deg, #EEF2FF 0%, #F8FAFC 100%); border: 1px solid #E0E7FF; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #3730A3; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title .material-icons { font-size: 15px; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-hint { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #6366F1; background: #FFFFFF; border: 1px solid #E0E7FF; }
+  #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(72px, auto) minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #334155; }
+  #admin-dashboard #workspace-unlock .cw-dl-step { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
+  #admin-dashboard #workspace-unlock .cw-dl-name { white-space: nowrap; }
+  #admin-dashboard #workspace-unlock .cw-deadlines .input-field { width: 100%; min-height: 30px; height: 30px; padding: 0 8px !important; font-size: 12px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; box-sizing: border-box; }
+  #admin-dashboard #workspace-unlock .cw-deadlines .input-field:focus { border-color: #6366F1; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); outline: none; }
+  #admin-dashboard #workspace-unlock .cw-deadlines .input-field:disabled { background: #F1F5F9; color: #94A3B8; }
   #admin-dashboard #workspace-unlock .cw-save { display: none; }
   #admin-dashboard #workspace-unlock tr.is-dirty .cw-save { display: inline-flex; }
   #admin-dashboard #workspace-unlock .cw-archived-banner {
@@ -1359,17 +1370,32 @@ ${thaiProvincesDataScript()}
             <span class="material-icons header-icon">groups</span>
             <h2 class="card-title">สรุปจำนวนนิสิต</h2>
           </div>
-          <div class="card-body">
-            <table class="data-table">
-              <thead>
-                <tr><th>รายการ</th><th class="text-right">จำนวน</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>นิสิตทั้งหมด</td><td class="text-right font-bold" id="summary-total">0</td></tr>
-                <tr><td>มีอาจารย์ที่ปรึกษาแล้ว</td><td class="text-right text-green-600 font-semibold" id="summary-with-advisor">0</td></tr>
-                <tr><td>ยังไม่มีอาจารย์ที่ปรึกษา</td><td class="text-right text-red-500 font-semibold" id="summary-without-advisor">0</td></tr>
-              </tbody>
-            </table>
+          <div class="card-body stu-sum">
+            <div class="stu-sum-total">
+              <span class="material-icons stu-sum-total-icon" aria-hidden="true">school</span>
+              <div>
+                <div class="stu-sum-total-label">นิสิตทั้งหมด</div>
+                <div class="stu-sum-total-value"><span id="summary-total">0</span><span class="stu-sum-unit">คน</span></div>
+              </div>
+            </div>
+            <div class="stu-sum-split">
+              <div class="stu-sum-split-head"><span>สัดส่วนการจับคู่อาจารย์ที่ปรึกษา</span><span id="summary-with-pct" class="stu-sum-split-pct">0%</span></div>
+              <div class="stu-sum-bar" role="img" aria-label="สัดส่วนนิสิตที่มีอาจารย์ที่ปรึกษา">
+                <span id="summary-bar-with" class="stu-sum-bar-with" style="width:0%"></span>
+              </div>
+            </div>
+            <ul class="stu-sum-list">
+              <li class="stu-sum-item stu-sum-item--ok">
+                <span class="material-icons stu-sum-item-icon" aria-hidden="true">how_to_reg</span>
+                <span class="stu-sum-item-label">มีอาจารย์ที่ปรึกษาแล้ว</span>
+                <span class="stu-sum-item-value" id="summary-with-advisor">0</span>
+              </li>
+              <li class="stu-sum-item stu-sum-item--warn">
+                <span class="material-icons stu-sum-item-icon" aria-hidden="true">person_search</span>
+                <span class="stu-sum-item-label">ยังไม่มีอาจารย์ที่ปรึกษา</span>
+                <span class="stu-sum-item-value" id="summary-without-advisor">0</span>
+              </li>
+            </ul>
           </div>
         </section>
       </div>
@@ -2957,6 +2983,18 @@ ${majorOptionsHtml("              ")}
             <span class="cw-field-label">ปิดยื่น</span>
             <input type="date" id="cb-close" class="input-field" />
           </label>
+          <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
+            <span class="cw-field-label">Deadline ขอหนังสือขอความอนุเคราะห์</span>
+            <input type="date" id="cb-dl-letter" class="input-field" />
+          </label>
+          <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
+            <span class="cw-field-label">Deadline สัมภาษณ์</span>
+            <input type="date" id="cb-dl-interview" class="input-field" />
+          </label>
+          <label class="cw-field" style="grid-column:1 / -1;" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
+            <span class="cw-field-label">Deadline ส่งแบบตอบรับ</span>
+            <input type="date" id="cb-dl-acceptance" class="input-field" />
+          </label>
           <label class="cw-field" title="ใช้ระบุช่วงฝึกในหนังสือขอความอนุเคราะห์/หนังสือส่งตัว และแสดงในโปรไฟล์นิสิต">
             <span class="cw-field-label">เริ่มฝึก</span>
             <input type="date" id="cb-start" class="input-field" />
@@ -2969,6 +3007,7 @@ ${majorOptionsHtml("              ")}
         <ul class="cw-modal-notes">
           <li>สาขาที่มีรอบเทอมนี้อยู่แล้ว = อัปเดตเฉพาะช่องที่กรอก (ช่องวันที่ที่เว้นว่างคงค่าเดิม)</li>
           <li>สาขาที่ยังไม่มีรอบเทอมนี้ = สร้างรอบใหม่ และล็อกไว้ก่อน (กดปลดล็อกทีหลัง)</li>
+          <li>Deadline ยื่น Checklist = วันปิดยื่น · Deadline รายขั้นตอนใช้แจ้งเตือนนิสิตเท่านั้น ไม่ล็อกการทำงาน</li>
         </ul>
         <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
           <button type="button" class="btn btn-outline btn-sm" onclick="window.closeCohortBatchModal()">ยกเลิก</button>

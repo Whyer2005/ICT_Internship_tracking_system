@@ -293,16 +293,60 @@ export async function ensureStudentDeadlineReminders(userId: number): Promise<vo
   try {
     const student = await prisma.student.findUnique({
       where: { userId },
-      select: { studentCode: true, major: true, internshipType: true, stage: true, isDropped: true, placement: { select: { id: true } } },
+      select: { id: true, studentCode: true, major: true, internshipType: true, stage: true, isDropped: true, placement: { select: { id: true } } },
     });
-    // พร้อมฝึกงานแล้ว / ถอนตัว / ยื่นสถานที่ฝึกงานแล้ว → ไม่ต้องเตือนเรื่องรอบยื่น
-    if (!student || student.isDropped || student.stage === "READY" || student.placement) return;
+    if (!student || student.isDropped) return;
 
     const { getStudentWindowEligibility, windowDisplayLabel } = await import("./internshipWindows");
     const { daysUntil, deadlineReminderBucket } = await import("./notificationRules");
-    const { openWindows } = await getStudentWindowEligibility(student);
-
     const inputs: NotificationInput[] = [];
+
+    // Deadline รายขั้นตอน (BR-26): ขอหนังสือ / สัมภาษณ์ / ส่งแบบตอบรับ — ขั้นยื่น Checklist เตือนด้วยการปิดรอบด้านล่าง
+    // เตือน 7/3/1 วันก่อนครบกำหนด + เตือนครั้งเดียวเมื่อเลยกำหนด · ขั้นที่ทำเสร็จแล้วไม่เตือน
+    const { getStudentStepDeadlines } = await import("./studentStepDeadlines");
+    // ล้มเหลว → ข้ามเฉพาะ Deadline รายขั้นตอน ยังเตือนเรื่องรอบยื่นด้านล่างได้ตามเดิม
+    const sd = await getStudentStepDeadlines(student.id).catch((e) => {
+      console.error("getStudentStepDeadlines error:", e);
+      return { window: null, steps: [] as Awaited<ReturnType<typeof getStudentStepDeadlines>>["steps"] };
+    });
+    for (const st of sd.steps) {
+      if (st.key === "checklist" || st.done || !sd.window) continue;
+      const dateText = new Date(`${st.date}T00:00:00Z`).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+      const base = {
+        userId,
+        audience: "STUDENT" as const,
+        category: "deadline" as const,
+        link: "/status-all",
+        entityType: "InternshipWindow",
+        entityId: sd.window.id,
+      };
+      if (st.overdue) {
+        inputs.push({
+          ...base,
+          type: "STEP_OVERDUE",
+          priority: "HIGH",
+          title: `เลยกำหนด${st.label}แล้ว`,
+          message: `กำหนด${st.label}ของรอบ ${sd.window.label} คือ ${dateText} — กรุณาดำเนินการโดยเร็ว หรือติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน`,
+          dedupeKey: `step-overdue:${sd.window.id}:${st.key}:${st.date}`,
+        });
+        continue;
+      }
+      // วันครบกำหนดแยก bucket จาก 1 วันก่อน — ไม่งั้นข้อความ "วันนี้วันสุดท้าย" ถูก dedupe ทิ้ง
+      const bucket = st.daysLeft === 0 ? "0d" : deadlineReminderBucket(st.daysLeft);
+      if (!bucket) continue;
+      inputs.push({
+        ...base,
+        type: "STEP_DEADLINE",
+        priority: st.daysLeft <= 3 ? "HIGH" : "NORMAL",
+        title: st.daysLeft === 0 ? `วันนี้วันสุดท้ายของการ${st.label}` : `อีก ${st.daysLeft} วันครบกำหนด${st.label}`,
+        message: `กำหนด${st.label}ของรอบ ${sd.window.label}: ภายใน ${dateText}`,
+        dedupeKey: `step-deadline:${sd.window.id}:${st.key}:${st.date}:${bucket}`,
+      });
+    }
+
+    // พร้อมฝึกงานแล้ว / ยื่นสถานที่ฝึกงานแล้ว → ไม่ต้องเตือนเรื่องรอบยื่น
+    const openWindows =
+      student.stage === "READY" || student.placement ? [] : (await getStudentWindowEligibility(student)).openWindows;
     for (const w of openWindows) {
       const label = windowDisplayLabel(w);
       const closeText = w.closeDate

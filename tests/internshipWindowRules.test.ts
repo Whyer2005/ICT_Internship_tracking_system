@@ -174,3 +174,44 @@ describe("partitionRetestRevert (เปิดรุ่นกลับ -> คื�
     assert.deepEqual(movedOn.map((s) => s.id), [3]);
   });
 });
+
+describe("windowDateOrderError — Deadline รายขั้นตอน (BR-26)", () => {
+  const d = (s: string) => parseYmd(s);
+  test("ลำดับถูก: ปิดยื่น ≤ ขอหนังสือ ≤ สัมภาษณ์ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก", () => {
+    assert.equal(
+      windowDateOrderError({
+        openDate: d("2026-06-01"),
+        closeDate: d("2026-07-31"),
+        requestLetterDeadline: d("2026-08-15"),
+        interviewDeadline: d("2026-09-15"),
+        acceptanceDeadline: d("2026-10-15"),
+        internStartDate: d("2026-11-02"),
+        internEndDate: d("2027-02-19"),
+      }),
+      null
+    );
+  });
+  test("วันเดียวกันได้ และเว้นว่างบางขั้นได้", () => {
+    assert.equal(windowDateOrderError({ closeDate: d("2026-07-31"), acceptanceDeadline: d("2026-07-31") }), null);
+    assert.equal(windowDateOrderError({ requestLetterDeadline: d("2026-08-15") }), null);
+  });
+  test("ขั้นหลังก่อนขั้นก่อนหน้า = ผิด", () => {
+    assert.match(
+      String(windowDateOrderError({ closeDate: d("2026-08-31"), requestLetterDeadline: d("2026-08-01") })),
+      /Deadline ขอหนังสือ/
+    );
+    assert.match(
+      String(windowDateOrderError({ interviewDeadline: d("2026-09-15"), acceptanceDeadline: d("2026-09-01") })),
+      /Deadline สัมภาษณ์ต้องไม่เกินDeadline ส่งแบบตอบรับ/
+    );
+    // ข้ามขั้นที่ว่าง: เทียบกับขั้นล่าสุดที่กรอก
+    assert.match(
+      String(windowDateOrderError({ requestLetterDeadline: d("2026-09-20"), acceptanceDeadline: d("2026-09-01") })),
+      /ต้องไม่เกินDeadline ส่งแบบตอบรับ/
+    );
+    assert.match(
+      String(windowDateOrderError({ acceptanceDeadline: d("2026-11-10"), internStartDate: d("2026-11-02") })),
+      /ต้องไม่เกินวันเริ่มฝึก/
+    );
+  });
+});

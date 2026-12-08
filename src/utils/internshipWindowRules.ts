@@ -148,11 +148,15 @@ export function isValidTerm(term: string): boolean {
 
 /**
  * ตรวจลำดับวันของรอบออกฝึก: เปิดยื่น ≤ ปิดยื่น ≤ เริ่มฝึก < สิ้นสุดการฝึก (ช่องที่เว้นว่างไม่ตรวจ)
+ * Deadline รายขั้นตอน (BR-26): ปิดยื่น ≤ ขอหนังสือ ≤ สัมภาษณ์ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก (เทียบกับช่องก่อนหน้าที่มีค่า)
  * คืนข้อความผิดพลาด หรือ null ถ้าถูกต้อง
  */
 export function windowDateOrderError(d: {
   openDate?: Date | null;
   closeDate?: Date | null;
+  requestLetterDeadline?: Date | null;
+  interviewDeadline?: Date | null;
+  acceptanceDeadline?: Date | null;
   internStartDate?: Date | null;
   internEndDate?: Date | null;
 }): string | null {
@@ -164,6 +168,20 @@ export function windowDateOrderError(d: {
   if (close && start && close > start) return "วันปิดยื่นต้องไม่เกินวันเริ่มฝึก";
   if (!close && open && start && open > start) return "วันเปิดยื่นต้องไม่เกินวันเริ่มฝึก";
   if (start && end && start >= end) return "วันเริ่มฝึกต้องอยู่ก่อนวันสิ้นสุดการฝึก";
+  // Deadline รายขั้นตอน: ไล่ตามลำดับ เทียบกับช่องก่อนหน้าล่าสุดที่กรอกไว้
+  const chain: Array<[string, string]> = [
+    ["วันปิดยื่น (Deadline ยื่น Checklist)", close],
+    ["Deadline ขอหนังสือขอความอนุเคราะห์", ymd(d.requestLetterDeadline)],
+    ["Deadline สัมภาษณ์", ymd(d.interviewDeadline)],
+    ["Deadline ส่งแบบตอบรับ", ymd(d.acceptanceDeadline)],
+    ["วันเริ่มฝึก", start],
+  ];
+  let prev: [string, string] | null = open ? ["วันเปิดยื่น", open] : null;
+  for (const cur of chain) {
+    if (!cur[1]) continue;
+    if (prev && prev[1] > cur[1]) return `${prev[0]}ต้องไม่เกิน${cur[0]}`;
+    prev = cur;
+  }
   return null;
 }
 

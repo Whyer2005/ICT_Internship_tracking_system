@@ -229,6 +229,13 @@ async function loadDashboardSummary() {
     if (totalEl) totalEl.textContent = data.totalStudents;
     if (withEl) withEl.textContent = data.studentsWithAdvisor;
     if (withoutEl) withoutEl.textContent = data.studentsWithoutAdvisor;
+    // แถบสัดส่วนนิสิตที่มีอาจารย์ที่ปรึกษาแล้ว
+    const total = Number(data.totalStudents) || 0;
+    const withPct = total > 0 ? Math.round(((Number(data.studentsWithAdvisor) || 0) / total) * 100) : 0;
+    const pctEl = document.getElementById('summary-with-pct');
+    const barEl = document.getElementById('summary-bar-with');
+    if (pctEl) pctEl.textContent = `${withPct}%`;
+    if (barEl) barEl.style.width = `${withPct}%`;
 
     // --- Badge บนแท็บ (Active vs Dropped) ---
     totalNotInterningStudents = data.totalNotInterning ?? 0;
@@ -507,7 +514,7 @@ function renderStudentTable(students, total, page, totalPages) {
         <td>
           <div class="flex flex-col items-start gap-1 py-0.5">
             <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${statusColor}" style="${statusStyle}">${displayStatus}</span>
-            ${s.notInterning ? notInterningReasonTagHtml(s.notInterningReason) : alertTags.join('')}
+            ${s.notInterning ? notInterningReasonTagHtml(s.notInterningReason) : compactAlertTagsHtml(alertTags)}
           </div>
         </td>
         <td class="text-center">
@@ -3121,6 +3128,12 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
             <input type="date" id="${p}-close" value="${w.closeDate}" ${dis} ${onEdit} class="input-field" style="width:auto; padding:4px 6px !important; font-size:11.5px;" />
           </div>
           <input type="text" id="${p}-note" value="${escapeHtmlText(w.note)}" ${dis} ${onEdit} placeholder="หมายเหตุแจ้งนิสิต..." class="input-field" style="margin-top:4px; width:100%; box-sizing:border-box; padding:4px 8px !important; font-size:11.5px;" />
+          <div class="cw-deadlines" title="Deadline รายขั้นตอน — แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
+            <span class="cw-deadlines-title"><span class="material-icons" aria-hidden="true">event_note</span>Deadline รายขั้นตอน<span class="cw-deadlines-hint">แจ้งเตือนเท่านั้น</span></span>
+            <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+            <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">สัมภาษณ์</span><input type="date" id="${p}-dl-interview" value="${w.interviewDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+            <label class="cw-dl-row"><span class="cw-dl-step">3</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+          </div>
         </td>
         <td>
           <div style="display:flex; align-items:center; gap:4px; font-size:11.5px; flex-wrap:wrap;">
@@ -3291,6 +3304,9 @@ function readWindowRow(id: number) {
     term: v('term')?.value.trim(),
     openDate: v('open')?.value || '',
     closeDate: v('close')?.value || '',
+    requestLetterDeadline: v('dl-letter')?.value || '',
+    interviewDeadline: v('dl-interview')?.value || '',
+    acceptanceDeadline: v('dl-acceptance')?.value || '',
     internStartDate: v('start')?.value || '',
     internEndDate: v('end')?.value || '',
     note: v('note')?.value || '',
@@ -3368,7 +3384,11 @@ window.saveBatchWindows = async function() {
   if (!confirm(lines.join('\n'))) return;
   // ส่งเฉพาะวันที่ที่กรอก — กันวันเปิด/ปิดยื่นเดิมถูกล้างเมื่อใช้ฟอร์มนี้เติมแค่วันเริ่ม/สิ้นสุดการฝึก
   const body: any = { cohortId: cohort.id, majorCodes: majors, term };
-  const dates: Array<[string, string]> = [['openDate', 'cb-open'], ['closeDate', 'cb-close'], ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end']];
+  const dates: Array<[string, string]> = [
+    ['openDate', 'cb-open'], ['closeDate', 'cb-close'],
+    ['requestLetterDeadline', 'cb-dl-letter'], ['interviewDeadline', 'cb-dl-interview'], ['acceptanceDeadline', 'cb-dl-acceptance'],
+    ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end'],
+  ];
   dates.forEach(([key, id]) => { if (val(id)) body[key] = val(id); });
   const btn = document.getElementById('cohort-batch-confirm') as HTMLButtonElement | null;
   if (btn) btn.disabled = true;
@@ -9142,3 +9162,17 @@ window.toggleSectionCollapse = function(secId: number) {
     }
   }
 };
+
+// ป้ายเตือนใต้ป้ายสถานะแบบกระชับ: แสดงป้ายที่สำคัญสุด 1 ป้าย ที่เหลือพับไว้ในปุ่ม "+N" (กดเพื่อดู)
+// กันแถวนิสิตสูงขึ้นเรื่อย ๆ เมื่อมีสถานะค้างหลายอย่าง · ลำดับความสำคัญ: แดง (rose) > เหลือง (amber) > อื่น ๆ
+function compactAlertTagsHtml(tags) {
+  if (!tags || tags.length === 0) return '';
+  const rank = (t) => (t.includes('bg-rose-50') ? 0 : t.includes('bg-amber-50') ? 1 : 2);
+  const sorted = tags.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+  if (sorted.length === 1) return sorted[0];
+  const rest = sorted.slice(1);
+  return `<details class="st-more">
+    <summary class="st-more-head">${sorted[0]}<span class="st-more-btn" title="ดูสถานะอื่นอีก ${rest.length} รายการ">+${rest.length}</span></summary>
+    <div class="st-more-body">${rest.join('')}</div>
+  </details>`;
+}

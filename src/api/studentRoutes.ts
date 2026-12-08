@@ -22,6 +22,7 @@ import {
   toBatchStudent,
 } from "../utils/letterBatches";
 import { analyzeAcceptanceForm } from "../utils/acceptanceOcr";
+import { getStudentStepDeadlines } from "../utils/studentStepDeadlines";
 import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/acceptanceForm";
 import {
   loadSuperAdminState,
@@ -2201,6 +2202,11 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
           : [],
       },
       internshipLock: await getStudentInternshipLock(student).then((l) => ({ locked: l.locked, message: l.message })),
+      // Deadline รายขั้นตอนตามรอบออกฝึก (BR-26) — แสดง + เตือนอย่างเดียว ไม่ล็อก
+      stepDeadlines: await getStudentStepDeadlines(student.id).catch((e) => {
+        console.error("getStudentStepDeadlines error:", e);
+        return { window: null, steps: [] };
+      }),
     });
   } catch (err) {
     console.error("GET /api/student/dashboard-summary error:", err);
