@@ -135,7 +135,7 @@ async function initAdvisorDashboard() {
   updateFilterUI();
   // ลิงก์ /advisor-dashboard?ws=companies|checklist|acceptance|cv → เปิดหน้านั้นทันที (เช่น ปุ่มกลับจากหน้าตรวจ Checklist)
   const wsParam = new URLSearchParams(window.location.search).get('ws') || '';
-  if (['companies', ...ADV_QUEUE_KINDS].includes(wsParam) && currentRoleMode !== 'SUPERVISOR') {
+  if (['companies', 'companysummary', ...ADV_QUEUE_KINDS].includes(wsParam) && currentRoleMode !== 'SUPERVISOR') {
     window.advSidebarGo(wsParam);
   }
   await loadStudents();
@@ -1270,8 +1270,8 @@ function setAdvBadge(id, count) {
 }
 
 function showAdvisorWorkspace(ws) {
-  currentAdvisorWorkspace = ws === 'companies' || ws === 'queue' ? ws : 'overview';
-  ['overview', 'companies', 'queue'].forEach((k) => {
+  currentAdvisorWorkspace = ['companies', 'companysummary', 'queue'].includes(ws) ? ws : 'overview';
+  ['overview', 'companies', 'companysummary', 'queue'].forEach((k) => {
     const panel = document.getElementById(`advisor-workspace-${k}`);
     if (panel) panel.style.display = currentAdvisorWorkspace === k ? 'block' : 'none';
   });
@@ -1280,9 +1280,9 @@ function showAdvisorWorkspace(ws) {
 // ไฮไลต์เมนูตามหน้าที่เปิด
 function syncAdvisorSidebar() {
   let active = 'overview';
-  if (currentAdvisorWorkspace === 'companies') active = 'companies';
+  if (currentAdvisorWorkspace === 'companies' || currentAdvisorWorkspace === 'companysummary') active = currentAdvisorWorkspace;
   else if (currentAdvisorWorkspace === 'queue') active = currentAdvisorQueueKind;
-  ['overview', 'checklist', 'acceptance', 'cv', 'companies'].forEach((k) => {
+  ['overview', 'checklist', 'acceptance', 'cv', 'companies', 'companysummary'].forEach((k) => {
     const btn = document.getElementById(`adv-nav-${k}`);
     if (btn) btn.setAttribute('aria-current', k === active ? 'page' : 'false');
   });
@@ -1309,6 +1309,14 @@ window.advSidebarGo = function(key) {
     showAdvisorWorkspace('companies');
     syncAdvisorSidebar();
     loadAdvisorCompanyReview();
+    return;
+  }
+  if (key === 'companysummary') {
+    // สรุปรายบริษัท (components/company_summary.js · CR-025) — ดูอย่างเดียว
+    showAdvisorWorkspace('companysummary');
+    syncAdvisorSidebar();
+    if (window.CompanySummary) window.CompanySummary.load('adv-company-summary-root', '/api/advisor/company-summary');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
   if (ADV_QUEUE_KINDS.includes(key)) {

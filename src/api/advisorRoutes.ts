@@ -32,6 +32,9 @@ import {
 } from "../utils/companyReview";
 import type { CompanyReviewItem } from "../utils/companyReview";
 import { undoCompanyMerge } from "../utils/companyMergeDb";
+import { findMajor } from "../utils/majors";
+import { advisorSummaryMajorCodes } from "../utils/companySummary";
+import { companySummaryFiltersFromQuery, loadCompanySummary } from "../utils/companySummaryDb";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { checklistResultPayload, docWorkflowPayload, placementResultPayload, withNote } from "../utils/notificationRules";
 
@@ -575,6 +578,33 @@ router.get("/students", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("GET /api/advisor/students error:", err);
     res.status(500).json({ success: false, message: "ดึงรายชื่อนิสิตไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
+// 2.1 สรุปรายบริษัท (CR-025 · FR-RPT-06) — ดูอย่างเดียว
+// อาจารย์ที่ปรึกษาเห็นนิสิตทั้งสาขา (ตกลงกับผู้ใช้ 9 ธ.ค. 2569): สาขาในข้อมูลอาจารย์ + สาขาของนิสิตในที่ปรึกษา / นิเทศ
+// ==========================================
+router.get("/company-summary", async (req: Request, res: Response) => {
+  try {
+    const staffId = req.staff!.id;
+    const mine = await prisma.student.findMany({
+      where: { isDropped: false, OR: [{ advisorId: staffId }, { supervisorId: staffId }] },
+      select: { major: true, curriculum: true },
+    });
+    const codes = advisorSummaryMajorCodes(req.staff?.department, mine.map((s) => s.major || s.curriculum));
+    const result = await loadCompanySummary(
+      (s) => {
+        const code = findMajor(s.major || s.curriculum)?.code;
+        return Boolean(code && codes.includes(code));
+      },
+      companySummaryFiltersFromQuery(req.query)
+    );
+    const names = codes.map((c) => findMajor(c)?.name || c);
+    res.json({ success: true, scopeLabel: names.length ? `สาขา${names.join(" · ")}` : "", ...result });
+  } catch (err) {
+    console.error("GET /api/advisor/company-summary error:", err);
+    res.status(500).json({ success: false, message: "โหลดสรุปรายบริษัทไม่สำเร็จ" });
   }
 });
 

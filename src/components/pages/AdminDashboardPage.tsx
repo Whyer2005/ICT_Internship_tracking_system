@@ -9,6 +9,7 @@ import { thaiProvincesDataScript } from "../../utils/thaiProvinces";
 import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/notInterning";
 import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
+import { COMPANY_SUMMARY_CSS } from "./companySummaryStyles";
 
 // ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
 const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
@@ -983,13 +984,14 @@ const PAGE_STYLES: string[] = [`
     #admin-dashboard #workspace-unlock .cw-row .cw-sched,
     #admin-dashboard #workspace-unlock .cw-row .cw-chips { grid-column: 2 / -1; }
   }
-`, REVIEW_QUEUE_CSS];
+`, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/training_rules.js",
   "../components/training_view.js",
   "../components/official_letter.js",
   "../components/student_overview.js",
+  "../components/company_summary.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
@@ -1036,6 +1038,10 @@ ${thaiProvincesDataScript()}
             <span class="material-icons" aria-hidden="true">business</span>
             <span>ฐานข้อมูลบริษัท</span>
             <span id="badge-pending-companies" class="admin-nav-badge staff-only">0 รอยืนยัน</span>
+          </button>
+          <button type="button" id="ws-tab-companysummary" aria-current="false" onclick="switchAdminWorkspace('companysummary')">
+            <span class="material-icons" aria-hidden="true">leaderboard</span>
+            <span>สรุปรายบริษัท</span>
           </button>
           <button type="button" id="ws-tab-coopjobs" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coopjobs')">
             <span class="material-icons" aria-hidden="true">campaign</span>
@@ -1407,6 +1413,25 @@ ${thaiProvincesDataScript()}
           </div>
         </section>
       </div>
+    </div>
+
+    <!-- =====================================================================
+         สรุปรายบริษัท (CR-025 · FR-RPT-06) — ดูอย่างเดียว · อาจารย์ประจำวิชาเห็นเฉพาะสาขาตน
+         สคริปต์ components/company_summary.js · API GET /api/admin/company-summary
+         ===================================================================== -->
+    <div id="workspace-companysummary" style="display:none;">
+      <section class="card">
+        <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+          <span class="material-icons header-icon">leaderboard</span>
+          <div style="min-width:0;">
+            <h2 class="card-title" style="margin:0;">สรุปรายบริษัท</h2>
+            <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">แต่ละบริษัทมีนิสิตยื่นกี่คน ใครบ้าง และถึงขั้นไหนแล้ว · กดชื่อบริษัทเพื่อดูรายชื่อ</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="company-summary-root"><div class="rq-empty">กำลังโหลด...</div></div>
+        </div>
+      </section>
     </div>
 
     <!-- =====================================================================

@@ -6,10 +6,11 @@ import { TRAINING_REQUIRED_HOURS as REQ, TRAINING_TOTAL_REQUIRED_HOURS, training
 import { ictMajorsDataScript } from "../../utils/majors";
 import { ADVISOR_SIDEBAR_CSS } from "./advisorSidebarStyles";
 import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
+import { COMPANY_SUMMARY_CSS } from "./companySummaryStyles";
 import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 
 const PAGE_TITLE = "Dashboard อาจารย์ที่ปรึกษา / อาจารย์นิเทศก์ - คณะ ICT ม.พะเยา";
-const PAGE_STYLES: string[] = [ADVISOR_SIDEBAR_CSS, REVIEW_QUEUE_CSS, `
+const PAGE_STYLES: string[] = [ADVISOR_SIDEBAR_CSS, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS, `
   /* ป้ายเส้นทางข้างชื่อนิสิต: ฝึกงาน / สหกิจ (ยังไม่เลือก = ไม่มีป้าย) — สีเดียวกับหน้าภาพรวมของอาจารย์ประจำวิชา/เจ้าหน้าที่ */
   #adv-students .prog-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 2px; }
   #adv-students .prog-tag--intern { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
@@ -20,6 +21,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/training_rules.js",
   "../components/acceptance_review.js",
   "../components/student_overview.js",
+  "../components/company_summary.js",
   "../api/advisor_review_queue.js",
   "../api/advisor_dashboard.js"
 ];
@@ -66,6 +68,10 @@ ${trainingRulesDataScript()}
             <span class="material-icons" aria-hidden="true">domain_add</span>
             <span>บริษัทใหม่รอตรวจ</span>
             <span id="adv-badge-companies" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-companysummary" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companysummary')">
+            <span class="material-icons" aria-hidden="true">leaderboard</span>
+            <span>สรุปรายบริษัท</span>
           </button>
         </nav>
         <div class="role-sidebar-note" id="adv-side-note">
@@ -315,6 +321,23 @@ ${trainingRulesDataScript()}
           </div>
         </section>
         <datalist id="adv-co-targets"></datalist>
+      </div>
+
+      <!-- สรุปรายบริษัท (CR-025 · FR-RPT-06) — ดูอย่างเดียว · เห็นนิสิตทั้งสาขา (สาขาของนิสิตในที่ปรึกษา)
+           สคริปต์ components/company_summary.js · API GET /api/advisor/company-summary -->
+      <div id="advisor-workspace-companysummary" style="display:none;">
+        <section class="card">
+          <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+            <span class="material-icons header-icon">leaderboard</span>
+            <div>
+              <h2 class="card-title" style="margin:0;">สรุปรายบริษัท</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">นิสิตทั้งสาขายื่นบริษัทไหนกี่คน ใครบ้าง และถึงขั้นไหนแล้ว · กดชื่อบริษัทเพื่อดูรายชื่อ</p>
+            </div>
+          </div>
+          <div class="card-body" style="padding:18px 24px !important;">
+            <div id="adv-company-summary-root"><div class="rq-empty">กำลังโหลด...</div></div>
+          </div>
+        </section>
       </div>
 
       <!-- คิวตรวจงานค้าง: CV รอคอมเมนต์ · แบบตอบรับรอตรวจ · Checklist รอตรวจ (CR-044 · advisor_review_queue.js) -->

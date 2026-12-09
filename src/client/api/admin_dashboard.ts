@@ -115,7 +115,7 @@ async function initAdminDashboard() {
           if (strong) strong.textContent = `สาขา ${user.department || ''}`.trim();
         }
         const wsParamCi = urlParams.get('ws');
-        if ((wsParamCi === 'companies' || wsParamCi === 'training') && typeof window.switchAdminWorkspace === 'function') {
+        if ((wsParamCi === 'companies' || wsParamCi === 'companysummary' || wsParamCi === 'training') && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParamCi);
         }
 
@@ -144,7 +144,7 @@ async function initAdminDashboard() {
 
         // ลิงก์จากการแจ้งเตือน เช่น /admin-dashboard?ws=issues → เปิดแท็บงานนั้นทันที
         const wsParam = urlParams.get('ws');
-        const validWs = ['overview', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+        const validWs = ['overview', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
         if (wsParam && validWs.includes(wsParam) && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParam);
         }
@@ -2477,7 +2477,7 @@ let superAdminData = {
   letterBatches: [] as any[],
 };
 
-type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'coopjobs' | 'documents' | 'coop' | 'checklist' | 'issues';
+type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'companysummary' | 'coopjobs' | 'documents' | 'coop' | 'checklist' | 'issues';
 
 let currentWorkspace: AdminWorkspace = 'overview';
 
@@ -2508,7 +2508,7 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
     }
   }
   currentWorkspace = wsKey;
-  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
   workspaces.forEach(k => {
     const panel = document.getElementById(`workspace-${k}`);
     const tabBtn = document.getElementById(`ws-tab-${k}`);
@@ -2525,6 +2525,10 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
   }
   // คิวตรวจชั่วโมงอบรมของอาจารย์ประจำวิชา (admin_training_queue.js · CR-043)
   if (wsKey === 'training' && window.loadTrainingQueue) window.loadTrainingQueue();
+  // สรุปรายบริษัท (components/company_summary.js · CR-025) — อาจารย์ประจำวิชาเห็นเฉพาะสาขาตน (กรองที่ server)
+  if (wsKey === 'companysummary' && (window as any).CompanySummary) {
+    (window as any).CompanySummary.load('company-summary-root', '/api/admin/company-summary');
+  }
   // โหลดข้อมูลรุ่นแยกจาก overview (ถ้า overview ล้ม หน้านี้ยังทำงาน/แสดง error ได้)
   if (wsKey === 'unlock' && window.loadCohorts) window.loadCohorts();
   // ประกาศสหกิจศึกษา (admin_coop_postings.js)

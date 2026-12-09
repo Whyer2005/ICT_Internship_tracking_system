@@ -48,7 +48,7 @@ import {
   supersededByDocNos,
   toBatchStudent,
 } from "../utils/letterBatches";
-import { findMajor } from "../utils/majors";
+import { findMajor, normalizeMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
 import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, BASE_RECORD_SKILL_TYPE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
 import {
@@ -63,6 +63,7 @@ import {
 } from "../utils/trainingHours";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
+import { companySummaryFiltersFromQuery, loadCompanySummary } from "../utils/companySummaryDb";
 import { REVIEW_RECENT_DAYS, buildTrainingQueue, countStudentsWithPendingTraining } from "../utils/reviewQueue";
 import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
 import {
@@ -2778,6 +2779,29 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("POST /api/admin/students/import-confirm error:", err);
     res.status(500).json({ success: false, message: "เกิดข้อผิดพลาดในการบันทึกข้อมูลเข้าสู่ระบบ" });
+  }
+});
+
+// ==========================================
+// สรุปรายบริษัท (CR-025 · FR-RPT-06): บริษัทไหนมีนิสิตยื่นกี่คน ชื่ออะไร — ดูอย่างเดียว
+// เจ้าหน้าที่เห็นทุกสาขา · อาจารย์ประจำวิชาเห็นเฉพาะสาขาตน (filterStudentsByScope เดียวกับรายชื่อนิสิต)
+// ==========================================
+router.get("/company-summary", async (req: Request, res: Response) => {
+  try {
+    const isCentralOrStaff = Boolean(
+      req.staff?.isStaff ||
+        req.session.user?.role === "STAFF" ||
+        (req.session.user?.role === "ADMIN" && !req.staff?.department)
+    );
+    const dept = isCentralOrStaff ? "" : (req.staff?.department || "").trim();
+    const result = await loadCompanySummary(
+      (s) => filterStudentsByScope([s], req).length > 0,
+      companySummaryFiltersFromQuery(req.query)
+    );
+    res.json({ success: true, scopeLabel: dept ? `สาขา${normalizeMajor(dept)}` : "ทุกสาขา", ...result });
+  } catch (err) {
+    console.error("GET /api/admin/company-summary error:", err);
+    res.status(500).json({ success: false, message: "โหลดสรุปรายบริษัทไม่สำเร็จ" });
   }
 });
 
