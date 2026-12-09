@@ -25,6 +25,16 @@ const STUDENT_PAGE_KEYS = new Set<string>([
   "report_issue",
 ]);
 
+// ยังไม่ login → จำหน้าที่กำลังจะเปิด (เช่น ลิงก์จากอีเมลแจ้งเตือน) ไว้ในคุกกี้ 10 นาที แล้วไปหน้า login
+// /auth/redirect จะพากลับมาหน้านี้หลัง login สำเร็จ
+function goToLogin() {
+  const target = window.location.pathname + window.location.search;
+  if (target !== "/" && !target.startsWith("/login")) {
+    document.cookie = `post_login_redirect=${encodeURIComponent(target)}; path=/; max-age=600; SameSite=Lax`;
+  }
+  window.location.replace("/login");
+}
+
 function resolveScriptUrl(src: string): string {
   const clean = src.replace(/^\.\.\//, "/").replace(/^\.\//, "/");
   if (clean.startsWith("/components/") || clean.startsWith("/api/")) {
@@ -91,7 +101,7 @@ export default function PageShell({
           setAuthorized(true);
         } else {
           if (!isAuth) {
-            window.location.replace("/login");
+            goToLogin();
             return;
           }
           setAuthorized(true);
@@ -101,7 +111,7 @@ export default function PageShell({
         if (isLoginPage) {
           setAuthorized(true);
         } else {
-          window.location.replace("/login");
+          goToLogin();
         }
       });
   }, [pageKey]);

@@ -1,8 +1,18 @@
 import express, { Request, Response } from "express";
 import { msalClient, REDIRECT_URI, SCOPES } from "./msalConfig";
 import prisma from "../db";
+import { safeReturnTo } from "../utils/notificationEmail";
 
 const router = express.Router();
+
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.cookie || "";
+  for (const part of header.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return null;
+}
 
 // โดเมนอีเมลจริงของมหาวิทยาลัย ถ้าอยากบังคับว่าต้อง login
 // ด้วยอีเมลนิสิต/อาจารย์เท่านั้น (ปิดไว้ก่อนถ้ายังไม่พร้อม ค่อยเปิดทีหลังได้)
@@ -161,6 +171,13 @@ router.get("/redirect", async (req: Request, res: Response) => {
       redirectUrl = "/admin-dashboard";
     } else if (isAdvisor || isSupervisor) {
       redirectUrl = "/advisor-dashboard";
+    }
+
+    // เปิดลิงก์ (เช่น จากอีเมลแจ้งเตือน) ตอนยังไม่ login → PageShell จำหน้าไว้ในคุกกี้ → พากลับไปหน้านั้น
+    const returnTo = safeReturnTo(readCookie(req, "post_login_redirect"));
+    if (returnTo) {
+      res.clearCookie("post_login_redirect", { path: "/" });
+      return res.redirect(returnTo);
     }
 
     res.redirect(encodeURI(redirectUrl));

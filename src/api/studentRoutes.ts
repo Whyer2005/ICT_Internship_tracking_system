@@ -1129,7 +1129,7 @@ router.post("/acceptance-form", upload.single("file"), async (req: Request, res:
     saveSuperAdminState(latest);
 
     await notifyAdvisorsOfStudents([student.id], (s) =>
-      studentEventPayload(s, { type: "ACCEPTANCE_FORM_SUBMITTED", category: "document", priority: "HIGH", entityType: "DocWorkflow", link: "/advisor-dashboard",
+      studentEventPayload(s, { type: "ACCEPTANCE_FORM_SUBMITTED", category: "document", priority: "HIGH", entityType: "DocWorkflow", link: "/advisor-dashboard?ws=acceptance",
         title: `${s.nameTh} ส่งแบบตอบรับจากบริษัท รอคุณอนุมัติ`, message: `ไฟล์ ${cleanFileName}` })
     );
 

@@ -9,6 +9,10 @@ import {
   NotificationReadFilter,
   normalizeNotification,
 } from "./notificationRules";
+import fs from "fs";
+import path from "path";
+import { appBaseUrl, buildNotificationEmail, EmailStudentInfo, shouldEmailNotification } from "./notificationEmail";
+import { isMailConfigured, MailAttachment, MailMessage, sendMails } from "./mailer";
 
 // =====================================================================
 // ระบบแจ้งเตือน — สร้าง/อ่าน/อ่านแล้ว
@@ -26,6 +30,66 @@ export async function createNotifications(inputs: NotificationInput[]): Promise<
     return result.count;
   } catch (err) {
     console.error("createNotifications error:", err);
+    return 0;
+  }
+}
+
+/**
+ * ส่งอีเมลให้แจ้งเตือนประเภท "นิสิตส่งเรื่องใหม่รอตรวจ" (ดู EMAIL_NOTIFICATION_TYPES) ไปยังอีเมลของผู้รับ
+ * รอให้ส่งเสร็จก่อนตอบกลับ (บน Vercel งานค้างหลังตอบกลับอาจถูกตัด) · ไม่ throw
+ */
+const LOGO_FILE = path.join(process.cwd(), "public", "img", "logo_login.png");
+const LOGO_CID = "ict-logo";
+
+/** โลโก้ มพ. + ICT: แนบในอีเมล (cid) ถ้าอ่านไฟล์ได้ · ไม่งั้นใช้ URL สาธารณะของระบบ (ใช้ไม่ได้กับ localhost) */
+function emailLogo(base: string | null): { src: string | null; attachment: MailAttachment | null } {
+  if (fs.existsSync(LOGO_FILE)) {
+    return { src: `cid:${LOGO_CID}`, attachment: { filename: "logo.png", path: LOGO_FILE, cid: LOGO_CID } };
+  }
+  if (base && !/\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(base)) return { src: `${base}/img/logo_login.png`, attachment: null };
+  return { src: null, attachment: null };
+}
+
+export async function emailNotifications(
+  inputs: NotificationInput[],
+  /** นิสิตเจ้าของเรื่องของแต่ละ input (index ตรงกับ inputs) */
+  students: (EmailStudentInfo | null | undefined)[] = []
+): Promise<number> {
+  try {
+    if (!isMailConfigured()) return 0;
+    const targets = inputs
+      .map((input, i) => ({ input, student: students[i] || null }))
+      .filter((t) => shouldEmailNotification(t.input));
+    if (targets.length === 0) return 0;
+    const users = await prisma.user.findMany({
+      where: { id: { in: [...new Set(targets.map((t) => t.input.userId))] } },
+      select: { id: true, email: true, username: true, staff: { select: { name: true } } },
+    });
+    const userOf = new Map(users.map((u) => [u.id, u]));
+    const base = appBaseUrl();
+    const logo = emailLogo(base);
+    const sentAt = new Date();
+    const seen = new Set<string>();
+    const messages: MailMessage[] = [];
+    for (const { input, student } of targets) {
+      const n = normalizeNotification(input);
+      const user = userOf.get(input.userId);
+      const to = user?.email;
+      if (!n || !to || !to.includes("@")) continue;
+      const key = `${to}|${n.type}|${n.entityType}|${n.entityId}`; // คนเดียวได้รับซ้ำจากหลายโรล → ส่งฉบับเดียว
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const mail = buildNotificationEmail(n, base, {
+        recipientName: user?.staff?.name || user?.username || null,
+        student,
+        sentAt,
+        logoSrc: logo.src,
+      });
+      messages.push({ to, ...mail, ...(logo.attachment ? { attachments: [logo.attachment] } : {}) });
+    }
+    return await sendMails(messages);
+  } catch (err) {
+    console.error("emailNotifications error:", err);
     return 0;
   }
 }
@@ -74,17 +138,29 @@ export async function notifyStudents(studentIds: number[], payload: Builder): Pr
   }
 }
 
+const emailStudent = (s: StudentLite & { major?: string | null; curriculum?: string | null }): EmailStudentInfo => ({
+  nameTh: s.nameTh,
+  studentCode: s.studentCode,
+  major: s.major || s.curriculum || null,
+});
+
 /** แจ้งอาจารย์ที่ปรึกษาของนิสิตแต่ละคน */
 export async function notifyAdvisorsOfStudents(studentIds: number[], payload: Builder): Promise<number> {
   try {
     const students = await studentsLite(studentIds);
     const inputs: NotificationInput[] = [];
+    const owners: EmailStudentInfo[] = [];
     for (const s of students) {
       if (!s.advisor?.userId) continue;
       const p = build(payload, s);
-      if (p) inputs.push({ ...p, userId: s.advisor.userId, audience: "ADVISOR" });
+      if (p) {
+        inputs.push({ ...p, userId: s.advisor.userId, audience: "ADVISOR" });
+        owners.push(emailStudent(s));
+      }
     }
-    return createNotifications(inputs);
+    const count = await createNotifications(inputs);
+    await emailNotifications(inputs, owners);
+    return count;
   } catch (err) {
     console.error("notifyAdvisorsOfStudents error:", err);
     return 0;
@@ -140,6 +216,7 @@ export async function notifyCourseAdminsForStudents(studentIds: number[], payloa
   try {
     const [students, holders] = await Promise.all([studentsLite(studentIds), roleHolders("COURSE_ADMIN")]);
     const inputs: NotificationInput[] = [];
+    const owners: EmailStudentInfo[] = [];
     for (const s of students) {
       const p = build(payload, s);
       if (!p) continue;
@@ -147,9 +224,12 @@ export async function notifyCourseAdminsForStudents(studentIds: number[], payloa
       for (const h of holders) {
         if (h.department && !majorText.includes(h.department.toLowerCase())) continue;
         inputs.push({ ...p, userId: h.userId, audience: "COURSE_ADMIN" });
+        owners.push(emailStudent(s));
       }
     }
-    return createNotifications(inputs);
+    const count = await createNotifications(inputs);
+    await emailNotifications(inputs, owners);
+    return count;
   } catch (err) {
     console.error("notifyCourseAdminsForStudents error:", err);
     return 0;
