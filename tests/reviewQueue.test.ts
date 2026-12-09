@@ -9,7 +9,9 @@ import {
   countStudentsWithPendingTraining,
   cvQueueTab,
   isFacultyTrainingRecord,
+  isReturnedForFix,
   isWithinRecentDays,
+  returnAcceptanceForFix,
   trainingRecordTabs,
 } from "../src/utils/reviewQueue";
 
@@ -128,4 +130,65 @@ test("checklistQueueTab: รอตรวจ / ตรวจล่าสุด", (
   assert.equal(checklistQueueTab({ checklistStatus: "REJECTED", reviewedAt: daysAgo(6) }, NOW), "recent");
   assert.equal(checklistQueueTab({ checklistStatus: "APPROVED", reviewedAt: daysAgo(15) }, NOW), null);
   assert.equal(checklistQueueTab({ checklistStatus: "APPROVED", reviewedAt: null }, NOW), null);
+});
+
+// ===== ไม่อนุมัติแบบตอบรับแบบ "ส่งกลับให้แก้" (BR-41.1 · CR-031) =====
+const uploadedWf = (extra: Record<string, unknown> = {}): any => ({
+  studentId: 1,
+  studentCode: "67000001",
+  companyName: "tesla",
+  requestLetterIssued: true,
+  requestLetterBatchId: "REQ-A",
+  companyResponseStatus: "WAITING_ADVISOR_APPROVAL",
+  companyResponseFileName: "acc.pdf",
+  companyResponseFileUrl: "https://x/acc.pdf",
+  companyResponseUploadedAt: "2026-12-08T03:00:00.000Z",
+  companyResponseSubmittedByStudent: true,
+  companyResponseOcr: { status: "DONE", result: "ACCEPTED", confidence: 0.4 },
+  advisorAcceptanceStatus: "PENDING",
+  dispatchLetterIssued: false,
+  isLocked: true,
+  ...extra,
+});
+
+test("returnAcceptanceForFix: กลับไปรอนิสิตอัปโหลด · เก็บไฟล์เดิม · บริษัทและหนังสือคงเดิม", () => {
+  const wf = uploadedWf();
+  const next = returnAcceptanceForFix(wf, { note: "  ไฟล์ไม่ชัด บริษัทยังไม่ลงนาม  ", by: "อ.ที่ปรึกษา", now: "2026-12-09T05:00:00.000Z" });
+  assert.equal(next.companyResponseStatus, "WAITING_RESPONSE");
+  assert.equal(next.companyResponseFileUrl, "");
+  assert.equal(next.companyResponseSubmittedByStudent, false);
+  assert.equal(next.companyResponseOcr, undefined);
+  assert.equal(next.advisorAcceptanceStatus, "RETURNED");
+  assert.equal(next.advisorAcceptanceNote, "ไฟล์ไม่ชัด บริษัทยังไม่ลงนาม");
+  assert.equal(next.companyName, "tesla");
+  assert.equal(next.requestLetterIssued, true);
+  assert.equal(next.requestLetterBatchId, "REQ-A");
+  assert.equal(next.acceptanceReturns?.length, 1);
+  assert.equal(next.acceptanceReturns?.[0].fileUrl, "https://x/acc.pdf");
+  assert.equal(next.acceptanceReturns?.[0].requestLetterBatchId, "REQ-A");
+  assert.equal(next.acceptanceReturns?.[0].ocr?.result, "ACCEPTED");
+  assert.equal(wf.companyResponseFileUrl, "https://x/acc.pdf"); // ไม่แก้ของเดิม
+  assert.ok(isReturnedForFix(next));
+
+  // ส่งกลับซ้ำหลังนิสิตอัปโหลดใหม่ → ประวัติต่อท้าย
+  const again = returnAcceptanceForFix({ ...next, companyResponseStatus: "WAITING_ADVISOR_APPROVAL", companyResponseFileUrl: "https://x/acc2.pdf" },
+    { note: "ยังไม่มีตราประทับ", by: "อ.ที่ปรึกษา" });
+  assert.equal(again.acceptanceReturns?.length, 2);
+});
+
+test("returnAcceptanceForFix: ต้องมีเหตุผล · ทำได้เฉพาะตอนรอตรวจหรืออนุมัติแล้วแต่เจ้าหน้าที่ยังไม่ยืนยัน", () => {
+  assert.throws(() => returnAcceptanceForFix(uploadedWf(), { note: "   ", by: "x" }), /ระบุสิ่งที่ต้องแก้/);
+  assert.throws(() => returnAcceptanceForFix(uploadedWf(), { note: "ก".repeat(1001), by: "x" }), /ยาวเกิน/);
+  assert.throws(() => returnAcceptanceForFix(uploadedWf({ companyResponseFileUrl: "" }), { note: "x", by: "x" }), /ไม่พบไฟล์/);
+  assert.throws(() => returnAcceptanceForFix(uploadedWf({ companyResponseStatus: "ACCEPTED" }), { note: "x", by: "x" }), /ยืนยันแบบตอบรับแล้ว/);
+  assert.equal(returnAcceptanceForFix(uploadedWf({ companyResponseStatus: "ADVISOR_APPROVED" }), { note: "ตรวจผิด", by: "x" }).advisorAcceptanceStatus, "RETURNED");
+});
+
+test("acceptanceQueueTab: ส่งกลับให้แก้อยู่ในตรวจล่าสุด 7 วัน · อัปโหลดใหม่แล้วกลับไปรอตรวจ", () => {
+  const returned = returnAcceptanceForFix(uploadedWf(), { note: "แก้", by: "x", now: daysAgo(1).toISOString() });
+  assert.equal(acceptanceQueueTab(returned, NOW), "recent");
+  assert.equal(acceptanceQueueTab({ ...returned, advisorAcceptanceReviewedAt: daysAgo(15).toISOString() }, NOW), null);
+  const reuploaded = { ...returned, companyResponseStatus: "WAITING_ADVISOR_APPROVAL", companyResponseFileUrl: "b.pdf", advisorAcceptanceStatus: "PENDING" };
+  assert.equal(isReturnedForFix(reuploaded), false);
+  assert.equal(acceptanceQueueTab(reuploaded, NOW), "pending");
 });

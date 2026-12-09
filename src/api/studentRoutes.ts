@@ -1128,9 +1128,11 @@ router.post("/acceptance-form", upload.single("file"), async (req: Request, res:
     };
     saveSuperAdminState(latest);
 
+    const wasReturned = current.advisorAcceptanceStatus === "RETURNED"; // ฉบับแก้หลังอาจารย์ส่งกลับ (BR-41.1)
     await notifyAdvisorsOfStudents([student.id], (s) =>
       studentEventPayload(s, { type: "ACCEPTANCE_FORM_SUBMITTED", category: "document", priority: "HIGH", entityType: "DocWorkflow", link: "/advisor-dashboard?ws=acceptance",
-        title: `${s.nameTh} ส่งแบบตอบรับจากบริษัท รอคุณอนุมัติ`, message: `ไฟล์ ${cleanFileName}` })
+        title: wasReturned ? `${s.nameTh} ส่งแบบตอบรับฉบับแก้ไขแล้ว รอคุณตรวจ` : `${s.nameTh} ส่งแบบตอบรับจากบริษัท รอคุณอนุมัติ`,
+        message: `ไฟล์ ${cleanFileName}` })
     );
 
     res.json({

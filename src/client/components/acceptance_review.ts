@@ -63,7 +63,7 @@ window.IctAcceptanceReview = {
     WAITING_ADVISOR_APPROVAL: ['รออาจารย์ที่ปรึกษาตรวจประเมิน', 'wait'],
     ADVISOR_APPROVED: ['อาจารย์ที่ปรึกษาอนุมัติแล้ว · รอเจ้าหน้าที่ยืนยัน', 'ok'],
     ACCEPTED: ['ยืนยันรับเข้าฝึกงานแล้ว', 'ok'],
-    REJECTED: ['ไม่อนุมัติ / บริษัทปฏิเสธ', 'bad'],
+    REJECTED: ['บริษัทไม่รับ (ย้ายเข้าประวัติแล้ว)', 'bad'],
   },
 
   /** การ์ดผล AI OCR — ใช้ field wf.companyResponseOcr ({ status, result, confidence 0–1, reasons[], warnings[] }) */
@@ -235,7 +235,7 @@ window.IctAcceptanceReview = {
         ${A.ocrCardHtml(wf.companyResponseOcr)}
         <div class="acr-status acr-status--${statusInfo[1]}"><span class="material-icons" aria-hidden="true">${statusInfo[1] === 'ok' ? 'task_alt' : statusInfo[1] === 'bad' ? 'block' : 'hourglass_top'}</span>${esc(statusInfo[0])}</div>
         ${reviewable ? `
-          ${changingApproved ? '<div class="acr-readonly">อนุมัติไปแล้ว — ถ้าตรวจผิด เปลี่ยนเป็นไม่อนุมัติได้จนกว่าเจ้าหน้าที่จะยืนยัน</div>' : ''}
+          ${changingApproved ? '<div class="acr-readonly">อนุมัติไปแล้ว — ถ้าตรวจผิด เปลี่ยนเป็น "ส่งกลับให้แก้" หรือ "บริษัทไม่รับ" ได้จนกว่าเจ้าหน้าที่จะยืนยัน</div>' : ''}
           <fieldset class="acr-choices">
             <legend>${changingApproved ? 'เปลี่ยนผลการตรวจ' : 'ผลการตรวจ'}</legend>
             ${changingApproved ? '' : `<label class="acr-choice acr-choice--ok">
@@ -243,14 +243,19 @@ window.IctAcceptanceReview = {
               <span class="material-icons" aria-hidden="true">check_circle</span>
               <span class="acr-choice-text"><b>อนุมัติแบบตอบรับ</b><small>ส่งต่อเจ้าหน้าที่คณะเพื่อออกหนังสือส่งตัว</small></span>
             </label>`}
+            <label class="acr-choice acr-choice--warn">
+              <input type="radio" name="acr-choice" value="RETURNED" />
+              <span class="material-icons" aria-hidden="true">undo</span>
+              <span class="acr-choice-text"><b>ส่งกลับให้แก้</b><small>บริษัทรับแล้ว แต่ไฟล์หรือข้อมูลผิด — นิสิตอัปโหลดใหม่ บริษัทและ Checklist คงเดิม</small></span>
+            </label>
             <label class="acr-choice acr-choice--bad">
               <input type="radio" name="acr-choice" value="REJECTED" />
               <span class="material-icons" aria-hidden="true">cancel</span>
-              <span class="acr-choice-text"><b>ไม่อนุมัติ / บริษัทปฏิเสธ</b><small>จะย้ายเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่</small></span>
+              <span class="acr-choice-text"><b>บริษัทไม่รับ</b><small>ย้ายเข้าประวัติ และปลดล็อกให้นิสิตยื่นบริษัทใหม่ (ย้อนกลับไม่ได้)</small></span>
             </label>
           </fieldset>
-          <label class="acr-note-label" for="acr-note">หมายเหตุ / คอมเมนต์ถึงนิสิต <span id="acr-note-req" class="acr-req" hidden>* จำเป็นเมื่อไม่อนุมัติ</span></label>
-          <textarea id="acr-note" class="acr-note" rows="3" maxlength="1000" placeholder="เช่น เอกสารครบถ้วน / บริษัทแจ้งปฏิเสธเพราะ..."></textarea>
+          <label class="acr-note-label" for="acr-note">หมายเหตุ / คอมเมนต์ถึงนิสิต <span id="acr-note-req" class="acr-req" hidden>* จำเป็น</span></label>
+          <textarea id="acr-note" class="acr-note" rows="3" maxlength="1000" placeholder="เช่น เอกสารครบถ้วน / ไฟล์ไม่ชัด บริษัทยังไม่ลงนาม / บริษัทแจ้งไม่รับเพราะ..."></textarea>
           <div id="acr-error" class="acr-error" role="alert" hidden></div>
           <div id="acr-confirm" class="acr-confirm" hidden></div>
           <div class="acr-actions" id="acr-actions">
@@ -296,11 +301,13 @@ window.IctAcceptanceReview = {
     const note = root.querySelector('#acr-note');
     const refresh = () => {
       const isReject = st.choice === 'REJECTED';
-      root.querySelector('#acr-note-req').hidden = !isReject;
-      note.classList.toggle('is-required', isReject && !note.value.trim());
-      submitBtn.disabled = st.busy || !st.choice || (isReject && !note.value.trim());
-      submitBtn.className = `acr-btn ${isReject ? 'acr-btn--bad' : st.choice === 'APPROVED' ? 'acr-btn--ok' : 'acr-btn--primary'}`;
-      submitBtn.textContent = isReject ? 'ยืนยันไม่อนุมัติ' : st.choice === 'APPROVED' ? 'ยืนยันอนุมัติ' : 'ยืนยัน';
+      const isReturn = st.choice === 'RETURNED';
+      const needNote = isReject || isReturn; // ส่งกลับ / บริษัทไม่รับ ต้องบอกเหตุผลให้นิสิต
+      root.querySelector('#acr-note-req').hidden = !needNote;
+      note.classList.toggle('is-required', needNote && !note.value.trim());
+      submitBtn.disabled = st.busy || !st.choice || (needNote && !note.value.trim());
+      submitBtn.className = `acr-btn ${isReject ? 'acr-btn--bad' : isReturn ? 'acr-btn--warn' : st.choice === 'APPROVED' ? 'acr-btn--ok' : 'acr-btn--primary'}`;
+      submitBtn.textContent = isReject ? 'ยืนยันบริษัทไม่รับ' : isReturn ? 'ยืนยันส่งกลับให้แก้' : st.choice === 'APPROVED' ? 'ยืนยันอนุมัติ' : 'ยืนยัน';
     };
     root.querySelectorAll('input[name="acr-choice"]').forEach((r) => r.addEventListener('change', () => {
       st.choice = r.value;
@@ -313,9 +320,9 @@ window.IctAcceptanceReview = {
       if (submitBtn.disabled) return;
       if (st.choice === 'REJECTED') {
         A.showConfirm(
-          'ยืนยันไม่อนุมัติแบบตอบรับนี้?',
-          'ระบบจะย้ายข้อมูลเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่ ย้อนกลับไม่ได้',
-          'ยืนยันไม่อนุมัติ',
+          'ยืนยันว่าบริษัทไม่รับ?',
+          'ระบบจะย้ายข้อมูลเข้าประวัติและปลดล็อกให้นิสิตยื่นบริษัทใหม่ ย้อนกลับไม่ได้ (ถ้าแค่ไฟล์ผิด ให้เลือก "ส่งกลับให้แก้")',
+          'ยืนยันบริษัทไม่รับ',
           () => A.doSubmit(),
         );
         return;
@@ -363,7 +370,7 @@ window.IctAcceptanceReview = {
     const btn = root.querySelector('#acr-submit');
     const errBox = root.querySelector('#acr-error');
     const note = root.querySelector('#acr-note').value.trim();
-    if (st.choice === 'REJECTED' && !note) return;
+    if ((st.choice === 'REJECTED' || st.choice === 'RETURNED') && !note) return;
 
     st.busy = true;
     errBox.hidden = true;

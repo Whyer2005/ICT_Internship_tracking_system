@@ -563,6 +563,14 @@ async function showNewCompanyHint(el, companyIds) {
 }
 
 function renderAcceptanceReviewCard(wf, canReview) {
+  // ส่งกลับให้แก้แล้ว รอนิสิตอัปโหลดใหม่ (BR-41.1)
+  if (wf && !wf.companyResponseFileUrl && wf.advisorAcceptanceStatus === 'RETURNED' && wf.companyResponseStatus === 'WAITING_RESPONSE') {
+    const box = document.createElement('div');
+    box.className = 'mb-6 p-4 rounded-2xl';
+    box.style.cssText = 'background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:13px;';
+    box.innerHTML = `<b>↩ ส่งแบบตอบรับกลับให้นิสิตแก้แล้ว</b> (${escapeHtmlText(wf.companyName || 'บริษัท')}) — ${escapeHtmlText(wf.advisorAcceptanceNote || '-')}<br><span style="color:#B45309;">รอนิสิตอัปโหลดฉบับใหม่ แล้วจะกลับมาอยู่ในคิวตรวจ</span>`;
+    return box;
+  }
   if (!wf || !wf.companyResponseFileUrl) return null;
   const card = document.createElement('div');
   card.className = 'mb-6 p-6 bg-white rounded-2xl shadow-sm border border-indigo-200';
@@ -620,12 +628,15 @@ function renderAcceptanceReviewCard(wf, canReview) {
       </div>
       ${canReview && !isApprovedByAdvisor ? `
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="text" id="advisor-acceptance-note" placeholder="หมายเหตุ (ถ้ามี)..." class="input-field" style="padding:6px 10px; font-size:12px; border:1px solid #CBD5E1; border-radius:8px; width:200px;" />
+          <input type="text" id="advisor-acceptance-note" placeholder="หมายเหตุ (จำเป็นเมื่อส่งกลับ/ไม่รับ)..." class="input-field" style="padding:6px 10px; font-size:12px; border:1px solid #CBD5E1; border-radius:8px; width:200px;" />
           <button type="button" onclick="window.advisorReviewAcceptance('APPROVED')" style="background:#10B981; color:white; border:none; padding:7px 14px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;">
             ✓ อนุมัติแบบตอบรับ
           </button>
+          <button type="button" onclick="window.advisorReviewAcceptance('RETURNED')" title="บริษัทรับแล้ว แต่ไฟล์หรือข้อมูลผิด — นิสิตอัปโหลดใหม่ บริษัทและ Checklist คงเดิม" style="background:#D97706; color:white; border:none; padding:7px 14px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;">
+            ↩ ส่งกลับให้แก้
+          </button>
           <button type="button" onclick="window.advisorReviewAcceptance('REJECTED')" style="background:#EF4444; color:white; border:none; padding:7px 14px; border-radius:8px; font-size:12.5px; font-weight:700; cursor:pointer;">
-            ✗ ไม่อนุมัติ / บริษัทปฏิเสธ
+            ✗ บริษัทไม่รับ
           </button>
         </div>
       ` : ''}
@@ -636,7 +647,13 @@ function renderAcceptanceReviewCard(wf, canReview) {
 
 window.advisorReviewAcceptance = async function(status) {
   const note = document.getElementById('advisor-acceptance-note')?.value?.trim() || '';
-  if (status === 'REJECTED' && !confirm('ยืนยันไม่อนุมัติแบบตอบรับนี้ใช่หรือไม่? ระบบจะบันทึกประวัติเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่')) {
+  // ส่งกลับ / บริษัทไม่รับ ต้องบอกเหตุผลให้นิสิต (BR-41.1)
+  if ((status === 'RETURNED' || status === 'REJECTED') && !note) {
+    alert('กรุณาระบุเหตุผลในช่องหมายเหตุก่อน เพื่อให้นิสิตรู้ว่าต้องทำอะไรต่อ');
+    document.getElementById('advisor-acceptance-note')?.focus();
+    return;
+  }
+  if (status === 'REJECTED' && !confirm('ยืนยันว่าบริษัทไม่รับใช่หรือไม่? ระบบจะบันทึกประวัติเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่ (ถ้าแค่ไฟล์ผิด ให้กด "ส่งกลับให้แก้")')) {
     return;
   }
   // ใช้ helper กลาง (components/acceptance_review.js) ตัวเดียวกับ Lightbox ในหน้า Advisor Dashboard

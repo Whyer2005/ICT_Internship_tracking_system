@@ -212,3 +212,16 @@ test("ล็อกผล Checklist หลังออกหนังสือ: �
   assert.equal(checklistChangeBlockReason(wf(2), "REJECTED"), null);
   assert.equal(checklistChangeBlockReason(undefined, "REJECTED"), null);
 });
+
+test("ยกเลิกหนังสือ: แบบตอบรับเคยถูกส่งกลับให้แก้ (BR-41.1) = บริษัทได้หนังสือแล้ว ยกเลิกไม่ได้ · ฉบับอื่นไม่โดน", () => {
+  const state = issuedState();
+  const returnRec = { fileName: "acc.pdf", fileUrl: "https://x/acc.pdf", uploadedAt: "", note: "ไม่ชัด", returnedAt: "2026-12-09T00:00:00.000Z", returnedBy: "อ." };
+  // ส่งกลับแล้ว ไฟล์ปัจจุบันว่าง สถานะกลับเป็นรอผล แต่ยังยกเลิกไม่ได้
+  state.docWorkflowMap["2"].advisorAcceptanceStatus = "RETURNED";
+  state.docWorkflowMap["2"].acceptanceReturns = [{ ...returnRec, requestLetterBatchId: "REQ-A" }];
+  assert.match(cancelLetterBlockReason(state, "REQ-A")!, /อัปโหลดแบบตอบรับ.*นิสิต 2/);
+
+  // ประวัติที่ส่งกลับเป็นของหนังสือฉบับอื่น → ไม่กันฉบับนี้
+  state.docWorkflowMap["2"].acceptanceReturns = [{ ...returnRec, requestLetterBatchId: "REQ-OLD" }];
+  assert.equal(cancelLetterBlockReason(state, "REQ-A"), null);
+});

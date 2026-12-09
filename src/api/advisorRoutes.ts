@@ -13,7 +13,9 @@ import {
   acceptanceReviewBlockReason,
   checklistQueueTab,
   cvQueueTab,
+  isReturnedForFix,
   isWithinRecentDays,
+  returnAcceptanceForFix,
 } from "../utils/reviewQueue";
 import requireAdvisor from "../auth/requireAdvisor";
 import { loadSuperAdminState, saveSuperAdminState, getStudentRoundState } from "../utils/superAdminStore";
@@ -303,7 +305,8 @@ router.get("/students", async (req: Request, res: Response) => {
 
       const wf = state.docWorkflowMap[String(s.id)];
       const hasPendingAcceptance = Boolean(wf && wf.companyResponseStatus === "WAITING_ADVISOR_APPROVAL");
-      const acceptanceStatus = wf?.companyResponseStatus || "NONE";
+      // ส่งกลับให้แก้ (BR-41.1) แสดงแยกจาก "รอนิสิตอัปโหลด" ปกติ
+      const acceptanceStatus = isReturnedForFix(wf) ? "RETURNED" : wf?.companyResponseStatus || "NONE";
       const acceptanceFileName = wf?.companyResponseFileName || "";
       const acceptanceFileUrl = wf?.companyResponseFileUrl || "";
 
@@ -1393,16 +1396,19 @@ router.get("/review-queues", async (req: Request, res: Response) => {
       const wf = state.docWorkflowMap[String(s.id)];
       const accTab = acceptanceQueueTab(wf, now);
       if (accTab && wf) {
+        // ส่งกลับให้แก้แล้ว: ไม่มีไฟล์ปัจจุบัน → แสดงไฟล์ที่ถูกส่งกลับล่าสุด
+        const returned = isReturnedForFix(wf);
+        const lastReturn = returned ? (wf.acceptanceReturns || []).slice(-1)[0] : undefined;
         acceptance.push({
           tab: accTab,
           pendingSince: queueTimeOf(wf.companyResponseUploadedAt),
           reviewedAt: queueTimeOf(wf.advisorAcceptanceReviewedAt),
           student: who,
           companyName: wf.companyName || "",
-          fileName: wf.companyResponseFileName || "",
-          fileUrl: wf.companyResponseFileUrl || "",
-          uploadedAt: wf.companyResponseUploadedAt || null,
-          status: wf.companyResponseStatus,
+          fileName: lastReturn ? lastReturn.fileName : wf.companyResponseFileName || "",
+          fileUrl: lastReturn ? lastReturn.fileUrl : wf.companyResponseFileUrl || "",
+          uploadedAt: (lastReturn ? lastReturn.uploadedAt : wf.companyResponseUploadedAt) || null,
+          status: returned ? "RETURNED" : wf.companyResponseStatus,
           reviewedAtIso: wf.advisorAcceptanceReviewedAt || null,
           reviewedBy: wf.advisorAcceptanceReviewedBy || "",
           note: accTab === "recent" ? wf.advisorAcceptanceNote || "" : "",
@@ -1804,6 +1810,24 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
     const reviewBlock = acceptanceReviewBlockReason(wf.companyResponseStatus, status === "APPROVED" ? "APPROVED" : "REJECTED");
     if (reviewBlock) {
       return res.status(400).json({ success: false, message: reviewBlock });
+    }
+
+    // ส่งกลับให้แก้ (BR-41.1 แบบที่ 1): บริษัทรับแล้วแต่ไฟล์/ข้อมูลผิด → นิสิตอัปโหลดใหม่ บริษัทและ Checklist คงเดิม
+    if (status === "RETURNED") {
+      let next;
+      try {
+        next = returnAcceptanceForFix(wf, { note, by: req.staff?.name || req.session.user?.username || "" });
+      } catch (e: any) {
+        return res.status(400).json({ success: false, message: e?.message || "ส่งกลับให้แก้ไม่สำเร็จ" });
+      }
+      state.docWorkflowMap[wfKey] = next;
+      saveSuperAdminState(state);
+      await notifyStudents([student.id], docWorkflowPayload(student.id, "ACCEPTANCE_RETURNED", "อาจารย์ที่ปรึกษาส่งแบบตอบรับกลับให้แก้",
+        withNote(`${wf.companyName || "สถานประกอบการ"} · กรุณาอัปโหลดแบบตอบรับฉบับที่ถูกต้องอีกครั้ง`, next.advisorAcceptanceNote), "HIGH"));
+      return res.json({
+        success: true,
+        message: `ส่งแบบตอบรับของ ${student.nameTh} กลับให้แก้แล้ว นิสิตจะได้รับแจ้งเตือนพร้อมเหตุผล และอัปโหลดใหม่ได้ทันที`,
+      });
     }
 
     if (status === "APPROVED") {

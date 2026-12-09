@@ -6501,9 +6501,14 @@ window.renderDocumentQueueTable = function() {
     } else {
       // ออกหนังสือแล้ว แต่นิสิตยังไม่อัปโหลดแบบตอบรับ -> แสดงสถานะอย่างเดียว ไม่มีปุ่มยืนยัน
       // (BR-41: นิสิตอัปโหลด → อ.ที่ปรึกษาตรวจ → เจ้าหน้าที่ยืนยัน · ปุ่มยืนยันอยู่ในขั้น ADVISOR_APPROVED)
+      // อาจารย์ที่ปรึกษาส่งกลับให้แก้ (BR-41.1) → บอกเหตุผลให้เจ้าหน้าที่เห็นด้วย
+      const returnedNote = d.advisorAcceptanceStatus === 'RETURNED' && d.companyResponseStatus === 'WAITING_RESPONSE'
+        ? `<div title="${escapeHtmlText(d.advisorAcceptanceNote || '')}" style="margin-top:4px; font-size:10.5px; color:#B45309; background:#FFFBEB; border:1px solid #FCD34D; border-radius:6px; padding:3px 6px;">↩ อ.ที่ปรึกษาส่งกลับให้แก้: ${escapeHtmlText(d.advisorAcceptanceNote || '-')}</div>`
+        : '';
       respColHtml = `
         <div style="font-size:11.5px; color:#B45309; font-weight:700;">⏳ รอนิสิตอัปโหลดใบตอบรับจากบริษัท</div>
         <div style="font-size:10.5px; color:#94A3B8; margin-top:2px;">อ.ที่ปรึกษาตรวจก่อน แล้วจึงยืนยันผลได้</div>
+        ${returnedNote}
       `;
     }
 

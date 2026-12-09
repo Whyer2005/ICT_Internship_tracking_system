@@ -7,6 +7,7 @@
 // =====================================================================
 
 import { cvState, type CvLike } from "./cvReview";
+import type { StudentDocWorkflowRecord } from "./superAdminStore";
 import { isTrainingComplete, sumTrainingHours, type TrainingHoursSummary } from "./trainingHours";
 
 /** เก็บรายการที่ตรวจแล้วไว้ในแท็บ "ตรวจล่าสุด" กี่วัน (ยืนยัน 4 ธ.ค. 2569) */
@@ -191,9 +192,18 @@ export interface AcceptanceWorkflowLike {
   advisorAcceptanceReviewedAt?: string | null;
 }
 
-/** แบบตอบรับ: รอตรวจ = นิสิตอัปโหลดแล้วรออาจารย์ · ตรวจล่าสุด = อาจารย์อนุมัติในช่วงล่าสุด */
+/** ส่งกลับให้แก้แล้ว และนิสิตยังไม่อัปโหลดไฟล์ใหม่ (BR-41.1) */
+export function isReturnedForFix(wf: AcceptanceWorkflowLike | null | undefined): boolean {
+  return Boolean(
+    wf && wf.advisorAcceptanceStatus === "RETURNED" && wf.companyResponseStatus === "WAITING_RESPONSE" && !wf.companyResponseFileUrl
+  );
+}
+
+/** แบบตอบรับ: รอตรวจ = นิสิตอัปโหลดแล้วรออาจารย์ · ตรวจล่าสุด = อาจารย์อนุมัติ / ส่งกลับให้แก้ในช่วงล่าสุด */
 export function acceptanceQueueTab(wf: AcceptanceWorkflowLike | null | undefined, now: Date): AdvisorQueueTab | null {
-  if (!wf || !wf.companyResponseFileUrl) return null;
+  if (!wf) return null;
+  if (isReturnedForFix(wf)) return isWithinRecentDays(wf.advisorAcceptanceReviewedAt, now) ? "recent" : null;
+  if (!wf.companyResponseFileUrl) return null;
   if (wf.companyResponseStatus === "WAITING_ADVISOR_APPROVAL") return "pending";
   if (wf.advisorAcceptanceStatus === "APPROVED" && isWithinRecentDays(wf.advisorAcceptanceReviewedAt, now)) return "recent";
   return null;
@@ -215,6 +225,54 @@ export function acceptanceReviewBlockReason(
   }
   if (currentStatus === "ACCEPTED") return "เจ้าหน้าที่ยืนยันแบบตอบรับแล้ว เปลี่ยนผลไม่ได้";
   return "แบบตอบรับนี้ไม่ได้อยู่ในสถานะรอตรวจ";
+}
+
+export const ACCEPTANCE_RETURN_NOTE_MAX = 1000;
+
+/**
+ * ส่งแบบตอบรับกลับให้นิสิตแก้ (BR-41.1 แบบที่ 1 · CR-031) — บริษัทรับแล้ว แต่ไฟล์หรือข้อมูลผิด
+ * - ต้องใส่เหตุผล · ทำได้ในสถานะเดียวกับไม่อนุมัติ (รอตรวจ / อนุมัติแล้วแต่เจ้าหน้าที่ยังไม่ยืนยัน)
+ * - สถานะกลับเป็น "รอนิสิตอัปโหลด" · ไฟล์เดิมเก็บไว้ใน acceptanceReturns · บริษัท Checklist และหนังสือคงเดิม
+ * คืน workflow ใหม่ (ไม่แก้ของเดิม) · ทำไม่ได้ → throw Error พร้อมข้อความภาษาไทย
+ */
+export function returnAcceptanceForFix(
+  wf: StudentDocWorkflowRecord,
+  opts: { note: string; by: string; now?: string }
+): StudentDocWorkflowRecord {
+  const note = String(opts.note || "").trim();
+  if (!note) throw new Error("กรุณาระบุสิ่งที่ต้องแก้ เพื่อให้นิสิตรู้ว่าต้องแก้อะไร");
+  if (note.length > ACCEPTANCE_RETURN_NOTE_MAX) throw new Error(`เหตุผลยาวเกิน ${ACCEPTANCE_RETURN_NOTE_MAX} ตัวอักษร`);
+  if (!wf.companyResponseFileUrl) throw new Error("ไม่พบไฟล์แบบตอบรับของนิสิต");
+  const block = acceptanceReviewBlockReason(wf.companyResponseStatus, "RETURNED");
+  if (block) throw new Error(block);
+
+  const now = opts.now || new Date().toISOString();
+  return {
+    ...wf,
+    companyResponseStatus: "WAITING_RESPONSE",
+    companyResponseFileName: "",
+    companyResponseFileUrl: "",
+    companyResponseUploadedAt: "",
+    companyResponseSubmittedByStudent: false,
+    companyResponseOcr: undefined,
+    advisorAcceptanceStatus: "RETURNED",
+    advisorAcceptanceNote: note,
+    advisorAcceptanceReviewedAt: now,
+    advisorAcceptanceReviewedBy: opts.by,
+    acceptanceReturns: [
+      ...(wf.acceptanceReturns || []),
+      {
+        fileName: wf.companyResponseFileName || "",
+        fileUrl: wf.companyResponseFileUrl,
+        uploadedAt: wf.companyResponseUploadedAt || "",
+        ...(wf.companyResponseOcr ? { ocr: wf.companyResponseOcr } : {}),
+        note,
+        returnedAt: now,
+        returnedBy: opts.by,
+        requestLetterBatchId: wf.requestLetterBatchId || "",
+      },
+    ],
+  };
 }
 
 /** Checklist ต่อบริษัท: รอตรวจ = PENDING · ตรวจล่าสุด = ผ่าน/ไม่ผ่านในช่วงล่าสุด */

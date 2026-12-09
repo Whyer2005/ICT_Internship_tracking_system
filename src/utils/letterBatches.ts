@@ -164,7 +164,12 @@ export function supersededByDocNos(state: BatchState, batch: LetterBatch): strin
 /** แบบตอบรับเริ่มเดินแล้ว = บริษัทได้หนังสือฉบับนี้ไปใช้แล้ว (นิสิตอัปโหลด / อาจารย์ตรวจ / เจ้าหน้าที่ยืนยัน / ส่งตัว) */
 function acceptanceStarted(wf: StudentDocWorkflowRecord | undefined): boolean {
   if (!wf) return false;
+  // เคยถูกส่งกลับให้แก้ (BR-41.1) = บริษัทตอบกลับด้วยหนังสือฉบับนี้แล้ว แม้ตอนนี้ยังไม่มีไฟล์ใหม่
+  const returnedOnThisLetter = (wf.acceptanceReturns || []).some(
+    (r) => !r.requestLetterBatchId || r.requestLetterBatchId === wf.requestLetterBatchId
+  );
   return Boolean(
+    returnedOnThisLetter ||
     wf.companyResponseFileUrl ||
       wf.companyResponseSubmittedByStudent ||
       wf.dispatchLetterIssued ||

@@ -377,6 +377,8 @@ function applyAcceptanceResultToRow(studentId, status) {
   s.hasPendingAcceptance = false;
   if (status === 'APPROVED') {
     s.acceptanceStatus = 'ADVISOR_APPROVED';
+  } else if (status === 'RETURNED') {
+    s.acceptanceStatus = 'RETURNED'; // ส่งกลับให้แก้ — บริษัทและที่ฝึกงานคงเดิม
   } else {
     // ไม่อนุมัติ → server ย้ายเข้า Archive, ล้างข้อมูลบริษัท และตั้งที่ฝึกงานเป็น REJECTED
     s.acceptanceStatus = 'REJECTED';
@@ -391,6 +393,7 @@ function advisorDispatchPendingTagsHtml(s) {
   const tag = (cls, text) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md ${cls}">${text}</span>`;
   if (s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรออาจารย์ที่ปรึกษาตรวจ'));
   else if (s.acceptanceStatus === 'ADVISOR_APPROVED') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรอเจ้าหน้าที่ยืนยัน'));
+  else if (s.acceptanceStatus === 'RETURNED') tags.push(tag('bg-amber-50 text-amber-800 border border-amber-200', '↩ ส่งแบบตอบรับกลับให้นิสิตแก้'));
   if (s.placementStatus === 'PENDING') tags.push(tag('bg-amber-50 text-amber-800 border border-amber-200', '🏢 ที่ฝึกจริงรออนุมัติ'));
   else if (s.placementStatus === 'REJECTED') tags.push(tag('bg-rose-50 text-rose-700 border border-rose-200', '🏢 ที่ฝึกจริงไม่อนุมัติ'));
   return tags;
@@ -725,6 +728,8 @@ function advisorPlacementCell(s) {
       </a>`;
   } else if (s.acceptanceStatus === 'ADVISOR_APPROVED') {
     chip = '<span class="adv-plc-chip adv-plc-chip--wait"><span class="material-icons" aria-hidden="true">hourglass_top</span>รอตรวจสอบจากแอดมิน</span>';
+  } else if (s.acceptanceStatus === 'RETURNED') {
+    chip = '<span class="adv-plc-chip adv-plc-chip--wait" title="ส่งแบบตอบรับกลับให้แก้แล้ว รอนิสิตอัปโหลดใหม่"><span class="material-icons" aria-hidden="true">undo</span>รอนิสิตแก้แบบตอบรับ</span>';
   } else if (s.acceptanceStatus === 'ACCEPTED') {
     chip = '<span class="adv-plc-chip adv-plc-chip--ok"><span class="material-icons" aria-hidden="true">check_circle</span>อนุมัติแล้ว</span>';
   } else if (s.acceptanceStatus === 'REJECTED') {

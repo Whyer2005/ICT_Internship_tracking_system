@@ -2324,6 +2324,10 @@ function renderStudentAcceptanceCell() {
   if (acc.status === 'REJECTED') {
     return callout('red', 'cancel', 'บริษัทปฏิเสธ (ปลดล็อกให้ยื่นใหม่แล้ว)');
   }
+  // อาจารย์ที่ปรึกษาส่งกลับให้แก้ (BR-41.1) — บริษัทยังเป็นที่เดิม อัปโหลดฉบับที่ถูกต้องได้เลย
+  if (isAcceptanceReturned(acc)) {
+    return callout('amber', 'undo', `อาจารย์ส่งแบบตอบรับกลับให้แก้: ${escapeStudentHtml(acc.advisorAcceptanceNote || '-')} · อัปโหลดฉบับที่ถูกต้องอีกครั้ง`);
+  }
   if (acc.fileUrl || acc.submittedByStudent) {
     const link = acc.fileUrl
       ? ` <a href="${escapeStudentHtml(acc.fileUrl)}" target="_blank" rel="noopener" class="sub-note-link">ดูไฟล์</a>`
@@ -2331,6 +2335,11 @@ function renderStudentAcceptanceCell() {
     return callout('sky', 'info', 'อัปโหลดใบตอบรับแล้ว (รอเจ้าหน้าที่ยืนยัน)', link);
   }
   return callout('sky', 'description', `ออกหนังสือแล้ว (${escapeStudentHtml(acc.requestLetterDocNo || '-')})`);
+}
+
+/** อาจารย์ที่ปรึกษาส่งแบบตอบรับกลับให้แก้ และยังไม่อัปโหลดฉบับใหม่ (BR-41.1) */
+function isAcceptanceReturned(acc) {
+  return Boolean(acc && acc.advisorAcceptanceStatus === 'RETURNED' && acc.status === 'WAITING_RESPONSE' && !acc.fileUrl);
 }
 
 function renderStudentAcceptanceCard() {
@@ -2478,6 +2487,12 @@ function renderStudentAcceptanceCard() {
         ${link(stepStates[1])}
         <div class="acc-step-head">${circle(3, stepStates[2])}${stepLabel(3, stepStates[2])}</div>
         <div class="acc-step-title acc-step-title--solo">อัปโหลดใบตอบรับจากบริษัท</div>
+        ${isAcceptanceReturned(acc) ? `
+        <div role="alert" style="display:flex; gap:8px; align-items:flex-start; margin:8px 0; padding:10px 12px; border-radius:10px; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:13px;">
+          <span class="material-icons" style="font-size:18px;">undo</span>
+          <span><b>อาจารย์ที่ปรึกษาส่งแบบตอบรับกลับให้แก้</b><br>${escapeStudentHtml(acc.advisorAcceptanceNote || '-')}<br>
+          <span style="color:#B45309;">บริษัทยังเป็นที่เดิม ไม่ต้องยื่น Checklist ใหม่ — แก้ตามที่อาจารย์บอกแล้วอัปโหลดฉบับที่ถูกต้องอีกครั้ง</span></span>
+        </div>` : ''}
         ${uploadArea}
         ${dispatchBtn}
       </div>

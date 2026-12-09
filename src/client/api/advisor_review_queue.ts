@@ -113,8 +113,10 @@
           : status === 'ACCEPTED'
             ? '<span class="rq-count rq-count--done">เจ้าหน้าที่ยืนยันแล้ว</span>'
             : status === 'REJECTED'
-              ? '<span class="rq-count rq-count--fail">ไม่อนุมัติ (ย้ายเข้าประวัติ)</span>'
-              : '';
+              ? '<span class="rq-count rq-count--fail">บริษัทไม่รับ (ย้ายเข้าประวัติ)</span>'
+              : status === 'RETURNED'
+                ? '<span class="rq-count rq-count--wait">ส่งกลับให้แก้ · รอนิสิตอัปโหลดใหม่</span>'
+                : '';
       return { chips: item.companyName ? `<span class="rq-chip">${esc(item.companyName)}</span>` : '', counts: badge };
     }
     const companies = item.companies || [];
@@ -180,7 +182,8 @@
         ${item.note ? `<dt>หมายเหตุ</dt><dd>${esc(item.note)}</dd>` : ''}
       </dl>
       ${item.status === 'ACCEPTED' ? '<div class="rq-note">เจ้าหน้าที่ยืนยันแล้ว เปลี่ยนผลไม่ได้</div>' : ''}
-      ${item.status === 'REJECTED' ? '<div class="rq-note">ไม่อนุมัติแล้ว — ย้ายเข้าประวัติ นิสิตต้องยื่นบริษัทใหม่ (เปลี่ยนกลับไม่ได้)</div>' : ''}
+      ${item.status === 'REJECTED' ? '<div class="rq-note">บริษัทไม่รับ — ย้ายเข้าประวัติ นิสิตต้องยื่นบริษัทใหม่ (เปลี่ยนกลับไม่ได้)</div>' : ''}
+      ${item.status === 'RETURNED' ? '<div class="rq-note">ส่งกลับให้แก้แล้ว — นิสิตอัปโหลดฉบับใหม่แล้วจะกลับมาอยู่ในแท็บรอตรวจ (ไฟล์ด้านบนคือฉบับที่ส่งกลับ)</div>' : ''}
       <div class="rq-body-actions">
         ${canReview ? `<button type="button" class="rq-btn rq-btn--primary" onclick="advQueueReviewAcceptance(${sid})"><span class="material-icons" aria-hidden="true">rate_review</span>${label}</button>` : ''}
         <a class="rq-btn rq-btn--ghost" href="/admin-student-detail?id=${sid}" target="_blank" rel="noopener"><span class="material-icons" aria-hidden="true">open_in_new</span>ดูข้อมูลนิสิตทั้งหมด</a>
@@ -371,6 +374,10 @@
           if (status === 'APPROVED') {
             item.status = 'ADVISOR_APPROVED';
             item.canChange = true;
+            item.reviewedAtIso = new Date().toISOString();
+          } else if (status === 'RETURNED') {
+            item.status = 'RETURNED';
+            item.canChange = false;
             item.reviewedAtIso = new Date().toISOString();
           } else {
             item.status = 'REJECTED';

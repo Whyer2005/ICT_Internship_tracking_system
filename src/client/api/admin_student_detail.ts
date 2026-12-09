@@ -1591,6 +1591,11 @@ function renderAcceptanceFormReview(wf) {
 
   section.style.display = 'block';
 
+  if (wf && !wf.companyResponseFileUrl && wf.advisorAcceptanceStatus === 'RETURNED' && wf.companyResponseStatus === 'WAITING_RESPONSE') {
+    body.innerHTML = sdEmpty('undo', 'ส่งแบบตอบรับกลับให้นิสิตแก้แล้ว — รออัปโหลดฉบับใหม่',
+      `เหตุผล: ${sdEsc(wf.advisorAcceptanceNote || '-')}`);
+    return;
+  }
   if (!wf || !wf.companyResponseFileUrl) {
     body.innerHTML = sdEmpty('hourglass_empty', 'นิสิตยังไม่ได้อัปโหลดแบบตอบรับ',
       'จะปรากฏเมื่อนิสิตนำหนังสือขอความอนุเคราะห์ไปยื่นบริษัทและอัปโหลดแบบตอบรับกลับเข้าระบบ');

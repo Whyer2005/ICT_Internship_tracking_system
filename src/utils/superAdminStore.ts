@@ -119,8 +119,11 @@ export interface StudentDocWorkflowRecord {
   companyResponseSubmittedByStudent?: boolean;
   /** ผลตรวจ OCR (PaddleOCR) ของไฟล์ใบตอบรับล่าสุด — เป็นข้อเสนอแนะ */
   companyResponseOcr?: AcceptanceOcrResult;
-  /** การตรวจและอนุมัติแบบตอบรับโดยอาจารย์ที่ปรึกษา (Advisor Review) ก่อนส่งให้ Super Admin */
-  advisorAcceptanceStatus?: "NONE" | "PENDING" | "APPROVED" | "REJECTED";
+  /** การตรวจและอนุมัติแบบตอบรับโดยอาจารย์ที่ปรึกษา (Advisor Review) ก่อนส่งให้ Super Admin
+   *  RETURNED = ส่งกลับให้นิสิตแก้ (BR-41.1) — บริษัทและ Checklist คงเดิม รอนิสิตอัปโหลดใหม่ */
+  advisorAcceptanceStatus?: "NONE" | "PENDING" | "APPROVED" | "REJECTED" | "RETURNED";
+  /** แบบตอบรับที่ถูกส่งกลับให้แก้ (ไฟล์เดิม + เหตุผล) — อาจารย์/เจ้าหน้าที่ดูย้อนหลังได้ */
+  acceptanceReturns?: AcceptanceReturnRecord[];
   advisorAcceptanceNote?: string;
   advisorAcceptanceReviewedAt?: string;
   advisorAcceptanceReviewedBy?: string;
@@ -140,6 +143,19 @@ export interface StudentDocWorkflowRecord {
 export type LetterType = "REQUEST" | "DISPATCH";
 
 /** รายชื่อนิสิตที่บันทึกไว้ ณ วันที่ออกหนังสือ (ไม่เปลี่ยนตามข้อมูลภายหลัง) */
+/** แบบตอบรับ 1 ไฟล์ที่อาจารย์ที่ปรึกษาส่งกลับให้นิสิตแก้ (BR-41.1 · CR-031) */
+export interface AcceptanceReturnRecord {
+  fileName: string;
+  fileUrl: string;
+  uploadedAt: string;
+  ocr?: AcceptanceOcrResult;
+  note: string;
+  returnedAt: string;
+  returnedBy: string;
+  /** หนังสือขอความอนุเคราะห์ฉบับที่ใช้อยู่ตอนส่งกลับ (ใช้กันยกเลิกหนังสือฉบับนั้น) */
+  requestLetterBatchId?: string;
+}
+
 export interface LetterBatchStudent {
   studentId: number;
   studentCode: string;
