@@ -102,3 +102,30 @@ describe("buildNotificationEmail — ข้อมูลเสริม", () => {
     assert.ok(!buildNotificationEmail({ title: "x" }, null).html.includes("<img"));
   });
 });
+
+describe("อีเมลผลผ่าน / ไม่ผ่าน → นิสิต", () => {
+  test("ประเภทผลตรวจ → ส่งให้นิสิต · ไม่ส่งให้อาจารย์", () => {
+    for (const t of ["CHECKLIST_APPROVED", "CHECKLIST_REJECTED", "TRAINING_APPROVED", "TRAINING_REJECTED", "PLACEMENT_APPROVED", "PLACEMENT_REJECTED", "ACCEPTANCE_ADVISOR_APPROVED", "ACCEPTANCE_ADVISOR_REJECTED", "COMPANY_ACCEPTED", "COMPANY_REJECTED"]) {
+      assert.equal(shouldEmailNotification({ type: t, audience: "STUDENT" }), true, t);
+      assert.equal(shouldEmailNotification({ type: t, audience: "ADVISOR" }), false, t);
+    }
+  });
+  test("แจ้งเตือนนิสิตประเภทอื่น → ไม่ส่งอีเมล", () => {
+    assert.equal(shouldEmailNotification({ type: "CV_COMMENT", audience: "STUDENT" }), false);
+    assert.equal(shouldEmailNotification({ type: "DISPATCH_LETTER_ISSUED", audience: "STUDENT" }), false);
+  });
+  test("ผ่าน → ป้ายเขียว ✓ ผ่าน + ปุ่ม ดูรายละเอียด", () => {
+    const m = buildNotificationEmail({ type: "TRAINING_APPROVED", title: "ชั่วโมงอบรม \"x\" ผ่านการอนุมัติ", message: "Hard skill 4 ชม.", link: "/certificate" }, "https://a.com", { recipientName: "สมชาย" });
+    assert.ok(m.html.includes("✓ ผ่าน"));
+    assert.ok(m.html.includes("ชั่วโมงอบรม"));
+    assert.ok(m.html.includes(">ดูรายละเอียด</a>"));
+    assert.ok(!m.html.includes("รอคุณตรวจ"));
+    assert.ok(m.text.includes("ผล: ผ่าน"));
+  });
+  test("ไม่ผ่าน → ป้ายแดง ✕ ไม่ผ่าน + หมายเหตุ", () => {
+    const m = buildNotificationEmail({ type: "CHECKLIST_REJECTED", title: "อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist", message: "กรุณาแก้ไข · หมายเหตุ: ข้อมูลไม่ครบ", link: "/status-all" }, "https://a.com");
+    assert.ok(m.html.includes("✕ ไม่ผ่าน"));
+    assert.ok(m.html.includes("หมายเหตุ: ข้อมูลไม่ครบ"));
+    assert.ok(m.text.includes("ผล: ไม่ผ่าน"));
+  });
+});

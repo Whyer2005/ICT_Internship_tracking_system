@@ -63,7 +63,7 @@ export async function emailNotifications(
     if (targets.length === 0) return 0;
     const users = await prisma.user.findMany({
       where: { id: { in: [...new Set(targets.map((t) => t.input.userId))] } },
-      select: { id: true, email: true, username: true, staff: { select: { name: true } } },
+      select: { id: true, email: true, username: true, staff: { select: { name: true } }, student: { select: { nameTh: true } } },
     });
     const userOf = new Map(users.map((u) => [u.id, u]));
     const base = appBaseUrl();
@@ -80,14 +80,16 @@ export async function emailNotifications(
       if (seen.has(key)) continue;
       seen.add(key);
       const mail = buildNotificationEmail(n, base, {
-        recipientName: user?.staff?.name || user?.username || null,
+        recipientName: user?.staff?.name || user?.student?.nameTh || user?.username || null,
         student,
         sentAt,
         logoSrc: logo.src,
       });
       messages.push({ to, ...mail, ...(logo.attachment ? { attachments: [logo.attachment] } : {}) });
     }
-    return await sendMails(messages);
+    const sent = await sendMails(messages);
+    console.log(`[email] ${messages.map((m) => `${m.to} (${m.subject.slice(0, 60)})`).join(", ")} → ส่งสำเร็จ ${sent}/${messages.length}`);
+    return sent;
   } catch (err) {
     console.error("emailNotifications error:", err);
     return 0;
@@ -131,7 +133,9 @@ export async function notifyStudents(studentIds: number[], payload: Builder): Pr
       const p = build(payload, s);
       if (p) inputs.push({ ...p, userId: s.userId, audience: "STUDENT" });
     }
-    return createNotifications(inputs);
+    const count = await createNotifications(inputs);
+    await emailNotifications(inputs); // ผลผ่าน / ไม่ผ่าน → อีเมลนิสิต (ประเภทอื่นถูกกรองออกใน shouldEmailNotification)
+    return count;
   } catch (err) {
     console.error("notifyStudents error:", err);
     return 0;

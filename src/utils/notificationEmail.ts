@@ -1,8 +1,9 @@
-// อีเมลแจ้งอาจารย์เมื่อนิสิตส่งเรื่องใหม่รอตรวจ — ฟังก์ชันคำนวณล้วน (ไม่แตะฐานข้อมูล / ไม่ส่งเมลเอง)
-// ส่งเฉพาะแจ้งเตือนประเภท "รอคุณตรวจ" ไปหาผู้รับคนเดียวกับแจ้งเตือนในระบบ (อาจารย์ที่ปรึกษา / อาจารย์รายวิชาตามสาขา)
+// อีเมลแจ้งเตือน — ฟังก์ชันคำนวณล้วน (ไม่แตะฐานข้อมูล / ไม่ส่งเมลเอง)
+// 1) นิสิตส่งเรื่องใหม่รอตรวจ → อาจารย์ที่ปรึกษา / อาจารย์รายวิชาตามสาขา
+// 2) ผลตรวจ ผ่าน / ไม่ผ่าน → นิสิต
 import { NotificationInput, safeInternalLink } from "./notificationRules";
 
-/** ประเภทแจ้งเตือนที่ต้องส่งอีเมลด้วย (นิสิตส่งเรื่องใหม่ที่อาจารย์ต้องตรวจ) */
+/** ประเภทแจ้งเตือน "รอคุณตรวจ" ที่ส่งอีเมลให้อาจารย์ */
 export const EMAIL_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
   "CHECKLIST_SUBMITTED", // ยื่น Checklist บริษัทใหม่ → อาจารย์ที่ปรึกษา
   "ACCEPTANCE_FORM_SUBMITTED", // ส่งแบบตอบรับ → อาจารย์ที่ปรึกษา
@@ -10,10 +11,26 @@ export const EMAIL_NOTIFICATION_TYPES: ReadonlySet<string> = new Set([
   "TRAINING_SUBMITTED", // เพิ่ม/แก้ชั่วโมงอบรม → อาจารย์รายวิชาตามสาขา
 ]);
 
-const EMAIL_AUDIENCES = new Set(["ADVISOR", "COURSE_ADMIN"]);
+/** ประเภทแจ้งเตือน "ผลผ่าน / ไม่ผ่าน" ที่ส่งอีเมลให้นิสิต */
+export const STUDENT_RESULT_EMAIL_TYPES: ReadonlySet<string> = new Set([
+  "CHECKLIST_APPROVED", "CHECKLIST_REJECTED", // อาจารย์ที่ปรึกษาตรวจ Checklist บริษัท
+  "TRAINING_APPROVED", "TRAINING_REJECTED", // อาจารย์รายวิชาตรวจชั่วโมงอบรม
+  "PLACEMENT_APPROVED", "PLACEMENT_REJECTED", // อนุมัติสถานที่ฝึกงาน
+  "ACCEPTANCE_ADVISOR_APPROVED", "ACCEPTANCE_ADVISOR_REJECTED", // อาจารย์ที่ปรึกษาตรวจแบบตอบรับ
+  "COMPANY_ACCEPTED", "COMPANY_REJECTED", // บริษัทตอบรับ / ปฏิเสธ (เจ้าหน้าที่บันทึกผล)
+]);
+
+const STAFF_AUDIENCES = new Set(["ADVISOR", "COURSE_ADMIN"]);
 
 export function shouldEmailNotification(input: Pick<NotificationInput, "type" | "audience">): boolean {
-  return EMAIL_NOTIFICATION_TYPES.has(input.type) && EMAIL_AUDIENCES.has(input.audience);
+  if (input.audience === "STUDENT") return STUDENT_RESULT_EMAIL_TYPES.has(input.type);
+  return EMAIL_NOTIFICATION_TYPES.has(input.type) && STAFF_AUDIENCES.has(input.audience);
+}
+
+/** ผลของแจ้งเตือน: ผ่าน / ไม่ผ่าน / null (= เรื่องรอตรวจ) */
+export function emailResult(type?: string | null): "pass" | "fail" | null {
+  if (!type || !STUDENT_RESULT_EMAIL_TYPES.has(type)) return null;
+  return /_REJECTED$/.test(type) ? "fail" : "pass";
 }
 
 /** URL หลักของระบบ: APP_BASE_URL → origin ของ MS_REDIRECT_URI → null (ส่งลิงก์ไม่ได้) */
@@ -46,11 +63,23 @@ export interface NotificationEmail {
 
 /** ป้ายหมวดบนหัวการ์ดอีเมล (ตามประเภทแจ้งเตือน) */
 const EMAIL_TYPE_LABEL: Record<string, string> = {
-  CHECKLIST_SUBMITTED: "Checklist บริษัท",
-  ACCEPTANCE_FORM_SUBMITTED: "แบบตอบรับจากบริษัท",
-  CV_REUPLOADED: "CV",
-  TRAINING_SUBMITTED: "ชั่วโมงอบรม",
+  CHECKLIST: "Checklist บริษัท",
+  ACCEPTANCE: "แบบตอบรับจากบริษัท",
+  CV: "CV",
+  TRAINING: "ชั่วโมงอบรม",
+  PLACEMENT: "สถานที่ฝึกงาน",
+  COMPANY: "ผลตอบรับจากบริษัท",
 };
+
+/** ป้ายหมวดจากคำนำหน้าของประเภท เช่น TRAINING_APPROVED → "ชั่วโมงอบรม" */
+function typeLabel(type?: string | null): string {
+  return (type && EMAIL_TYPE_LABEL[type.split("_")[0]]) || "แจ้งเตือน";
+}
+
+const RESULT_BADGE = {
+  pass: { text: "✓ ผ่าน", bg: "#E7F6EC", color: "#15803D", border: "#86C99A" },
+  fail: { text: "✕ ไม่ผ่าน", bg: "#FDECEC", color: "#B91C1C", border: "#F1A5A5" },
+} as const;
 
 const FOOTER_TEXT = "อีเมลนี้ส่งอัตโนมัติจากระบบติดตามการเตรียมฝึกงานของนิสิต ICT · กรุณาอย่าตอบกลับอีเมลนี้";
 
@@ -95,7 +124,9 @@ export function buildNotificationEmail(
   const url = absoluteLink(base, n.link);
   const title = String(n.title || "").trim();
   const message = String(n.message || "").trim();
-  const label = (n.type && EMAIL_TYPE_LABEL[n.type]) || "แจ้งเตือน";
+  const label = typeLabel(n.type);
+  const result = emailResult(n.type);
+  const buttonText = result ? "ดูรายละเอียด" : "เปิดตรวจรายการนี้";
   const recipient = String(opts.recipientName || "").trim();
   const st = opts.student || null;
   const sentAtText = opts.sentAt ? formatThaiDateTime(opts.sentAt) : "";
@@ -114,7 +145,8 @@ export function buildNotificationEmail(
     ...studentLines,
     sentAtText ? `ส่งเมื่อ: ${sentAtText}` : "",
     ...details,
-    url ? `ตรวจรายการนี้: ${url}` : "",
+    result ? `ผล: ${result === "pass" ? "ผ่าน" : "ไม่ผ่าน"}` : "",
+    url ? `${buttonText}: ${url}` : "",
   ].filter(Boolean).join("\n") + `\n\n${FOOTER_TEXT}`;
 
   const logo = opts.logoSrc
@@ -146,7 +178,7 @@ ${details.map((d, i) => `<tr><td style="padding:3px 16px ${i === details.length 
     : "";
   const button = url
     ? `<tr><td align="center" style="padding:20px 32px 8px">
-<a href="${escapeHtml(url)}" style="background:${PURPLE};color:#FFFFFF;font-size:15px;font-weight:bold;padding:12px 32px;border-radius:8px;text-decoration:none;display:inline-block;border-bottom:3px solid ${GOLD}">เปิดตรวจรายการนี้</a>
+<a href="${escapeHtml(url)}" style="background:${PURPLE};color:#FFFFFF;font-size:15px;font-weight:bold;padding:12px 32px;border-radius:8px;text-decoration:none;display:inline-block;border-bottom:3px solid ${GOLD}">${buttonText}</a>
 </td></tr>
 <tr><td align="center" style="padding:8px 32px 0;font-size:12px;color:#6B7280;line-height:1.5">ปุ่มกดไม่ได้? คัดลอกลิงก์นี้ไปเปิดในเบราว์เซอร์<br><a href="${escapeHtml(url)}" style="color:${PURPLE};word-break:break-all">${escapeHtml(url)}</a></td></tr>`
     : "";
@@ -161,7 +193,10 @@ ${logo}
 ${band}
 ${greeting}
 <tr><td style="padding:${greeting ? "14px" : "26px"} 32px 0">
-<span style="display:inline-block;background:${PURPLE_LIGHT};color:${PURPLE};font-size:12px;font-weight:bold;padding:4px 10px;border-radius:999px;border:1px solid ${GOLD}">${escapeHtml(label)} · รอคุณตรวจ</span>
+${result
+  ? `<span style="display:inline-block;background:${PURPLE_LIGHT};color:${PURPLE};font-size:12px;font-weight:bold;padding:4px 10px;border-radius:999px;border:1px solid ${GOLD}">${escapeHtml(label)}</span>
+<span style="display:inline-block;margin-left:6px;background:${RESULT_BADGE[result].bg};color:${RESULT_BADGE[result].color};font-size:12px;font-weight:bold;padding:4px 10px;border-radius:999px;border:1px solid ${RESULT_BADGE[result].border}">${RESULT_BADGE[result].text}</span>`
+  : `<span style="display:inline-block;background:${PURPLE_LIGHT};color:${PURPLE};font-size:12px;font-weight:bold;padding:4px 10px;border-radius:999px;border:1px solid ${GOLD}">${escapeHtml(label)} · รอคุณตรวจ</span>`}
 </td></tr>
 <tr><td style="padding:12px 32px 14px;font-size:19px;font-weight:bold;color:#111827;line-height:1.45">${escapeHtml(title)}</td></tr>
 ${infoBox}
