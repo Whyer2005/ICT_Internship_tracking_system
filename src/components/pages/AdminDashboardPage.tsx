@@ -951,10 +951,18 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard #workspace-unlock .cw-dirty-note { display: none; font-size: 12.5px; font-weight: 600; color: #B45309; }
   #admin-dashboard #workspace-unlock tr.is-dirty .cw-dirty-note { display: inline; }
   /* Deadline รายขั้นตอน (BR-26) ใต้ช่วงเปิดยื่นของแต่ละรอบ */
-  #admin-dashboard #workspace-unlock .cw-deadlines { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px 10px; border-radius: 10px; background: linear-gradient(180deg, #EEF2FF 0%, #F8FAFC 100%); border: 1px solid #E0E7FF; }
-  #admin-dashboard #workspace-unlock .cw-deadlines-title { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #3730A3; }
+  /* พับ/กางได้ (<details>) — ค่าเริ่มต้นพับ เหลือแค่หัวกล่อง + จำนวนขั้นที่ตั้งแล้ว */
+  #admin-dashboard #workspace-unlock .cw-deadlines { margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: linear-gradient(180deg, #EEF2FF 0%, #F8FAFC 100%); border: 1px solid #E0E7FF; }
+  #admin-dashboard #workspace-unlock .cw-deadlines[open] { padding-bottom: 10px; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #3730A3; cursor: pointer; list-style: none; user-select: none; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title::-webkit-details-marker { display: none; }
   #admin-dashboard #workspace-unlock .cw-deadlines-title .material-icons { font-size: 15px; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-count { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-count.is-empty { color: #64748B; background: #E2E8F0; }
   #admin-dashboard #workspace-unlock .cw-deadlines-hint { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #6366F1; background: #FFFFFF; border: 1px solid #E0E7FF; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title .cw-deadlines-caret { font-size: 18px; color: #6366F1; transition: transform 0.15s ease; }
+  #admin-dashboard #workspace-unlock .cw-deadlines[open] .cw-deadlines-caret { transform: rotate(180deg); }
+  #admin-dashboard #workspace-unlock .cw-dl-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(72px, auto) minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #334155; }
   #admin-dashboard #workspace-unlock .cw-dl-step { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
   #admin-dashboard #workspace-unlock .cw-dl-name { white-space: nowrap; }

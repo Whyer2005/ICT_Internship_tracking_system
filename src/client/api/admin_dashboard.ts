@@ -3098,6 +3098,13 @@ function windowPrimaryAction(w: any) {
         <span class="material-icons" aria-hidden="true">lock_open</span> ปลดล็อก</button>`;
 }
 
+// กล่อง "Deadline รายขั้นตอน" พับไว้เป็นค่าเริ่มต้น — จำรอบที่เปิดไว้ ไม่ให้พับเองหลังบันทึก/โหลดตารางใหม่
+const openDeadlineWindowIds = new Set<number>();
+window.rememberDeadlineToggle = function(id: number, open: boolean) {
+  if (open) openDeadlineWindowIds.add(id);
+  else openDeadlineWindowIds.delete(id);
+};
+
 function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
   const dis = readOnly ? 'disabled' : '';
   const windows = [...(m.windows || [])].sort((a, b) => cohortTermKey(a.term) - cohortTermKey(b.term));
@@ -3105,6 +3112,7 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
     const p = `win-${w.id}`;
     // แก้ช่องไหนก็ตาม -> แถวเป็นสีเหลือง + ปุ่ม "บันทึก" โผล่
     const onEdit = readOnly ? '' : `oninput="window.markWindowDirty(${w.id})"`;
+    const deadlineCount = [w.requestLetterDeadline, w.interviewDeadline, w.acceptanceDeadline].filter(Boolean).length;
     const actions = readOnly ? '' : `
       <div class="cw-actions">
         <span class="cw-dirty-note">ยังไม่บันทึก</span>
@@ -3128,12 +3136,20 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
             <input type="date" id="${p}-close" value="${w.closeDate}" ${dis} ${onEdit} class="input-field" style="width:auto; padding:4px 6px !important; font-size:11.5px;" />
           </div>
           <input type="text" id="${p}-note" value="${escapeHtmlText(w.note)}" ${dis} ${onEdit} placeholder="หมายเหตุแจ้งนิสิต..." class="input-field" style="margin-top:4px; width:100%; box-sizing:border-box; padding:4px 8px !important; font-size:11.5px;" />
-          <div class="cw-deadlines" title="Deadline รายขั้นตอน — แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
-            <span class="cw-deadlines-title"><span class="material-icons" aria-hidden="true">event_note</span>Deadline รายขั้นตอน<span class="cw-deadlines-hint">แจ้งเตือนเท่านั้น</span></span>
-            <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-            <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">สัมภาษณ์</span><input type="date" id="${p}-dl-interview" value="${w.interviewDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-            <label class="cw-dl-row"><span class="cw-dl-step">3</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-          </div>
+          <details class="cw-deadlines" ${openDeadlineWindowIds.has(w.id) ? 'open' : ''} ontoggle="window.rememberDeadlineToggle(${w.id}, this.open)"
+            title="Deadline รายขั้นตอน — แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
+            <summary class="cw-deadlines-title">
+              <span class="material-icons" aria-hidden="true">event_note</span>Deadline รายขั้นตอน
+              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/3` : 'ยังไม่ตั้ง'}</span>
+              <span class="cw-deadlines-hint">แจ้งเตือนเท่านั้น</span>
+              <span class="material-icons cw-deadlines-caret" aria-hidden="true">expand_more</span>
+            </summary>
+            <div class="cw-dl-body">
+              <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+              <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">สัมภาษณ์</span><input type="date" id="${p}-dl-interview" value="${w.interviewDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+              <label class="cw-dl-row"><span class="cw-dl-step">3</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+            </div>
+          </details>
         </td>
         <td>
           <div style="display:flex; align-items:center; gap:4px; font-size:11.5px; flex-wrap:wrap;">
