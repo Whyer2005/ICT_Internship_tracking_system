@@ -10,7 +10,7 @@ import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/not
 import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
 import { COMPANY_SUMMARY_CSS } from "./companySummaryStyles";
-import { ADMIN_SIDEBAR_NAMES, sidebarCollapseCss } from "./sidebarStyles";
+import { ADMIN_SIDEBAR_NAMES, sidebarCollapseCss, sidebarThemeCss } from "./sidebarStyles";
 
 // ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
 const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
@@ -985,7 +985,7 @@ const PAGE_STYLES: string[] = [`
     #admin-dashboard #workspace-unlock .cw-row .cw-sched,
     #admin-dashboard #workspace-unlock .cw-row .cw-chips { grid-column: 2 / -1; }
   }
-`, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS, sidebarCollapseCss("#admin-dashboard", ADMIN_SIDEBAR_NAMES), `
+`, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS, sidebarCollapseCss("#admin-dashboard", ADMIN_SIDEBAR_NAMES), sidebarThemeCss("#admin-dashboard", ADMIN_SIDEBAR_NAMES), `
   /* อาจารย์ประจำวิชา: ตัวเลขงานของเจ้าหน้าที่ (.staff-only) ไม่ขึ้นเป็นจุดสีตอนย่อแถบเมนู */
   #admin-dashboard.is-course-admin .admin-layout.is-collapsed .admin-nav-badge.staff-only { display: none !important; }
 `, `
@@ -994,54 +994,7 @@ const PAGE_STYLES: string[] = [`
      เมนูซ้าย · การ์ดสรุป + หัวการ์ด · ตาราง + ตัวกรอง · ปุ่ม + Modal
      =================================================================== */
 
-  /* ---------- เมนูด้านซ้าย ---------- */
-  #admin-dashboard .admin-brand-mark {
-    background: linear-gradient(135deg, #312E81 0%, #3730A3 55%, #4F46E5 100%);
-    box-shadow: 0 4px 12px rgba(55, 48, 163, 0.28);
-  }
-  #admin-dashboard .admin-nav-label { color: #A5B4FC; font-size: 12.5px; letter-spacing: 0.12em; }
-  #admin-dashboard .admin-workspace-nav { gap: 3px; }
-  #admin-dashboard .admin-workspace-nav button {
-    position: relative;
-    border-radius: 10px !important;
-    transition: background .15s ease, color .15s ease !important;
-  }
-  #admin-dashboard .admin-workspace-nav button > .material-icons {
-    display: grid; width: 34px; height: 34px; place-items: center;
-    border-radius: 9px; background: #F1F5F9; color: #64748B;
-    font-size: 20px !important;
-    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
-  }
-  #admin-dashboard .admin-workspace-nav button:hover { background: #F5F7FF !important; }
-  #admin-dashboard .admin-workspace-nav button:hover > .material-icons { background: #E0E7FF; color: var(--admin-primary); }
-  #admin-dashboard .admin-workspace-nav button[aria-current="page"] {
-    border-left-color: transparent !important;
-    background: linear-gradient(90deg, #EEF2FF 0%, #F6F7FF 100%) !important;
-  }
-  #admin-dashboard .admin-workspace-nav button[aria-current="page"] > .material-icons {
-    background: linear-gradient(135deg, #3730A3 0%, #4F46E5 100%); color: #FFFFFF;
-    box-shadow: 0 4px 10px rgba(55, 48, 163, 0.30);
-  }
-  #admin-dashboard .admin-workspace-nav button:focus-visible { outline: 2px solid #6366F1; outline-offset: 1px; }
-  @media (min-width: 761px) {
-    /* แถบสีครามที่ขอบซ้ายของเมนูที่เลือก */
-    #admin-dashboard .admin-workspace-nav button[aria-current="page"]::before {
-      content: ""; position: absolute; top: 10px; bottom: 10px; left: -14px;
-      width: 4px; border-radius: 0 4px 4px 0; background: var(--admin-primary);
-    }
-    #admin-dashboard .admin-layout.is-collapsed .admin-workspace-nav button[aria-current="page"]::before { left: -10px; }
-  }
-  #admin-dashboard .admin-nav-badge { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; }
-  #admin-dashboard .admin-sidebar-note {
-    position: relative; overflow: hidden;
-    border: 0; background: linear-gradient(135deg, #312E81 0%, #3730A3 60%, #4F46E5 100%);
-    color: #C7D2FE; box-shadow: 0 8px 20px rgba(55, 48, 163, 0.22);
-  }
-  #admin-dashboard .admin-sidebar-note::after {
-    content: ""; position: absolute; right: -34px; bottom: -44px; width: 120px; height: 120px;
-    border-radius: 50%; background: rgba(255, 255, 255, 0.08); pointer-events: none;
-  }
-  #admin-dashboard .admin-sidebar-note strong { color: #FFFFFF; }
+  /* ---------- เมนูด้านซ้าย: ย้ายไป sidebarThemeCss() ใน sidebarStyles.ts (ใช้ร่วมกับหน้าอาจารย์ที่ปรึกษา / หน้าแจ้งเตือน) ---------- */
 
   /* ---------- การ์ดสรุป 4 ใบ ---------- */
   #admin-dashboard .admin-summary-card {
@@ -1221,12 +1174,6 @@ const PAGE_STYLES: string[] = [`
   /* หัวตาราง + เนื้อตาราง */
   #admin-dashboard .admin-main :is(.admin-student-table, .data-table) thead th { font-size: 15px !important; font-weight: 700 !important; color: #334155 !important; }
   #admin-dashboard .admin-main :is(.admin-student-table, .data-table) tbody td { font-size: 16px; color: #1E293B; line-height: 1.6; }
-
-  /* เมนูซ้าย */
-  #admin-dashboard .admin-workspace-nav button { font-size: 16px !important; color: #475569 !important; }
-  #admin-dashboard .admin-workspace-nav button[aria-current="page"] { color: var(--admin-primary) !important; }
-  #admin-dashboard .admin-nav-badge { font-size: 13.5px; }
-  #admin-dashboard .admin-brand-subtitle { color: #64748B; }
 
   /* ตัวกรอง */
   #admin-dashboard .adm-filter-label { font-size: 13.5px; color: #475569; }

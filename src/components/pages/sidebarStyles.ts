@@ -1,6 +1,8 @@
 // แถบเมนูด้านซ้าย (CR-041) ที่ใช้ร่วมกันหลายหน้า
 // - roleSidebarCss(scope): หน้าตาแถบเมนู class .role-* — หน้าอาจารย์ที่ปรึกษา (#advisor-dashboard) และหน้าแจ้งเตือน (#ntf-shell)
 //   ค่าเดียวกับแถบเมนูหน้าเจ้าหน้าที่ (.admin-* ใน AdminDashboardPage.tsx) ให้คนที่สลับบทบาทเห็นหน้าตาเดียวกัน
+// - sidebarThemeCss(scope, names): หน้าตาแถบเมนูแบบใหม่ (KUMA ปรับโฉมหน้า admin 11 ธ.ค. 2569 · commit 9fe93a2)
+//   ย้ายมาไว้ที่นี่ให้ทุกหน้าที่มีแถบเมนูหน้าตาเดียวกัน (เจ้าหน้าที่ / อาจารย์ประจำวิชา / อาจารย์ที่ปรึกษา / หน้าแจ้งเตือน)
 // - sidebarCollapseCss(scope, names): ติ่งที่ขอบขวา (กดย่อ/ขยาย) + ลากขอบปรับความกว้าง
 //   ย่อ = เหลือแถบไอคอน (class .is-collapsed ที่ layout) · ความกว้างที่ลากไว้ = --side-w + class .has-custom-width
 //   ตัวสร้างติ่ง/เส้นลาก + จำค่าใน localStorage อยู่ที่ src/client/components/sidebar_toggle.ts
@@ -13,6 +15,7 @@ export interface SidebarClassNames {
   brandMark: string;
   /** กล่องชื่อระบบ + บทบาทข้างโลโก้ */
   brandText: string;
+  brandSubtitle: string;
   navLabel: string;
   nav: string;
   badge: string;
@@ -25,6 +28,7 @@ export const ROLE_SIDEBAR_NAMES: SidebarClassNames = {
   brand: ".role-brand",
   brandMark: ".role-brand-mark",
   brandText: ".role-brand > div:not(.role-brand-mark)",
+  brandSubtitle: ".role-brand-subtitle",
   navLabel: ".role-nav-label",
   nav: ".role-nav",
   badge: ".role-nav-badge",
@@ -37,6 +41,7 @@ export const ADMIN_SIDEBAR_NAMES: SidebarClassNames = {
   brand: ".admin-brand",
   brandMark: ".admin-brand-mark",
   brandText: ".admin-brand > div:not(.admin-brand-mark)",
+  brandSubtitle: ".admin-brand-subtitle",
   navLabel: ".admin-nav-label",
   nav: ".admin-workspace-nav",
   badge: ".admin-nav-badge",
@@ -54,6 +59,10 @@ export function sidebarCollapseCss(scope: string, n: SidebarClassNames): string 
     /* ติ่ง + เส้นลากยื่นออกนอกขอบขวา → แถบเมนูต้องไม่ตัดขอบ ให้เลื่อนเฉพาะรายการเมนูแทน */
     ${scope} ${n.sidebar} { overflow: visible; z-index: 20; }
     ${scope} ${n.nav} { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+    /* รายการเมนูไม่ถูกบีบความสูง (ชื่อหลายบรรทัดไม่ซ้อนกัน) — พื้นที่ไม่พอให้เลื่อนในรายการแทน */
+    ${scope} ${n.nav} > * { flex-shrink: 0; }
+    /* ลากแถบให้แคบ: ชื่อระบบหดตาม (ตัดเป็น … จาก text-overflow ของชื่อ) ไม่ล้นไปใต้ติ่ง */
+    ${scope} ${n.brandText} { min-width: 0; }
 
     /* ติ่งที่ขอบขวา (แสดงตลอด) — กดย่อ/ขยาย */
     ${scope} .side-handle {
@@ -146,7 +155,74 @@ export function sidebarCollapseCss(scope: string, n: SidebarClassNames): string 
   }
 `;
 }
-
+
+/**
+ * หน้าตาแถบเมนูแบบใหม่ (ไอคอนในกรอบมน · เมนูที่เลือกมีแถบครามซ้าย + ไอคอนพื้นคราม · ป้ายตัวเลขมน · กล่องโน้ตพื้นคราม)
+ * ต้นแบบ: ส่วน "เมนูด้านซ้าย" + "อ่านง่ายขึ้น" ของ KUMA ใน AdminDashboardPage.tsx (commit 9fe93a2) — ค่าเดิมทุกตัว
+ * ต้องวางหลัง sidebarCollapseCss (ปรับตำแหน่งแถบครามตอนย่อ)
+ */
+export function sidebarThemeCss(scope: string, n: SidebarClassNames): string {
+  const item = `${scope} ${n.nav} :is(button, a)`;
+  return `
+  ${scope} ${n.sidebar} {
+    font-family: 'Noto Sans Thai', 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ${scope} ${n.brandMark} {
+    background: linear-gradient(135deg, #312E81 0%, #3730A3 55%, #4F46E5 100%);
+    box-shadow: 0 4px 12px rgba(55, 48, 163, 0.28);
+  }
+  ${scope} ${n.brandSubtitle} { color: #64748B; }
+  ${scope} ${n.navLabel} { color: #A5B4FC; font-size: 12.5px; letter-spacing: 0.12em; }
+  ${scope} ${n.nav} { gap: 3px; }
+  ${item} {
+    position: relative;
+    border-radius: 10px !important;
+    color: #475569 !important;
+    font-size: 16px !important;
+    transition: background .15s ease, color .15s ease !important;
+  }
+  ${item} > .material-icons {
+    display: grid; width: 34px; height: 34px; place-items: center;
+    border-radius: 9px; background: #F1F5F9; color: #64748B;
+    font-size: 20px !important;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+  }
+  ${item}:hover { background: #F5F7FF !important; color: #0F172A !important; }
+  ${item}:hover > .material-icons { background: #E0E7FF; color: #3730A3; }
+  ${item}[aria-current="page"] {
+    border-left-color: transparent !important;
+    background: linear-gradient(90deg, #EEF2FF 0%, #F6F7FF 100%) !important;
+    color: #3730A3 !important;
+  }
+  ${item}[aria-current="page"] > .material-icons {
+    background: linear-gradient(135deg, #3730A3 0%, #4F46E5 100%); color: #FFFFFF;
+    box-shadow: 0 4px 10px rgba(55, 48, 163, 0.30);
+  }
+  ${item}:focus-visible { outline: 2px solid #6366F1; outline-offset: 1px; }
+  @media (min-width: 761px) {
+    /* แถบสีครามที่ขอบซ้ายของเมนูที่เลือก (ชิดขอบแถบเมนู = padding ซ้ายของรายการเมนู) */
+    ${item}[aria-current="page"]::before {
+      content: ""; position: absolute; top: 10px; bottom: 10px; left: -14px;
+      width: 4px; border-radius: 0 4px 4px 0; background: #3730A3;
+    }
+    ${scope} ${n.layout}.is-collapsed ${n.nav} :is(button, a)[aria-current="page"]::before { left: -10px; }
+  }
+  ${scope} ${n.badge} { padding: 2px 9px; border-radius: 999px; font-size: 13.5px; }
+  ${scope} ${n.note} {
+    position: relative; overflow: hidden;
+    border: 0; background: linear-gradient(135deg, #312E81 0%, #3730A3 60%, #4F46E5 100%);
+    color: #C7D2FE; box-shadow: 0 8px 20px rgba(55, 48, 163, 0.22);
+  }
+  ${scope} ${n.note}::after {
+    content: ""; position: absolute; right: -34px; bottom: -44px; width: 120px; height: 120px;
+    border-radius: 50%; background: rgba(255, 255, 255, 0.08); pointer-events: none;
+  }
+  ${scope} ${n.note} strong { color: #FFFFFF; }
+`;
+}
+
 /** แถบเมนู .role-* (หน้าตาเดียวกับ .admin-*) พร้อมโหมดย่อ */
 export function roleSidebarCss(scope: string): string {
   return `
@@ -339,5 +415,6 @@ export function roleSidebarCss(scope: string): string {
     ${scope} .role-nav :is(button, a) { width: auto; min-width: max-content; min-height: 44px; }
     ${scope} .role-main.main-content { padding: 16px 12px 40px !important; }
   }
-${sidebarCollapseCss(scope, ROLE_SIDEBAR_NAMES)}`;
+${sidebarCollapseCss(scope, ROLE_SIDEBAR_NAMES)}
+${sidebarThemeCss(scope, ROLE_SIDEBAR_NAMES)}`;
 }
