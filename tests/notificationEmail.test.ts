@@ -1,5 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { isSenderAddress } from "../src/utils/mailer";
 import {
   absoluteLink,
   appBaseUrl,
@@ -100,5 +101,49 @@ describe("buildNotificationEmail — ข้อมูลเสริม", () => {
   });
   test("ไม่มีโลโก้ → ไม่มี <img", () => {
     assert.ok(!buildNotificationEmail({ title: "x" }, null).html.includes("<img"));
+  });
+});
+
+describe("อีเมลผลผ่าน / ไม่ผ่าน → นิสิต", () => {
+  test("ประเภทผลตรวจ → ส่งให้นิสิต · ไม่ส่งให้อาจารย์", () => {
+    for (const t of ["CHECKLIST_APPROVED", "CHECKLIST_REJECTED", "TRAINING_APPROVED", "TRAINING_REJECTED", "PLACEMENT_APPROVED", "PLACEMENT_REJECTED", "ACCEPTANCE_ADVISOR_APPROVED", "ACCEPTANCE_ADVISOR_REJECTED", "COMPANY_ACCEPTED", "COMPANY_REJECTED"]) {
+      assert.equal(shouldEmailNotification({ type: t, audience: "STUDENT" }), true, t);
+      assert.equal(shouldEmailNotification({ type: t, audience: "ADVISOR" }), false, t);
+    }
+  });
+  test("แจ้งเตือนนิสิตประเภทอื่น → ไม่ส่งอีเมล", () => {
+    assert.equal(shouldEmailNotification({ type: "CV_COMMENT", audience: "STUDENT" }), false);
+    assert.equal(shouldEmailNotification({ type: "DISPATCH_LETTER_ISSUED", audience: "STUDENT" }), false);
+  });
+  test("ผ่าน → ป้ายเขียว ✓ ผ่าน + ปุ่ม ดูรายละเอียด", () => {
+    const m = buildNotificationEmail({ type: "TRAINING_APPROVED", title: "ชั่วโมงอบรม \"x\" ผ่านการอนุมัติ", message: "Hard skill 4 ชม.", link: "/certificate" }, "https://a.com", { recipientName: "สมชาย" });
+    assert.ok(m.html.includes("✓ ผ่าน"));
+    assert.ok(m.html.includes("ชั่วโมงอบรม"));
+    assert.ok(m.html.includes(">ดูรายละเอียด</a>"));
+    assert.ok(!m.html.includes("รอคุณตรวจ"));
+    assert.ok(m.text.includes("ผล: ผ่าน"));
+  });
+  test("ไม่ผ่าน → ป้ายแดง ✕ ไม่ผ่าน + หมายเหตุ", () => {
+    const m = buildNotificationEmail({ type: "CHECKLIST_REJECTED", title: "อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist", message: "กรุณาแก้ไข · หมายเหตุ: ข้อมูลไม่ครบ", link: "/status-all" }, "https://a.com");
+    assert.ok(m.html.includes("✕ ไม่ผ่าน"));
+    assert.ok(m.html.includes("หมายเหตุ: ข้อมูลไม่ครบ"));
+    assert.ok(m.text.includes("ผล: ไม่ผ่าน"));
+  });
+});
+
+describe("ไม่ส่งอีเมลหาบัญชีผู้ส่งเอง", () => {
+  const env = { SMTP_USER: "pre.coop.ict@gmail.com", MAIL_FROM: "ICT Internship <pre.coop.ict@gmail.com>" };
+  test("อีเมลผู้ส่ง (ตัวพิมพ์ใหญ่/เว้นวรรค) → ข้าม", () => {
+    assert.equal(isSenderAddress("pre.coop.ict@gmail.com", env), true);
+    assert.equal(isSenderAddress(" Pre.Coop.ICT@gmail.com ", env), true);
+  });
+  test("อีเมลคนอื่น → ส่งตามปกติ", () => {
+    assert.equal(isSenderAddress("kumamonkira239@gmail.com", env), false);
+    assert.equal(isSenderAddress("67023110@up.ac.th", env), false);
+  });
+  test("MAIL_FROM ต่างจาก SMTP_USER → ข้ามทั้งสองอีเมล", () => {
+    const e = { SMTP_USER: "a@gmail.com", MAIL_FROM: "ICT <b@gmail.com>" };
+    assert.equal(isSenderAddress("a@gmail.com", e), true);
+    assert.equal(isSenderAddress("b@gmail.com", e), true);
   });
 });
