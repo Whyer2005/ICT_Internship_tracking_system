@@ -1138,8 +1138,8 @@ const PAGE_STYLES: string[] = [`
     #admin-dashboard .admin-main :is(.btn, .admin-role-button):hover { transform: none; }
   }
   /* ===================================================================
-     อ่านง่ายขึ้น: ฟอนต์ไทยแบบตัวอ่านเนื้อหา + ตัวเล็กสุดไม่ต่ำกว่า 14px + สีตัวจางเข้มขึ้น
-     (ทั้งเว็บตั้ง html { zoom: 0.8 } ใน modern-ict.css → 14px บนจอจริงเหลือราว 11px จึงต้องมีขั้นต่ำ)
+     อ่านง่ายขึ้น: ฟอนต์ไทยแบบตัวอ่านเนื้อหา + ตัวเล็กสุดไม่ต่ำกว่า 15px + สีตัวจางเข้มขึ้น
+     (ทั้งเว็บตั้ง html { zoom: 0.8 } ใน modern-ict.css → 15px บนจอจริงเหลือราว 12px จึงต้องมีขั้นต่ำ)
      =================================================================== */
   #admin-dashboard {
     font-family: 'Noto Sans Thai', 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -1149,21 +1149,29 @@ const PAGE_STYLES: string[] = [`
     text-rendering: optimizeLegibility;
   }
   #admin-dashboard :is(button, input, select, textarea, option) { font-family: inherit; }
-  #admin-dashboard .admin-main { line-height: 1.65; }
+  #admin-dashboard .admin-main { font-size: 17px; line-height: 1.65; }
+  #admin-dashboard .admin-main .card-header .card-title { font-size: 22px !important; }
+  #admin-dashboard .admin-main :is(.input-field, select, input, textarea) { font-size: 16px !important; }
+  #admin-dashboard .admin-main :is(.btn, button):not(.material-icons) { font-size: 15.5px !important; }
+  #admin-dashboard .admin-summary-label { font-size: 16px; }
+  #admin-dashboard .admin-summary-value { font-size: 40px; }
+  #admin-dashboard .admin-summary-footnote { font-size: 15px; }
+  #admin-dashboard .st-badge { font-size: 15.5px; }
+  #admin-dashboard .st-tag { font-size: 15px; }
 
-  /* ตัวหนังสือเล็ก (Tailwind / inline style) ในเนื้อหาทุกเมนู → อย่างน้อย 14px */
+  /* ตัวหนังสือเล็ก (Tailwind / inline style) ในเนื้อหาทุกเมนู → อย่างน้อย 15px */
   #admin-dashboard .admin-main :is(.text-xs, [class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[12px]"], [class*="text-[13px]"]):not(.material-icons) {
-    font-size: 14px !important;
+    font-size: 15px !important;
     line-height: 1.55;
   }
   #admin-dashboard .admin-main :is(
       [style*="font-size:10px"], [style*="font-size:10.5px"], [style*="font-size:11px"], [style*="font-size:11.5px"],
       [style*="font-size:12px"], [style*="font-size:12.5px"], [style*="font-size:13px"], [style*="font-size:13.5px"]
     ):not(.material-icons) {
-    font-size: 14px !important;
+    font-size: 15px !important;
     line-height: 1.55;
   }
-  #admin-dashboard .admin-main .text-sm:not(.material-icons) { font-size: 15px !important; }
+  #admin-dashboard .admin-main .text-sm:not(.material-icons) { font-size: 16px !important; }
 
   /* สีตัวจาง (เทา) เข้มขึ้นให้ตัดกับพื้นขาวชัด */
   #admin-dashboard { --admin-muted: #475569; }
@@ -1172,19 +1180,30 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .admin-summary-footnote { color: #64748B; }
 
   /* หัวตาราง + เนื้อตาราง */
-  #admin-dashboard .admin-main :is(.admin-student-table, .data-table) thead th { font-size: 15px !important; font-weight: 700 !important; color: #334155 !important; }
-  #admin-dashboard .admin-main :is(.admin-student-table, .data-table) tbody td { font-size: 16px; color: #1E293B; line-height: 1.6; }
+  #admin-dashboard .admin-main :is(.admin-student-table, .data-table) thead th { font-size: 16px !important; font-weight: 700 !important; color: #334155 !important; }
+  #admin-dashboard .admin-main :is(.admin-student-table, .data-table) tbody td { font-size: 17px; color: #1E293B; line-height: 1.6; }
+
+  /* เมนูซ้าย */
+  #admin-dashboard .admin-workspace-nav button { font-size: 17px !important; color: #475569 !important; }
+  #admin-dashboard .admin-workspace-nav button[aria-current="page"] { color: var(--admin-primary) !important; }
+  #admin-dashboard .admin-nav-badge { font-size: 14px; }
+  #admin-dashboard .admin-brand-subtitle { color: #64748B; }
 
   /* ตัวกรอง */
-  #admin-dashboard .adm-filter-label { font-size: 13.5px; color: #475569; }
+  #admin-dashboard .adm-filter-label { font-size: 14.5px; color: #475569; }
   #admin-dashboard .adm-filter-select,
   #admin-dashboard .adm-search input,
-  #admin-dashboard .adm-sort select { font-size: 15px; }
-  #admin-dashboard .status-option { font-size: 14.5px; }
-  #admin-dashboard .status-group-header { font-size: 13px; }
+  #admin-dashboard .adm-sort select { font-size: 16px; }
+  #admin-dashboard .status-option { font-size: 15.5px; }
+  #admin-dashboard .status-group-header { font-size: 14px; }
 
-  #admin-dashboard .prog-tag { font-size: 13px; line-height: 1.6; padding: 0 9px; }
-  #admin-dashboard .air-sub { font-size: 14px; color: #475569; }
+  #admin-dashboard .prog-tag { font-size: 14px; line-height: 1.6; padding: 0 9px; }
+  #admin-dashboard .air-sub { font-size: 15px; color: #475569; }
+
+  /* อาจารย์รายวิชาแต่ละสาขา (ตั้งค่าหนังสือ): แถวละ 4 การ์ด · จอแคบเหลือ 2 / 1 */
+  #admin-dashboard #cfg-course-instructors.ci-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1100px) { #admin-dashboard #cfg-course-instructors.ci-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px)  { #admin-dashboard #cfg-course-instructors.ci-grid { grid-template-columns: 1fr; } }
 
   /* ตัวเลขในตาราง/การ์ดตรงแนวกัน */
   #admin-dashboard .admin-main :is(td, .admin-summary-value) { font-variant-numeric: tabular-nums; }
