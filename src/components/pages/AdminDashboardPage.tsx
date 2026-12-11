@@ -1244,7 +1244,8 @@ ${thaiProvincesDataScript()}
             <span>ฐานข้อมูลบริษัท</span>
             <span id="badge-pending-companies" class="admin-nav-badge staff-only">0 รอยืนยัน</span>
           </button>
-          <button type="button" id="ws-tab-companysummary" aria-current="false" onclick="switchAdminWorkspace('companysummary')">
+          <!-- สรุปรายบริษัท (CR-025): เฉพาะอาจารย์ประจำวิชา — เจ้าหน้าที่ใช้ "คิวออกหนังสือ แยกตามบริษัท" แทน (ผู้ใช้ตัดออก 11 ธ.ค. 2569) -->
+          <button type="button" id="ws-tab-companysummary" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('companysummary')">
             <span class="material-icons" aria-hidden="true">leaderboard</span>
             <span>สรุปรายบริษัท</span>
           </button>

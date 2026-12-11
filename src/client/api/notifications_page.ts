@@ -68,7 +68,6 @@
         ['event_available', 'กิจกรรมอบรม & Check-in', `${ADM}?ws=events`],
         ['fact_check', 'แบบฟอร์มเลือกสถานประกอบการ', `${ADM}?ws=checklist`],
         ['business', 'ฐานข้อมูลบริษัท', `${ADM}?ws=companies`],
-        ['leaderboard', 'สรุปรายบริษัท', `${ADM}?ws=companysummary`],
         ['campaign', 'ประกาศสหกิจศึกษา', `${ADM}?ws=coopjobs`],
         ['description', 'ออกหนังสือ & ใบตอบรับ', `${ADM}?ws=documents`],
         ['lock_open', 'รอบฝึกงาน & ปลดล็อก', `${ADM}?ws=unlock`],

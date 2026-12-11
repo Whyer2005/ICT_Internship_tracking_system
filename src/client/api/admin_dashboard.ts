@@ -144,7 +144,8 @@ async function initAdminDashboard() {
 
         // ลิงก์จากการแจ้งเตือน เช่น /admin-dashboard?ws=issues → เปิดแท็บงานนั้นทันที
         const wsParam = urlParams.get('ws');
-        const validWs = ['overview', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+        // สรุปรายบริษัท (companysummary) เฉพาะอาจารย์ประจำวิชา — เจ้าหน้าที่ใช้คิวออกหนังสือ แยกตามบริษัท
+        const validWs = ['overview', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
         if (wsParam && validWs.includes(wsParam) && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParam);
         }
