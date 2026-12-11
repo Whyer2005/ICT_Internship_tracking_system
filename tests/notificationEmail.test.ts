@@ -1,5 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { isSenderAddress } from "../src/utils/mailer";
 import {
   absoluteLink,
   appBaseUrl,
@@ -127,5 +128,22 @@ describe("อีเมลผลผ่าน / ไม่ผ่าน → นิ�
     assert.ok(m.html.includes("✕ ไม่ผ่าน"));
     assert.ok(m.html.includes("หมายเหตุ: ข้อมูลไม่ครบ"));
     assert.ok(m.text.includes("ผล: ไม่ผ่าน"));
+  });
+});
+
+describe("ไม่ส่งอีเมลหาบัญชีผู้ส่งเอง", () => {
+  const env = { SMTP_USER: "pre.coop.ict@gmail.com", MAIL_FROM: "ICT Internship <pre.coop.ict@gmail.com>" };
+  test("อีเมลผู้ส่ง (ตัวพิมพ์ใหญ่/เว้นวรรค) → ข้าม", () => {
+    assert.equal(isSenderAddress("pre.coop.ict@gmail.com", env), true);
+    assert.equal(isSenderAddress(" Pre.Coop.ICT@gmail.com ", env), true);
+  });
+  test("อีเมลคนอื่น → ส่งตามปกติ", () => {
+    assert.equal(isSenderAddress("kumamonkira239@gmail.com", env), false);
+    assert.equal(isSenderAddress("67023110@up.ac.th", env), false);
+  });
+  test("MAIL_FROM ต่างจาก SMTP_USER → ข้ามทั้งสองอีเมล", () => {
+    const e = { SMTP_USER: "a@gmail.com", MAIL_FROM: "ICT <b@gmail.com>" };
+    assert.equal(isSenderAddress("a@gmail.com", e), true);
+    assert.equal(isSenderAddress("b@gmail.com", e), true);
   });
 });
