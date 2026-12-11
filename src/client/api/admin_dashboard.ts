@@ -468,31 +468,19 @@ function renderStudentTable(students, total, page, totalPages) {
 
       const currentSkillFilter = document.getElementById('skill-filter')?.value;
       if (currentSkillFilter === 'lack_soft' && softLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq} ชม.)
-        </span>`);
+        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} ชม.`));
       } else if (currentSkillFilter === 'lack_hard' && hardLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด ${hardText} ชม.
-        </span>`);
+        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${hardText} ชม.`));
       } else if (currentSkillFilter === 'lack_both' && (softLack || hardLack)) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq}) + ${hardText}
-        </span>`);
+        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} · ${hardText} ชม.`));
       } else if (!s.isTrainingComplete && (s.statusCategory === 'placement_approved' || s.statusCategory === 'ready' || s.hasChecklistApproved || s.hasCv)) {
         // ประเด็นข้อ 3: ขั้นตอนอื่นผ่านแล้วแต่ชั่วโมงอบรมตกเกณฑ์ / ขาด
         if (softLack && hardLack) {
-          alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 text-rose-700 border border-rose-200" title="Soft: ${softHours}/${softReq}, ${hardText} ชม.">
-            ⚠️ ตกเกณฑ์อบรม (Soft ${softHours}/${softReq}, ${hardText})
-          </span>`);
+          alertTags.push(statusTagHtml('rose', 'error_outline', `ตกเกณฑ์อบรม · Soft ${softHours}/${softReq} · ${hardText} ชม.`, `ชั่วโมงอบรมยังไม่ถึงเกณฑ์ทั้ง Soft และ Hard Skill`));
         } else if (softLack) {
-          alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="Soft: ${softHours}/${softReq} ชม.">
-            ⚠️ ขาด Soft (${softHours}/${softReq} ชม.)
-          </span>`);
+          alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} ชม.`, 'ชั่วโมงอบรม Soft Skill ยังไม่ครบ'));
         } else if (hardLack) {
-          alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="${hardText} ชม.">
-            ⚠️ ขาด ${hardText} ชม.
-          </span>`);
+          alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${hardText} ชม.`, 'ชั่วโมงอบรม Hard Skill ยังไม่ครบ'));
         }
       }
 
@@ -513,7 +501,7 @@ function renderStudentTable(students, total, page, totalPages) {
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
         <td>
           <div class="flex flex-col items-start gap-1 py-0.5">
-            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full ${statusColor}" style="${statusStyle}">${displayStatus}</span>
+            <span class="st-badge ${statusColor}" style="${statusStyle}">${stageBadge?.key === 'dispatched' ? '<span class="material-icons" aria-hidden="true">check_circle</span>' : ''}${displayStatus}</span>
             ${s.notInterning ? notInterningReasonTagHtml(s.notInterningReason) : compactAlertTagsHtml(alertTags)}
           </div>
         </td>
@@ -1693,8 +1681,8 @@ const COOP_TONE_STYLE = {
 const DISPATCH_STAGE_STYLE = {
   request_letter_issued: 'background:#E0F2FE; color:#075985;',
   acceptance_uploaded: 'background:#DBEAFE; color:#1E40AF;',
-  dispatch_letter_issued: 'background:#DCFCE7; color:#166534;',
-  dispatched: 'background:#166534; color:#FFFFFF;',
+  dispatch_letter_issued: 'background:#ECFDF5; color:#047857;',
+  dispatched: 'background:#DCFCE7; color:#14532D; box-shadow:inset 0 0 0 1px #86EFAC;',
 };
 
 // ป้าย "ยังไม่ไปฝึกงาน" (BR-58 · src/utils/notInterning.ts) — inline style เหตุผลเดียวกับ COOP_TONE_STYLE
@@ -1703,7 +1691,15 @@ const NOT_INTERNING_BADGE_STYLE = 'background:#FFEDD5; color:#9A3412;';
 // เหตุผลที่ยังไม่ไปฝึกงาน (อาจารย์ประจำวิชาพิมพ์เอง → escape ก่อนใส่ HTML)
 function notInterningReasonTagHtml(reason) {
   const text = String(reason || '-').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  return `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md" style="background:#FFF7ED; color:#9A3412; border:1px solid #FED7AA; max-width:260px; white-space:normal;" title="เหตุผลที่ยังไม่ไปฝึกงาน">เหตุผล: ${text}</span>`;
+  return `<span class="st-tag st-tag--orange" style="max-width:260px; white-space:normal;" title="เหตุผลที่ยังไม่ไปฝึกงาน"><span class="material-icons" aria-hidden="true">info</span><span>เหตุผล: ${text}</span></span>`;
+}
+
+// ป้ายเตือนเล็กใต้ป้ายสถานะ (CSS .st-tag ใน AdminDashboardPage.tsx)
+// tone: rose = ตก/ไม่ผ่าน · amber = ขาด/รอ · indigo = ข้อมูล — คง class bg-rose-50 / bg-amber-50 ไว้ให้ compactAlertTagsHtml จัดลำดับความสำคัญ
+function statusTagHtml(tone: 'rose' | 'amber' | 'indigo', icon: string, text: string, title = '') {
+  const toneClass = tone === 'rose' ? 'bg-rose-50' : tone === 'amber' ? 'bg-amber-50' : 'bg-indigo-50';
+  const titleAttr = title ? ` title="${title}"` : '';
+  return `<span class="st-tag st-tag--${tone} ${toneClass}"${titleAttr}><span class="material-icons" aria-hidden="true">${icon}</span><span>${text}</span></span>`;
 }
 
 // ข้อความป้ายขั้นเอกสาร เช่น "ส่งตัวแล้ว (4/4)"
@@ -1714,11 +1710,10 @@ function dispatchStageText(stage) {
 // ป้ายเตือนงานค้างใต้ป้ายขั้นเอกสาร (ป้ายขั้นเอกสารแสดงแทนสถานะเดิม จึงต้องบอกงานที่ยังรอคนทำ)
 function dispatchPendingTagsHtml(s) {
   const tags = [];
-  const tag = (cls, text) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md ${cls}">${text}</span>`;
-  if (s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรออาจารย์ที่ปรึกษาตรวจ'));
-  else if (s.acceptanceStatus === 'ADVISOR_APPROVED') tags.push(tag('bg-indigo-50 text-indigo-700 border border-indigo-200', '📄 แบบตอบรับรอเจ้าหน้าที่ยืนยัน'));
-  if (s.placementStatus === 'PENDING') tags.push(tag('bg-amber-50 text-amber-800 border border-amber-200', '🏢 ที่ฝึกจริงรออนุมัติ'));
-  else if (s.placementStatus === 'REJECTED') tags.push(tag('bg-rose-50 text-rose-700 border border-rose-200', '🏢 ที่ฝึกจริงไม่อนุมัติ'));
+  if (s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') tags.push(statusTagHtml('indigo', 'description', 'แบบตอบรับรออาจารย์ที่ปรึกษาตรวจ'));
+  else if (s.acceptanceStatus === 'ADVISOR_APPROVED') tags.push(statusTagHtml('indigo', 'description', 'แบบตอบรับรอเจ้าหน้าที่ยืนยัน'));
+  if (s.placementStatus === 'PENDING') tags.push(statusTagHtml('amber', 'business', 'ที่ฝึกจริงรออนุมัติ'));
+  else if (s.placementStatus === 'REJECTED') tags.push(statusTagHtml('rose', 'business', 'ที่ฝึกจริงไม่อนุมัติ'));
   return tags;
 }
 
