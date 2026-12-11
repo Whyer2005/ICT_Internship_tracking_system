@@ -718,7 +718,22 @@ function renderPagination(page, totalPages, total) {
 //   อาจารย์อนุมัติแล้ว (ADVISOR_APPROVED)       → "รอตรวจสอบจากแอดมิน"
 //   แอดมินยืนยันแล้ว (ACCEPTED)                 → "อนุมัติแล้ว"
 //   ไม่อนุมัติ (REJECTED)                       → "แบบตอบรับไม่อนุมัติ"
+// สถานะการยื่น/สัมภาษณ์ (นิสิตตั้งเอง · server: studentInterviewStatus ใน advisorRoutes.ts) — ยังไม่ได้ยื่น = ไม่แสดง
+const ADVISOR_INTERVIEW_TONE = {
+  SUBMITTED_WAITING: 'blue',
+  INTERVIEWED_PENDING: 'amber',
+  INTERVIEW_PASSED: 'green',
+  INTERVIEW_FAILED_REAPPLIED: 'red',
+};
+function advisorInterviewChip(s) {
+  const st = s.interviewStatus;
+  const tone = st && ADVISOR_INTERVIEW_TONE[st.code];
+  if (!tone) return '';
+  return `<span class="adv-iv adv-iv--${tone}" title="สถานะการยื่น/สัมภาษณ์ (นิสิตอัปเดตเอง)"><span class="adv-iv-dot" aria-hidden="true"></span>${st.label}</span>`;
+}
+
 function advisorPlacementCell(s) {
+  const interview = advisorInterviewChip(s);
   let chip = '';
   if (s.hasPendingAcceptance || s.acceptanceStatus === 'WAITING_ADVISOR_APPROVAL') {
     chip = `
@@ -735,8 +750,8 @@ function advisorPlacementCell(s) {
   } else if (s.acceptanceStatus === 'REJECTED') {
     chip = '<span class="adv-plc-chip adv-plc-chip--bad"><span class="material-icons" aria-hidden="true">cancel</span>แบบตอบรับไม่อนุมัติ</span>';
   }
-  // ไม่มีสถานะแบบตอบรับและไม่มีสหกิจ → ขีด
-  return chip || (s.coop ? '' : '<span class="adv-plc-empty">-</span>');
+  // ไม่มีสถานะใดเลยและไม่มีสหกิจ → ขีด
+  return (interview + chip) || (s.coop ? '' : '<span class="adv-plc-empty">-</span>');
 }
 
 // ==========================================

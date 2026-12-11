@@ -15,6 +15,14 @@ const PAGE_STYLES: string[] = [ADVISOR_SIDEBAR_CSS, REVIEW_QUEUE_CSS, COMPANY_SU
   #adv-students .prog-tag { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 8px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.7; white-space: nowrap; vertical-align: 2px; }
   #adv-students .prog-tag--intern { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
   #adv-students .prog-tag--coop { background: #F5F3FF; color: #6D28D9; border-color: #DDD6FE; }
+  /* สถานะการยื่น/สัมภาษณ์ (คอลัมน์ที่ฝึกงาน) — หน้าตาเดียวกับ pill ที่นิสิตเลือกในหน้าสถานะการยื่น */
+  #adv-students .adv-iv { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border: 1px solid; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  #adv-students .adv-iv-dot { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
+  #adv-students .adv-iv--blue  { background: #EFF6FF; border-color: #BFDBFE; color: #1D4ED8; }
+  #adv-students .adv-iv--amber { background: #FFFBEB; border-color: #FDE68A; color: #B45309; }
+  #adv-students .adv-iv--green { background: #F0FDF4; border-color: #BBF7D0; color: #15803D; }
+  #adv-students .adv-iv--red   { background: #FEF2F2; border-color: #FECACA; color: #B91C1C; }
+  #adv-students .adv-iv--amber .adv-iv-dot { background: #F59E0B; }
 `];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",

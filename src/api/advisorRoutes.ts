@@ -71,6 +71,21 @@ function getStudentChecklistStatus(s: any) {
   }
 }
 
+// สถานะการยื่น/สัมภาษณ์ที่ "ไปไกลสุด" ของนิสิต (นิสิตตั้งเองที่หน้าสถานะการยื่น · ลำดับเดียวกับ export ด้านล่าง)
+// ผ่าน > สัมภาษณ์แล้ว รอผล > ยื่นแล้ว รอสัมภาษณ์ > ไม่ผ่าน ยื่นเพิ่มแล้ว > ยังไม่ได้ยื่น
+const INTERVIEW_STATUS_ORDER = [
+  ["INTERVIEW_PASSED", "สัมภาษณ์ผ่านแล้ว"],
+  ["INTERVIEWED_PENDING", "สัมภาษณ์แล้ว รอผล"],
+  ["SUBMITTED_WAITING", "ยื่นแล้ว รอสัมภาษณ์"],
+  ["INTERVIEW_FAILED_REAPPLIED", "สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว"],
+] as const;
+
+function studentInterviewStatus(companies: any[] | undefined): { code: string; label: string } {
+  const statuses = new Set((companies || []).map((c: any) => c?.submission?.status).filter(Boolean));
+  const hit = INTERVIEW_STATUS_ORDER.find(([code]) => statuses.has(code));
+  return hit ? { code: hit[0], label: hit[1] } : { code: "NOT_SUBMITTED", label: "ยังไม่ได้ยื่น" };
+}
+
 // Helper function: จัดกลุ่ม Readiness Status ของนิสิต
 function getStudentReadinessStatus(s: any) {
   // เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6 (src/utils/trainingHours.ts)
@@ -368,6 +383,7 @@ router.get("/students", async (req: Request, res: Response) => {
         notInterningReason: s.notInterningReason,
         notInterningAt: s.notInterningAt,
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
+        interviewStatus: studentInterviewStatus(s.companies), // ป้ายสถานะการยื่น/สัมภาษณ์ในคอลัมน์ที่ฝึกงาน
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
         dispatchStage: studentDispatchStage(
