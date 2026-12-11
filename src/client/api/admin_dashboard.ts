@@ -2568,6 +2568,7 @@ window.loadSuperAdminOverview = async function() {
       badgePendingComp.textContent = `${cnt} รอยืนยัน`;
       badgePendingComp.style.background = cnt > 0 ? '#FEF3C7' : '#E2E8F0';
       badgePendingComp.style.color = cnt > 0 ? '#B45309' : '#475569';
+      badgePendingComp.classList.toggle('has-work', cnt > 0); // แถบเมนูแบบย่อ: จุดสีเมื่อมีงานค้าง
     }
     if (currentWorkspace === 'companies') renderCompanyMergeLogs();
 
@@ -2577,6 +2578,7 @@ window.loadSuperAdminOverview = async function() {
     const badgeDocQueue = document.getElementById('badge-doc-queue');
     if (badgeDocQueue) {
       badgeDocQueue.textContent = `${docQueueCount} คิวงาน`;
+      badgeDocQueue.classList.toggle('has-work', docQueueCount > 0);
     }
 
     // Populate Academic Config inputs

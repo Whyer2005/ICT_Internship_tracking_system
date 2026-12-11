@@ -28,6 +28,110 @@
     return window.__ictNotifBell;
   }
 
+  // ===== แถบเมนูด้านซ้าย: ชุดเดียวกับหน้า Dashboard ของบทบาทที่ใช้งาน (ไม่มีตัวเลขงานค้าง) — นิสิตใช้ปุ่ม "กลับ Dashboard" =====
+  // ลิงก์ ?ws= เปิดเมนูนั้นในหน้า Dashboard (admin_dashboard.ts / advisor_dashboard.ts)
+  const ADV = '/advisor-dashboard';
+  const ADM = '/admin-dashboard';
+  const SIDE_NAV = {
+    ADVISOR: {
+      subtitle: 'อาจารย์ที่ปรึกษา · ICT UP',
+      label: 'งานของฉัน',
+      items: [
+        ['grid_view', 'ภาพรวม & รายชื่อนิสิต', ADV],
+        ['fact_check', 'Checklist รอตรวจ', `${ADV}?ws=checklist`],
+        ['assignment_turned_in', 'แบบตอบรับรอตรวจ', `${ADV}?ws=acceptance`],
+        ['description', 'CV รอคอมเมนต์', `${ADV}?ws=cv`],
+        ['domain_add', 'บริษัทใหม่รอตรวจ', `${ADV}?ws=companies`],
+        ['leaderboard', 'สรุปรายบริษัท', `${ADV}?ws=companysummary`],
+      ],
+    },
+    SUPERVISOR: {
+      subtitle: 'อาจารย์นิเทศก์ · ICT UP',
+      label: 'งานของฉัน',
+      items: [['grid_view', 'ภาพรวม & รายชื่อนิสิต', `${ADV}?roleMode=SUPERVISOR`]],
+    },
+    COURSE_ADMIN: {
+      subtitle: 'อาจารย์ประจำวิชา · ICT UP',
+      label: 'เมนูจัดการ',
+      items: [
+        ['grid_view', 'ภาพรวม & รายชื่อนิสิต', ADM],
+        ['pending_actions', 'ชั่วโมงอบรมรออนุมัติ', `${ADM}?ws=training`],
+        ['business', 'ฐานข้อมูลบริษัท', `${ADM}?ws=companies`],
+        ['leaderboard', 'สรุปรายบริษัท', `${ADM}?ws=companysummary`],
+      ],
+    },
+    STAFF: {
+      subtitle: 'Super Admin · ICT UP',
+      label: 'เมนูจัดการ',
+      items: [
+        ['grid_view', 'ภาพรวม & รายชื่อนิสิต', ADM],
+        ['event_available', 'กิจกรรมอบรม & Check-in', `${ADM}?ws=events`],
+        ['fact_check', 'แบบฟอร์มเลือกสถานประกอบการ', `${ADM}?ws=checklist`],
+        ['business', 'ฐานข้อมูลบริษัท', `${ADM}?ws=companies`],
+        ['leaderboard', 'สรุปรายบริษัท', `${ADM}?ws=companysummary`],
+        ['campaign', 'ประกาศสหกิจศึกษา', `${ADM}?ws=coopjobs`],
+        ['description', 'ออกหนังสือ & ใบตอบรับ', `${ADM}?ws=documents`],
+        ['lock_open', 'รอบฝึกงาน & ปลดล็อก', `${ADM}?ws=unlock`],
+        ['cloud_upload', 'ส่งต่อระบบ Co-op', `${ADM}?ws=coop`],
+        ['support_agent', 'แจ้งปัญหาจากนิสิต', `${ADM}?ws=issues`],
+      ],
+    },
+  };
+
+  const escText = (v) =>
+    String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  /** บทบาทที่ใช้งาน (/auth/me) → ชุดเมนู · ADMIN ที่ไม่มีสาขา = เจ้าหน้าที่ส่วนกลาง (แบบเดียวกับหน้า admin-dashboard) */
+  function sideNavKey(user) {
+    const r = String(user.activeRole || user.role || '').toUpperCase();
+    if (r === 'SUPERVISOR' || r === 'ADVISOR') return r;
+    if (r === 'STAFF' || r === 'FACULTY_STAFF') return 'STAFF';
+    if (r === 'COURSE_ADMIN' || r === 'COURSE_INSTRUCTOR') return 'COURSE_ADMIN';
+    if (r === 'ADMIN') return user.department ? 'COURSE_ADMIN' : 'STAFF';
+    return 'STUDENT';
+  }
+
+  async function renderSideNav() {
+    const layout = document.getElementById('ntf-layout');
+    const aside = document.getElementById('ntf-sidebar');
+    const main = document.getElementById('ntfp-main');
+    if (!layout || !aside || !main) return;
+    let user = null;
+    try {
+      const res = await fetch('/auth/me');
+      const data = await res.json();
+      if (data && data.authenticated) user = data.user;
+    } catch (_) {
+      return;
+    }
+    if (!user) return;
+    const nav = SIDE_NAV[sideNavKey(user)];
+    if (!nav) {
+      const back = document.getElementById('ntfp-back');
+      if (back) back.hidden = false;
+      return;
+    }
+    const link = ([icon, label, href]) =>
+      `<a href="${escText(href)}"><span class="material-icons" aria-hidden="true">${escText(icon)}</span><span>${escText(label)}</span></a>`;
+    aside.innerHTML = `
+      <div class="role-brand">
+        <div class="role-brand-mark" aria-hidden="true">ICT</div>
+        <div style="min-width:0;">
+          <div class="role-brand-title">ระบบเตรียมฝึกงาน</div>
+          <div class="role-brand-subtitle">${escText(nav.subtitle)}</div>
+        </div>
+      </div>
+      <div class="role-nav-label">${escText(nav.label)}</div>
+      <nav class="role-nav" aria-label="เมนูหลัก">
+        ${nav.items.map(link).join('')}
+        <a href="/notifications" aria-current="page"><span class="material-icons" aria-hidden="true">notifications</span><span>การแจ้งเตือน</span></a>
+      </nav>
+      <div class="role-sidebar-note"><strong>การแจ้งเตือน</strong>กดเมนูด้านบนเพื่อกลับไปทำงานที่หน้า Dashboard</div>`;
+    layout.classList.remove('no-sidebar');
+    main.classList.add('role-main');
+    if (window.SidebarToggle) window.SidebarToggle.init(layout);
+  }
+
   // ตัวเลือก "ประเภท" = หมวดของโรลที่กำลังใช้งาน (จาก API) พร้อมจำนวน
   function renderCategories(categories, counts) {
     const H = helpers();
@@ -166,6 +270,7 @@
   }
 
   function init() {
+    renderSideNav();
     if (!helpers()) {
       // notification_bell.js ยังไม่พร้อม (โหลดตามลำดับ ปกติไม่ควรเกิด)
       setTimeout(init, 100);

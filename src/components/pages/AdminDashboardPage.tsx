@@ -10,6 +10,7 @@ import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/not
 import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
 import { COMPANY_SUMMARY_CSS } from "./companySummaryStyles";
+import { ADMIN_SIDEBAR_NAMES, sidebarCollapseCss } from "./sidebarStyles";
 
 // ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
 const NOT_INTERNING_OPTIONS_HTML = NOT_INTERNING_REASONS.map((r) => `<option value="${r.code}">${r.label}</option>`).join("");
@@ -984,9 +985,13 @@ const PAGE_STYLES: string[] = [`
     #admin-dashboard #workspace-unlock .cw-row .cw-sched,
     #admin-dashboard #workspace-unlock .cw-row .cw-chips { grid-column: 2 / -1; }
   }
-`, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS];
+`, REVIEW_QUEUE_CSS, COMPANY_SUMMARY_CSS, sidebarCollapseCss("#admin-dashboard", ADMIN_SIDEBAR_NAMES), `
+  /* อาจารย์ประจำวิชา: ตัวเลขงานของเจ้าหน้าที่ (.staff-only) ไม่ขึ้นเป็นจุดสีตอนย่อแถบเมนู */
+  #admin-dashboard.is-course-admin .admin-layout.is-collapsed .admin-nav-badge.staff-only { display: none !important; }
+`];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/sidebar_toggle.js",
   "../components/training_rules.js",
   "../components/training_view.js",
   "../components/official_letter.js",
@@ -1004,7 +1009,7 @@ ${trainingRulesDataScript()}
 ${thaiProvincesDataScript()}
   <div id="header-placeholder"></div>
   <div id="admin-dashboard">
-    <div class="admin-layout" id="admin-layout">
+    <div class="admin-layout" id="admin-layout" data-side-collapsible>
       <aside class="admin-sidebar" id="admin-sidebar" aria-label="เมนูผู้ดูแลระบบ">
         <div class="admin-brand">
           <div class="admin-brand-mark" aria-hidden="true">ICT</div>
@@ -1066,6 +1071,11 @@ ${thaiProvincesDataScript()}
             <span class="material-icons" aria-hidden="true">support_agent</span>
             <span>แจ้งปัญหาจากนิสิต</span>
             <span id="badge-issue-open" class="admin-nav-badge" style="display:none;">0 ใหม่</span>
+          </button>
+          <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน · กดเมนูอื่นกลับมาหน้านี้) -->
+          <button type="button" id="ws-tab-notifications" aria-current="false" onclick="window.location.href='/notifications'">
+            <span class="material-icons" aria-hidden="true">notifications</span>
+            <span>การแจ้งเตือน</span>
           </button>
 
         </nav>

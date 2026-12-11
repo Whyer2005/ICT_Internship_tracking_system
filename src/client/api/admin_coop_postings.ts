@@ -180,6 +180,7 @@
     if (!badge) return;
     const pending = applications.filter((a) => a.status === 'SUBMITTED').length;
     badge.textContent = pending > 0 ? `${pending} ใบสมัครใหม่` : `${postings.filter((p) => p.status === 'OPEN').length} เปิดรับ`;
+    badge.classList.toggle('has-work', pending > 0); // แถบเมนูแบบย่อ: จุดสีเมื่อมีงานค้าง
   }
 
   w.renderCoopPostings = function () {

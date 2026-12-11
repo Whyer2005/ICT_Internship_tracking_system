@@ -18,6 +18,7 @@ const PAGE_STYLES: string[] = [ADVISOR_SIDEBAR_CSS, REVIEW_QUEUE_CSS, COMPANY_SU
 `];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/sidebar_toggle.js",
   "../components/training_rules.js",
   "../components/acceptance_review.js",
   "../components/student_overview.js",
@@ -33,9 +34,9 @@ ${trainingRulesDataScript()}
 
   <!-- Main Content -->
   <div id="advisor-dashboard">
-    <div class="role-layout">
+    <div class="role-layout" id="advisor-layout" data-side-collapsible>
       <!-- แถบเมนูด้านซ้าย (CR-041) — ตัวเลข = งานที่รออาจารย์ดำเนินการ · โหมดอาจารย์นิเทศก์เห็นเฉพาะภาพรวม (ดูอย่างเดียว) -->
-      <aside class="role-sidebar" aria-label="เมนูอาจารย์">
+      <aside class="role-sidebar" id="advisor-sidebar" aria-label="เมนูอาจารย์">
         <div class="role-brand">
           <div class="role-brand-mark" aria-hidden="true">ICT</div>
           <div style="min-width:0;">
@@ -72,6 +73,11 @@ ${trainingRulesDataScript()}
           <button type="button" id="adv-nav-companysummary" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companysummary')">
             <span class="material-icons" aria-hidden="true">leaderboard</span>
             <span>สรุปรายบริษัท</span>
+          </button>
+          <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน) — โหมดอาจารย์นิเทศก์ก็เห็น -->
+          <button type="button" id="adv-nav-notifications" aria-current="false" onclick="window.location.href='/notifications'">
+            <span class="material-icons" aria-hidden="true">notifications</span>
+            <span>การแจ้งเตือน</span>
           </button>
         </nav>
         <div class="role-sidebar-note" id="adv-side-note">

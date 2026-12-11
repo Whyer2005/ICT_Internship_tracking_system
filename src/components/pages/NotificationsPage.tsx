@@ -2,10 +2,13 @@
 
 import React from "react";
 import PageShell from "./PageShell";
+import { roleSidebarCss } from "./sidebarStyles";
 
 // หน้า "การแจ้งเตือน" ใช้ร่วมทุกโรล (นิสิต / อาจารย์ที่ปรึกษา / อาจารย์รายวิชา / เจ้าหน้าที่)
 // เนื้อหาตามโรลที่กำลังใช้งาน (activeRole) — สคริปต์: src/client/api/notifications_page.ts
 // กระดิ่ง + helper แสดงผล: src/client/components/notification_bell.ts
+// แถบเมนูด้านซ้าย (อาจารย์ / เจ้าหน้าที่) ชุดเดียวกับหน้า Dashboard ของบทบาทนั้น — สร้างใน notifications_page.ts หลังรู้บทบาท
+// ไม่มีตัวเลขงานค้าง (โหลดหลายแหล่งจะทำให้หน้าช้า) · ย่อ/ขยายได้ (sidebar_toggle.js) · นิสิตไม่มีแถบเมนู ใช้ปุ่ม "กลับ Dashboard"
 const PAGE_TITLE = "การแจ้งเตือน - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [`
   .ntfp { --ntf-ink:#0F172A; --ntf-muted:#64748B; --ntf-line:#E2E8F0; --ntf-brand:#1541D2; --ntf-tonal:#E8F0FE; }
@@ -63,6 +66,17 @@ const PAGE_STYLES: string[] = [`
   .ntfp-empty h3 { margin:0 0 4px; color:var(--ntf-ink); font-size:17px; }
   .ntfp-empty p { margin:0; font-size:13.5px; }
 
+  .ntfp-back {
+    display:inline-flex; align-items:center; gap:6px; margin:0 0 12px; padding:6px 12px 6px 8px;
+    border:1px solid var(--ntf-line); border-radius:10px; background:#fff; color:#334155;
+    font-size:13.5px; font-weight:700; text-decoration:none;
+  }
+  .ntfp-back:hover { background:#F8FAFC; color:var(--ntf-brand); }
+  .ntfp-back[hidden] { display:none; }
+  /* มีแถบเมนูด้านซ้าย: เนื้อหายังกว้างเท่าเดิม (1240px = .main-content max-width 1280px ลบ padding 20px สองข้าง) จัดกึ่งกลางพื้นที่ที่เหลือ */
+  #ntf-shell .role-main.ntfp > * { max-width:1240px; margin-left:auto; margin-right:auto; }
+  .ntfp-back .material-icons { font-size:18px; }
+
   @media (max-width: 640px) {
     .ntfp-hero { padding:18px; }
     .ntfp-hero h1 { font-size:19px; }
@@ -77,16 +91,21 @@ const PAGE_STYLES: string[] = [`
     .ntfp .ict-ntf-item { padding:12px 14px; }
     .ntfp-group { padding:10px 14px 6px; }
   }
-`];
+`, roleSidebarCss("#ntf-shell")];
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
+  "../components/sidebar_toggle.js",
   "../components/notification_bell.js",
   "../api/notifications_page.js"
 ];
 const PAGE_BODY_HTML = `
   <div id="header-placeholder"></div>
 
-  <main class="main-content ntfp">
+  <div id="ntf-shell">
+  <div class="role-layout no-sidebar" id="ntf-layout">
+  <aside class="role-sidebar" id="ntf-sidebar" aria-label="เมนูหลัก"></aside>
+  <main class="main-content ntfp" id="ntfp-main">
+    <a class="ntfp-back" id="ntfp-back" href="/student-dashboard" hidden><span class="material-icons" aria-hidden="true">arrow_back</span>กลับ Dashboard</a>
     <section class="ntfp-hero" aria-labelledby="ntfp-title">
       <div class="ntfp-hero-main">
         <div class="ntfp-hero-icon"><span class="material-icons" aria-hidden="true">notifications_active</span></div>
@@ -129,6 +148,8 @@ const PAGE_BODY_HTML = `
       </div>
     </section>
   </main>
+  </div>
+  </div>
 `;
 
 export default function NotificationsPage() {
