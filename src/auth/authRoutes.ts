@@ -167,7 +167,9 @@ router.get("/redirect", async (req: Request, res: Response) => {
 
     // Role-based redirect: แต่ละ role ไป dashboard ที่ต่างกัน
     let redirectUrl = "/student-dashboard"; // default สำหรับ STUDENT
-    if (isCourseAdmin || isStaff) {
+    if (activeRole === "COURSE_ADMIN") {
+      redirectUrl = "/course-dashboard"; // หน้าอาจารย์ประจำวิชา แยกจากหน้าเจ้าหน้าที่
+    } else if (isStaff) {
       redirectUrl = "/admin-dashboard";
     } else if (isAdvisor || isSupervisor) {
       redirectUrl = "/advisor-dashboard";
@@ -339,7 +341,9 @@ router.post("/switch-role", async (req: Request, res: Response) => {
     req.session.user.activeRole = activeRole;
 
     let redirectUrl = "/student-dashboard";
-    if (activeRole === "COURSE_ADMIN" || activeRole === "ADMIN" || activeRole === "STAFF") {
+    if (activeRole === "COURSE_ADMIN") {
+      redirectUrl = "/course-dashboard";
+    } else if (activeRole === "ADMIN" || activeRole === "STAFF") {
       redirectUrl = "/admin-dashboard";
     } else if (activeRole === "ADVISOR" || activeRole === "SUPERVISOR") {
       redirectUrl = "/advisor-dashboard";

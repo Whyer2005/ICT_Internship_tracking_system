@@ -32,6 +32,7 @@
   // ลิงก์ ?ws= เปิดเมนูนั้นในหน้า Dashboard (admin_dashboard.ts / advisor_dashboard.ts)
   const ADV = '/advisor-dashboard';
   const ADM = '/admin-dashboard';
+  const CRS = '/course-dashboard'; // หน้าอาจารย์ประจำวิชา (แยกจากหน้าแอดมิน)
   const SIDE_NAV = {
     ADVISOR: {
       subtitle: 'อาจารย์ที่ปรึกษา · ICT UP',
@@ -54,10 +55,10 @@
       subtitle: 'อาจารย์ประจำวิชา · ICT UP',
       label: 'เมนูจัดการ',
       items: [
-        ['grid_view', 'ภาพรวม & รายชื่อนิสิต', ADM],
-        ['pending_actions', 'ชั่วโมงอบรมรออนุมัติ', `${ADM}?ws=training`],
-        ['business', 'ฐานข้อมูลบริษัท', `${ADM}?ws=companies`],
-        ['leaderboard', 'สรุปรายบริษัท', `${ADM}?ws=companysummary`],
+        ['grid_view', 'ภาพรวม & รายชื่อนิสิต', CRS],
+        ['pending_actions', 'ชั่วโมงอบรมรออนุมัติ', `${CRS}?ws=training`],
+        ['business', 'ฐานข้อมูลบริษัท', `${CRS}?ws=companies`],
+        ['leaderboard', 'สรุปรายบริษัท', `${CRS}?ws=companysummary`],
       ],
     },
     STAFF: {

@@ -126,7 +126,7 @@ function initPersistentProfHeader(templateUrl) {
                                 mode: 'COURSE_INSTRUCTOR',
                                 label: 'อาจารย์ประจำวิชา',
                                 icon: 'menu_book',
-                                url: '/admin-dashboard'
+                                url: '/course-dashboard'
                             });
                         }
                         if (isStaff) {

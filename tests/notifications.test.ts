@@ -162,7 +162,7 @@ describe("สรุปงานรอตรวจประจำสัปดา�
     const t = weeklyReviewPayload("training", 5, 3, "2026-12-18");
     assert.equal(t.type, "WEEKLY_REVIEW_REMINDER");
     assert.equal(t.category, "training");
-    assert.equal(t.link, "/admin-dashboard?ws=training");
+    assert.equal(t.link, "/course-dashboard?ws=training");
     assert.match(t.title, /ชั่วโมงอบรมรอตรวจ 5 รายการ/);
     assert.match(t.message, /นิสิต 3 คน/);
     assert.equal(t.dedupeKey, "weekly-review:training:2026-12-18");

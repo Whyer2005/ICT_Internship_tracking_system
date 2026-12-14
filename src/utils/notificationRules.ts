@@ -308,7 +308,7 @@ export function weeklyReviewPayload(kind: WeeklyReviewKind, items: number, stude
     message: training
       ? `นิสิต ${students} คนมีชั่วโมงอบรมที่ยังรอตรวจ — กรุณาเข้าไปตรวจข้อมูลของนิสิต`
       : `นิสิต ${students} คนอัปโหลด CV แล้วยังไม่มีคอมเมนต์ — กรุณาเข้าไปตรวจข้อมูลของนิสิต`,
-    link: training ? "/admin-dashboard?ws=training" : "/advisor-dashboard?ws=cv",
+    link: training ? "/course-dashboard?ws=training" : "/advisor-dashboard?ws=cv",
     entityType: "WeeklyReview",
     entityId: `${kind}:${day}`, // แยกหมวด — อีเมลกันซ้ำด้วย type+entity (คนเดียวได้ทั้ง 2 หมวดได้)
     dedupeKey: `weekly-review:${kind}:${day}`,

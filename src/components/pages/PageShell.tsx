@@ -89,7 +89,9 @@ export default function PageShell({
                 data.user.isSupervisor ||
                 role === "ADVISOR"
             );
-            if (isCourseAdminOrStaff) {
+            if (data.user.activeRoleMode === "COURSE_INSTRUCTOR") {
+              window.location.replace("/course-dashboard");
+            } else if (isCourseAdminOrStaff) {
               window.location.replace("/admin-dashboard");
             } else if (isAdvOrSup) {
               window.location.replace("/advisor-dashboard");
