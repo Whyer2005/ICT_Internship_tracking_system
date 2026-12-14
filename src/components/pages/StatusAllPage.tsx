@@ -90,9 +90,8 @@ const STUDENT_PROFILE_CONTENT_HTML = `
       <div class="student-profile-fields">
         <div class="student-profile-field">
           <label for="prof-advisor">อาจารย์ที่ปรึกษา</label>
-          <select class="input-field" id="prof-advisor">
-            <option value="">-- เลือกอาจารย์ที่ปรึกษา --</option>
-          </select>
+          <!-- นิสิตเลือกเองไม่ได้แล้ว: เจ้าหน้าที่/อาจารย์ประจำวิชาเป็นผู้กำหนด (ลดการเลือกผิด) -->
+          <input class="input-field" id="prof-advisor" type="text" readonly value="" placeholder="ยังไม่ได้กำหนด — เจ้าหน้าที่จะเป็นผู้กำหนดให้" title="อาจารย์ที่ปรึกษากำหนดโดยเจ้าหน้าที่ — นิสิตแก้ไขเองไม่ได้" />
         </div>
         <div class="student-profile-field">
           <label for="prof-phone">เบอร์โทรศัพท์ติดต่อ <span class="student-profile-required">*</span></label>

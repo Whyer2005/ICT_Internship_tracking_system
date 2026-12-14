@@ -364,8 +364,9 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
       lineId,
       facebook,
       otherInfo,
-      advisorId,
     } = req.body;
+    // อาจารย์ที่ปรึกษา: นิสิตกำหนดเองไม่ได้แล้ว (ลดการเลือกผิด) — ค่า advisorId จาก body ถูกละทิ้ง
+    // เจ้าหน้าที่/อาจารย์ประจำวิชากำหนดผ่าน PUT /api/admin/students/batch-advisor
 
     // ข้อมูลเพิ่มเติม (การ์ด "อื่นๆ") — ไม่เกิน 2000 ตัวอักษร (เกินแจ้งกลับ ไม่ตัดทิ้งเงียบ ๆ)
     const OTHER_INFO_MAX = 2000;
@@ -447,9 +448,6 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
         if (yearNum !== null) updateData.year = yearNum;
       }
       if (gpaAccepted) updateData.gpa = Number(gpaInput);
-      if (advisorId !== undefined && !existingStudent.advisorId) {
-        updateData.advisorId = advisorId ? parseInt(advisorId, 10) : null;
-      }
       if (profileImageUrl) {
         updateData.profileImageUrl = profileImageUrl;
       }
@@ -515,7 +513,6 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
         lineId: lineId ? String(lineId).trim() : null,
         facebook: facebook ? String(facebook).trim() : null,
         otherInfo: cleanOtherInfo(otherInfo),
-        advisorId: advisorId ? parseInt(advisorId, 10) : null,
         stage: "PENDING_DOCUMENTS",
       };
       if (profileImageUrl) {

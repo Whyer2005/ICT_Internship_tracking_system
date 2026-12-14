@@ -168,7 +168,7 @@ async function loadProfile() {
       if (data.student) {
         const s = data.student;
         currentStudentAdvisor = s.advisor || null;
-        await loadAdvisorOptions(s.advisorId ?? s.advisor?.id ?? null);
+        showAssignedAdvisor(s.advisor);
 
         document.getElementById('prof-nameTh').value = s.nameTh || '';
         document.getElementById('prof-nameEn').value = s.nameEn || '';
@@ -235,8 +235,7 @@ async function loadProfile() {
           document.getElementById('photo-prompt').style.display = 'none';
         }
       } else {
-        // ยังไม่มีแถวนิสิต → เลือกอาจารย์ที่ปรึกษาได้ตอนกรอกครั้งแรก
-        await loadAdvisorOptions(null);
+        showAssignedAdvisor(null);
       }
       applyProfileKeyEditable(Boolean(data.profileKeyEditable), data.profileMissingFields);
     }
@@ -278,27 +277,10 @@ if (photoDropzone && photoInput) {
   });
 }
 
-// โหลดรายชื่ออาจารย์ทั้งหมดมาใส่ dropdown
-async function loadAdvisorOptions(selectedAdvisorId) {
-  try {
-    const res = await fetch('/api/student/advisors');
-    const data = await res.json();
-    const select = document.getElementById('prof-advisor');
-    if (select && data.success) {
-      select.innerHTML = '<option value="">-- เลือกอาจารย์ที่ปรึกษา --</option>';
-      data.advisors.forEach(a => {
-        const opt = document.createElement('option');
-        opt.value = a.id;
-        opt.textContent = a.name;
-        if (selectedAdvisorId && Number(a.id) === Number(selectedAdvisorId)) {
-          opt.selected = true;
-        }
-        select.appendChild(opt);
-      });
-    }
-  } catch (err) {
-    console.error('Load advisors error:', err);
-  }
+// อาจารย์ที่ปรึกษา: แสดงอย่างเดียว (นิสิตเลือกเองไม่ได้แล้ว — เจ้าหน้าที่/อาจารย์ประจำวิชาเป็นผู้กำหนด)
+function showAssignedAdvisor(advisor) {
+  const input = document.getElementById('prof-advisor') as HTMLInputElement | null;
+  if (input) input.value = advisor?.name || '';
 }
 
 // บันทึกข้อมูลส่วนตัว
@@ -333,7 +315,6 @@ if (saveProfileBtn) {
       if (!confirm('ยืนยันบันทึก "ชื่อ-สกุล (ไทย/อังกฤษ)" และ "GPAX" ?\n\nบันทึกแล้วจะแก้ไม่ได้อีก จนกว่าเจ้าหน้าที่จะเปิดให้แก้ไขใหม่')) return;
     }
 
-    const advisorSelect = document.getElementById('prof-advisor');
     const payload = {
       nameTh: document.getElementById('prof-nameTh').value,
       nameEn: document.getElementById('prof-nameEn').value,
@@ -345,7 +326,6 @@ if (saveProfileBtn) {
       lineId: document.getElementById('prof-lineId').value,
       facebook: document.getElementById('prof-facebook').value,
       otherInfo: document.getElementById('prof-other')?.value || '',
-      advisorId: advisorSelect.value ? parseInt(advisorSelect.value) : null,
     };
 
     try {
@@ -2922,14 +2902,15 @@ function updateRequirementCard(containerId, isDone, title, desc) {
   }
 }
 
-// ฟังก์ชันดึงข้อมูลอาจารย์ที่ปรึกษาล่าสุดมาอัปเดตใน Dropdown
+// ดึงอาจารย์ที่ปรึกษาล่าสุด (เจ้าหน้าที่อาจเพิ่งกำหนดให้) มาแสดง
 async function reloadAdvisorOnly() {
   try {
     const res = await fetch('/api/student/profile');
     const data = await res.json();
     if (data.success && data.student) {
       const s = data.student;
-      await loadAdvisorOptions(s.advisorId ?? s.advisor?.id ?? null);
+      currentStudentAdvisor = s.advisor || null;
+      showAssignedAdvisor(s.advisor);
     }
   } catch (err) {
     console.error('Reload advisor error:', err);
