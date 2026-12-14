@@ -4,6 +4,8 @@
 // บัญชีสำรอง (ไม่บังคับ) — ใช้เมื่อบัญชีหลักส่งไม่ผ่าน เช่น Gmail ครบโควตา 500 ฉบับ/วัน:
 //   SMTP_BACKUP_USER, SMTP_BACKUP_PASS, MAIL_FROM_BACKUP (ค่าเริ่มต้น = SMTP_BACKUP_USER)
 //   SMTP_BACKUP_HOST / SMTP_BACKUP_PORT / SMTP_BACKUP_SECURE (ค่าเริ่มต้น = ค่าเดียวกับบัญชีหลัก)
+// โควตารายวัน: MAIL_DAILY_LIMIT (ค่าเริ่มต้น 500) · บัญชีหลักส่งครบ → ฉบับถัดไป (เช่นฉบับที่ 501) เป็นอีเมลแจ้งแอดมิน
+//   ไปที่ MAIL_ALERT_TO (ค่าเริ่มต้น = อีเมลบัญชีหลัก) แล้วสลับไปใช้บัญชีสำรองทันทีจนถึงเที่ยงคืน (เวลาไทย)
 // ยังไม่ตั้ง SMTP_HOST = ปิดการส่งอีเมล (ข้ามเงียบ ๆ) · ไม่ throw เพื่อไม่ให้ action หลักล้มตาม
 import nodemailer, { Transporter } from "nodemailer";
 
@@ -23,6 +25,44 @@ type Env = Record<string, string | undefined>;
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 const cooldownUntil = new Map<string, number>();
 const transporters = new Map<string, Transporter>();
+
+const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** จำนวนที่ส่งวันนี้ต่อบัญชี (key = อีเมลบัญชี) — นับในหน่วยความจำของ instance */
+const sentToday = new Map<string, { day: string; count: number }>();
+/** วันที่แจ้งแอดมินเรื่องโควตาเต็มไปแล้ว (แจ้งวันละครั้งต่อบัญชี) */
+const alertedDay = new Map<string, string>();
+
+function bangkokDay(now: number): string {
+  return new Date(now + BKK_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function nextBangkokMidnight(now: number): number {
+  return Math.floor((now + BKK_OFFSET_MS) / DAY_MS) * DAY_MS + DAY_MS - BKK_OFFSET_MS;
+}
+
+/** จำนวนอีเมลสูงสุดต่อวันต่อบัญชี ก่อนสลับไปบัญชีถัดไป (Gmail ฟรี = 500) */
+export function mailDailyLimit(env: Env = process.env): number {
+  const n = Math.floor(Number(env.MAIL_DAILY_LIMIT));
+  return n > 0 ? n : 500;
+}
+
+function accountKey(a: SmtpAccount): string {
+  return bareAddress(a.user) || bareAddress(a.from) || a.name;
+}
+
+function usedToday(a: SmtpAccount, now: number): number {
+  const r = sentToday.get(accountKey(a));
+  return r && r.day === bangkokDay(now) ? r.count : 0;
+}
+
+function countSent(a: SmtpAccount, now: number): void {
+  const key = accountKey(a);
+  const day = bangkokDay(now);
+  const r = sentToday.get(key);
+  if (r && r.day === day) r.count += 1;
+  else sentToday.set(key, { day, count: 1 });
+}
 
 function portOf(raw: string | undefined): number {
   return Number(raw) || 587;
@@ -126,13 +166,70 @@ export interface MailMessage {
   attachments?: MailAttachment[];
 }
 
-/** ส่ง 1 ฉบับ: ลองบัญชีหลักก่อน ส่งไม่ผ่าน → ลองบัญชีสำรอง (บัญชีที่ครบโควตาจะถูกข้าม 1 ชม.) */
+/** อีเมลแจ้งแอดมินว่าบัญชีส่งครบโควตาแล้ว และระบบสลับไปใช้บัญชีถัดไป */
+export function quotaAlertMessage(full: SmtpAccount, next: SmtpAccount, sent: number, limit: number, env: Env = process.env): MailMessage {
+  const fullAddr = bareAddress(full.user) || bareAddress(full.from) || full.name;
+  const nextAddr = bareAddress(next.user) || bareAddress(next.from) || next.name;
+  const to = bareAddress(env.MAIL_ALERT_TO) || fullAddr;
+  const reason = sent >= limit
+    ? `ส่งอีเมลครบ ${limit} ฉบับของวันนี้แล้ว`
+    : `ถูก Gmail ปฏิเสธเพราะครบโควตา/ถูกจำกัดการส่ง (ระบบนับได้ ${sent} ฉบับ)`;
+  const lines = [
+    `บัญชีอีเมลแรก ${fullAddr} ${reason}`,
+    `ระบบสลับไปส่งอีเมลด้วยบัญชีที่ 2 ${nextAddr} ตั้งแต่ฉบับถัดไปทันที`,
+    `บัญชีแรกจะกลับมาใช้งานหลังเที่ยงคืน (เวลาประเทศไทย)`,
+  ];
+  return {
+    to,
+    subject: `[แจ้งเตือนระบบ] โควตาอีเมล ${fullAddr} เต็มแล้ว — สลับไปใช้ ${nextAddr}`,
+    text: `${lines.join("\n")}\n\n(อีเมลอัตโนมัติจากระบบ ไม่ต้องตอบกลับ)`,
+    html: `<div style="font-family:sans-serif;font-size:15px;line-height:1.7">${lines.map((l) => `<p style="margin:0 0 6px">${l}</p>`).join("")}<p style="margin-top:14px;color:#64748b;font-size:13px">(อีเมลอัตโนมัติจากระบบ ไม่ต้องตอบกลับ)</p></div>`,
+  };
+}
+
+/**
+ * แจ้งแอดมินว่าบัญชี full เต็มแล้ว (วันละครั้งต่อบัญชี)
+ * viaFullFirst = ส่งด้วยบัญชีที่เต็มก่อน (ฉบับที่ limit+1 เช่น 501) ส่งไม่ผ่าน → ส่งด้วยบัญชีถัดไป
+ */
+async function sendQuotaAlert(full: SmtpAccount, next: SmtpAccount, viaFullFirst: boolean, now: number): Promise<void> {
+  const day = bangkokDay(now);
+  const key = accountKey(full);
+  if (alertedDay.get(key) === day) return;
+  alertedDay.set(key, day);
+  const limit = mailDailyLimit();
+  const msg = quotaAlertMessage(full, next, usedToday(full, now), limit);
+  for (const a of viaFullFirst ? [full, next] : [next]) {
+    try {
+      countSent(a, now);
+      await getTransporter(a).sendMail({ from: a.from, ...msg });
+      console.warn(`sendMail: แจ้งแอดมิน (${msg.to}) ว่าบัญชี ${key} เต็มแล้ว ผ่านบัญชี ${accountKey(a)}`);
+      return;
+    } catch (err) {
+      console.error(`sendMail: ส่งอีเมลแจ้งโควตาเต็มผ่าน ${accountKey(a)} ไม่สำเร็จ:`, (err as { message?: string })?.message || err);
+    }
+  }
+}
+
+/**
+ * ส่ง 1 ฉบับ: ลองบัญชีหลักก่อน ส่งไม่ผ่าน → ลองบัญชีสำรอง (บัญชีที่ครบโควตาจะถูกข้าม 1 ชม.)
+ * บัญชีที่ส่งครบ MAIL_DAILY_LIMIT ของวันนี้ (และมีบัญชีถัดไป) → ฉบับถัดไปเป็นอีเมลแจ้งแอดมิน แล้วข้ามบัญชีนี้ถึงเที่ยงคืน
+ */
 async function sendOne(m: MailMessage, accounts: SmtpAccount[]): Promise<boolean> {
   const now = Date.now();
+  const limit = mailDailyLimit();
   const usable = accounts.filter((a) => (cooldownUntil.get(a.name) || 0) <= now);
   const order = usable.length ? usable : accounts; // ทุกบัญชีติด cooldown → ลองใหม่ทั้งหมด
-  for (const a of order) {
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i];
+    const next = order[i + 1]; // บัญชีสุดท้าย → ไม่จำกัด (ให้ Gmail เป็นผู้ปฏิเสธเอง)
+    if (next && usedToday(a, now) >= limit) {
+      // ครบโควตาวันนี้: ตั้งพักก่อน await เพื่อให้ฉบับที่ส่งพร้อมกันข้ามบัญชีนี้ทันที
+      cooldownUntil.set(a.name, nextBangkokMidnight(now));
+      await sendQuotaAlert(a, next, true, now);
+      continue;
+    }
     try {
+      countSent(a, now);
       await getTransporter(a).sendMail({ from: a.from, ...m });
       return true;
     } catch (err) {
@@ -140,6 +237,7 @@ async function sendOne(m: MailMessage, accounts: SmtpAccount[]): Promise<boolean
       if (isQuotaError(err)) {
         cooldownUntil.set(a.name, Date.now() + QUOTA_COOLDOWN_MS);
         console.error(`sendMail: บัญชี ${a.name} (${a.user}) ครบโควตา/ถูกจำกัด → พัก 1 ชม.:`, e?.message || err);
+        if (next) await sendQuotaAlert(a, next, false, now);
       } else {
         console.error(`sendMail error via ${a.name} (to ${m.to}):`, e?.message || err);
       }

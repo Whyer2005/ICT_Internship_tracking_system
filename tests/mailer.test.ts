@@ -80,7 +80,12 @@ describe("sendMails — บัญชีหลักครบโควตา → 
       const mail = (to: string) => ({ to, subject: "s", text: "t", html: "h" });
 
       assert.equal(await sendMails([mail("t1@up.ac.th")]), 1);
-      assert.deepEqual(calls, ["quota.primary@gmail.com->t1@up.ac.th", "quota.backup@gmail.com->t1@up.ac.th"]);
+      // หลักโดนปฏิเสธ → แจ้งแอดมิน (ค่าเริ่มต้น = อีเมลบัญชีหลัก) ผ่านสำรอง → ส่งฉบับจริงผ่านสำรอง
+      assert.deepEqual(calls, [
+        "quota.primary@gmail.com->t1@up.ac.th",
+        "quota.backup@gmail.com->quota.primary@gmail.com",
+        "quota.backup@gmail.com->t1@up.ac.th",
+      ]);
 
       calls.length = 0;
       assert.equal(await sendMails([mail("t2@up.ac.th"), mail("t3@up.ac.th")]), 2);
@@ -128,7 +133,7 @@ describe("sendMails — พักบัญชีหลัก 1 ชม. แล้
       const send = async (to: string) => {
         calls.length = 0;
         assert.equal(await sendMails([{ to, subject: "s", text: "t", html: "h" }]), 1, `ส่ง ${to} ไม่สำเร็จ`);
-        return [...calls];
+        return calls.filter((c) => !c.endsWith("->cool.primary@gmail.com")); // ไม่นับอีเมลแจ้งแอดมิน
       };
       const P = "cool.primary@gmail.com", B = "cool.backup@gmail.com";
 
@@ -153,6 +158,65 @@ describe("sendMails — พักบัญชีหลัก 1 ชม. แล้
     } finally {
       Date.now = originalNow;
       console.error = origError;
+      nodemailer.createTransport = originalTransport;
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  });
+});
+
+describe("sendMails — ครบ MAIL_DAILY_LIMIT → ฉบับถัดไปแจ้งแอดมิน แล้วสลับบัญชีที่ 2 ทันที", () => {
+  test("limit 3: ฉบับ 1-3 บัญชีหลัก · ฉบับที่ 4 = อีเมลแจ้งแอดมินผ่านบัญชีหลัก · ฉบับที่ 5 เป็นต้นไปผ่านบัญชีที่ 2 · ข้ามวันกลับมาใช้หลัก", async () => {
+    const nodemailer = (await import("nodemailer")).default as any;
+    const originalTransport = nodemailer.createTransport;
+    const originalNow = Date.now;
+    const calls: { who: string; to: string; subject: string }[] = [];
+    nodemailer.createTransport = (opts: any) => ({
+      sendMail: async (m: any) => {
+        calls.push({ who: opts.auth?.user, to: m.to, subject: m.subject });
+        return { accepted: [m.to] };
+      },
+    });
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "587",
+      SMTP_USER: "limit.primary@gmail.com", SMTP_PASS: "x", MAIL_FROM: "ICT <limit.primary@gmail.com>",
+      SMTP_BACKUP_USER: "limit.backup@gmail.com", SMTP_BACKUP_PASS: "y", MAIL_FROM_BACKUP: "ICT <limit.backup@gmail.com>",
+      MAIL_DAILY_LIMIT: "3", MAIL_ALERT_TO: "admin@up.ac.th",
+    });
+    // 2030-01-07 10:00 เวลาไทย
+    let now = Date.UTC(2030, 0, 7, 3, 0, 0);
+    Date.now = () => now;
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      const { sendMails } = await import("../src/utils/mailer");
+      const mail = (to: string) => ({ to, subject: "s", text: "t", html: "h" });
+      const P = "limit.primary@gmail.com", B = "limit.backup@gmail.com";
+
+      for (const to of ["s1@up.ac.th", "s2@up.ac.th", "s3@up.ac.th"]) assert.equal(await sendMails([mail(to)]), 1);
+      assert.deepEqual(calls.map((c) => c.who), [P, P, P]);
+
+      calls.length = 0;
+      assert.equal(await sendMails([mail("s4@up.ac.th")]), 1);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0].who, P, "ฉบับที่ 4 (= 501) ส่งด้วยบัญชีหลัก");
+      assert.equal(calls[0].to, "admin@up.ac.th");
+      assert.match(calls[0].subject, /limit\.primary@gmail\.com เต็มแล้ว/);
+      assert.deepEqual([calls[1].who, calls[1].to], [B, "s4@up.ac.th"], "ฉบับจริงถัดไป (= 502) ผ่านบัญชีที่ 2");
+
+      calls.length = 0;
+      assert.equal(await sendMails([mail("s5@up.ac.th"), mail("s6@up.ac.th")]), 2);
+      assert.deepEqual(calls.map((c) => c.who), [B, B], "ไม่แจ้งแอดมินซ้ำ และไม่แตะบัญชีหลัก");
+
+      // ข้ามเที่ยงคืน (เวลาไทย) → นับใหม่ กลับมาใช้บัญชีหลัก
+      now = Date.UTC(2030, 0, 7, 17, 1, 0);
+      calls.length = 0;
+      assert.equal(await sendMails([mail("s7@up.ac.th")]), 1);
+      assert.deepEqual(calls.map((c) => c.who), [P]);
+    } finally {
+      Date.now = originalNow;
+      console.warn = origWarn;
       nodemailer.createTransport = originalTransport;
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
       Object.assign(process.env, saved);
