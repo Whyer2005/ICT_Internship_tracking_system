@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   approvalPriority,
@@ -21,6 +21,8 @@ import {
   TITLE_MAX,
   trainingResultPayload,
   withNote,
+  weeklyReviewDay,
+  weeklyReviewPayload,
 } from "../src/utils/notificationRules";
 
 test("ตัวกรองหน้าการแจ้งเตือน: หมวดตามโรล / สถานะการอ่าน / คำค้น", () => {
@@ -145,4 +147,29 @@ test("daysUntil นับตามวันที่ และ deadlineReminderB
   assert.equal(deadlineReminderBucket(3), "3d");
   assert.equal(deadlineReminderBucket(7), "7d");
   assert.equal(deadlineReminderBucket(8), null);
+});
+
+describe("สรุปงานรอตรวจประจำสัปดาห์ (ทุกวันศุกร์)", () => {
+  test("weeklyReviewDay: เฉพาะวันศุกร์ตามเวลาไทย", () => {
+    // 18 ธ.ค. 2026 = วันศุกร์
+    assert.equal(weeklyReviewDay(new Date("2026-12-18T02:00:00Z")), "2026-12-18"); // 09:00 น. ไทย
+    assert.equal(weeklyReviewDay(new Date("2026-12-17T17:30:00Z")), "2026-12-18"); // 00:30 น. ศุกร์ไทย (UTC ยังพฤหัส)
+    assert.equal(weeklyReviewDay(new Date("2026-12-18T17:30:00Z")), null); // 00:30 น. เสาร์ไทย
+    assert.equal(weeklyReviewDay(new Date("2026-12-17T02:00:00Z")), null); // พฤหัส
+  });
+
+  test("weeklyReviewPayload: ข้อความ/ลิงก์/กันซ้ำรายสัปดาห์แยกหมวด", () => {
+    const t = weeklyReviewPayload("training", 5, 3, "2026-12-18");
+    assert.equal(t.type, "WEEKLY_REVIEW_REMINDER");
+    assert.equal(t.category, "training");
+    assert.equal(t.link, "/admin-dashboard?ws=training");
+    assert.match(t.title, /ชั่วโมงอบรมรอตรวจ 5 รายการ/);
+    assert.match(t.message, /นิสิต 3 คน/);
+    assert.equal(t.dedupeKey, "weekly-review:training:2026-12-18");
+    const c = weeklyReviewPayload("cv", 2, 2, "2026-12-18");
+    assert.equal(c.category, "cv");
+    assert.equal(c.link, "/advisor-dashboard?ws=cv");
+    assert.notEqual(c.entityId, t.entityId);
+    assert.notEqual(c.dedupeKey, t.dedupeKey);
+  });
 });

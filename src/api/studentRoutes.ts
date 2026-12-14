@@ -51,7 +51,7 @@ import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUse
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
-import { TRAINING_SKILL_LABEL, isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, type TrainingSkillType } from "../utils/trainingHours";
+import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 
@@ -626,16 +626,7 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
       },
     });
 
-    // แจ้งอาจารย์รายวิชา (ตามสาขาที่ดูแล): มีชั่วโมงอบรมใหม่รอตรวจ → เปิดหน้าดูข้อมูลนิสิต แท็บชั่วโมงอบรม
-    await notifyCourseAdminsForStudents([student.id], (s) => ({
-      type: "TRAINING_SUBMITTED",
-      category: "training",
-      title: `${s.nameTh} เพิ่มชั่วโมงอบรม รอคุณตรวจ`,
-      message: `${training.title} · ${TRAINING_SKILL_LABEL[training.skillType as TrainingSkillType] || training.skillType} ${training.hours} ชม. · ลงกิจกรรม ${activity.date!.toISOString().slice(0, 10)}`,
-      link: `/admin-student-detail?id=${s.id}&tab=training`,
-      entityType: "TrainingRecord",
-      entityId: training.id,
-    }));
+    // ไม่แจ้งอาจารย์รายวิชาทันที — รวมไว้ในสรุปงานรอตรวจทุกวันศุกร์ (sendWeeklyReviewReminders · src/utils/notifications.ts)
 
     res.json({
       success: true,
@@ -719,16 +710,7 @@ router.put("/trainings/:id", upload.single("certificate"), async (req: Request, 
       },
     });
 
-    // แก้แล้วกลับเป็นรอตรวจ → แจ้งอาจารย์รายวิชาให้ตรวจใหม่
-    await notifyCourseAdminsForStudents([student.id], (s) => ({
-      type: "TRAINING_SUBMITTED",
-      category: "training",
-      title: `${s.nameTh} แก้ไขชั่วโมงอบรม รอคุณตรวจ`,
-      message: `${updated.title} · ${TRAINING_SKILL_LABEL[updated.skillType as TrainingSkillType] || updated.skillType} ${updated.hours} ชม.${updated.activityDate ? ` · ลงกิจกรรม ${updated.activityDate.toISOString().slice(0, 10)}` : ""}`,
-      link: `/admin-student-detail?id=${s.id}&tab=training`,
-      entityType: "TrainingRecord",
-      entityId: updated.id,
-    }));
+    // แก้แล้วกลับเป็นรอตรวจ — ไม่แจ้งทันที รวมไว้ในสรุปงานรอตรวจทุกวันศุกร์
 
     res.json({ success: true, message: "แก้ไขข้อมูลสำเร็จ", training: updated });
   } catch (err) {
@@ -861,13 +843,7 @@ router.post("/cv", upload.single("cv"), async (req: Request, res: Response) => {
       },
     });
 
-    // แจ้งอาจารย์ที่ปรึกษาเฉพาะกรณีอัปโหลดใหม่หลังจากมีคอมเมนต์แล้ว (นิสิตแก้ตามคอมเมนต์)
-    const commentCount = await prisma.cvComment.count({ where: { studentId: student.id } });
-    if (commentCount > 0) {
-      await notifyAdvisorsOfStudents([student.id], (s) =>
-        studentEventPayload(s, { type: "CV_REUPLOADED", category: "cv", entityType: "StudentCV", title: `${s.nameTh} อัปโหลด CV ฉบับใหม่แล้ว`, message: `ไฟล์ ${fileName} — ตรวจและคอมเมนต์เพิ่มเติมได้` })
-      );
-    }
+    // ไม่แจ้งอาจารย์ที่ปรึกษาทันที — CV ที่รอคอมเมนต์รวมไว้ในสรุปงานรอตรวจทุกวันศุกร์ (sendWeeklyReviewReminders)
 
     res.json({ success: true, message: "อัปโหลด CV สำเร็จ", cv });
   } catch (err: any) {

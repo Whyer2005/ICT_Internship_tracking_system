@@ -282,3 +282,35 @@ export function deadlineReminderBucket(daysLeft: number): "7d" | "3d" | "1d" | n
   if (daysLeft <= 7) return "7d";
   return null;
 }
+
+// ---------------------------------------------------------------------
+// สรุปงานรอตรวจประจำสัปดาห์ (ทุกวันศุกร์) — แทนการแจ้งทันทีเมื่อนิสิตเพิ่มชั่วโมงอบรม / อัปโหลด CV (14 ธ.ค. 2569)
+// ---------------------------------------------------------------------
+
+/** วันศุกร์ (ตามเวลาไทย) → "YYYY-MM-DD" ใช้เป็นกุญแจกันส่งซ้ำในสัปดาห์เดียวกัน · วันอื่น = null */
+export function weeklyReviewDay(now: Date = new Date()): string | null {
+  const bkk = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  if (bkk.getUTCDay() !== 5) return null;
+  return bkk.toISOString().slice(0, 10);
+}
+
+export type WeeklyReviewKind = "training" | "cv";
+
+/** ข้อความสรุปประจำสัปดาห์ · items = จำนวนรายการรอตรวจ · students = จำนวนนิสิต */
+export function weeklyReviewPayload(kind: WeeklyReviewKind, items: number, students: number, day: string): NotificationPayload {
+  const training = kind === "training";
+  return {
+    type: "WEEKLY_REVIEW_REMINDER",
+    category: training ? "training" : "cv",
+    title: training
+      ? `สรุปประจำสัปดาห์: ชั่วโมงอบรมรอตรวจ ${items} รายการ`
+      : `สรุปประจำสัปดาห์: CV รอคอมเมนต์ ${items} ฉบับ`,
+    message: training
+      ? `นิสิต ${students} คนมีชั่วโมงอบรมที่ยังรอตรวจ — กรุณาเข้าไปตรวจข้อมูลของนิสิต`
+      : `นิสิต ${students} คนอัปโหลด CV แล้วยังไม่มีคอมเมนต์ — กรุณาเข้าไปตรวจข้อมูลของนิสิต`,
+    link: training ? "/admin-dashboard?ws=training" : "/advisor-dashboard?ws=cv",
+    entityType: "WeeklyReview",
+    entityId: `${kind}:${day}`, // แยกหมวด — อีเมลกันซ้ำด้วย type+entity (คนเดียวได้ทั้ง 2 หมวดได้)
+    dedupeKey: `weekly-review:${kind}:${day}`,
+  };
+}

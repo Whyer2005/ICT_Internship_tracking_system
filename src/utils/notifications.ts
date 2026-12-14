@@ -473,3 +473,90 @@ export async function ensureStudentDeadlineReminders(userId: number): Promise<vo
     lastDeadlineCheck.delete(userId);
   }
 }
+
+// ---------------------------------------------------------------------
+// สรุปงานรอตรวจประจำสัปดาห์ — ทุกวันศุกร์ (แจ้งในระบบ + อีเมล)
+// - อาจารย์รายวิชา: ชั่วโมงอบรมที่ยังรอตรวจ (เฉพาะสาขาที่ดูแล · ไม่ระบุสาขา = ทั้งคณะ)
+// - อาจารย์ที่ปรึกษา: CV ของนิสิตในความดูแลที่ยังไม่มีคอมเมนต์หลังไฟล์ล่าสุด
+// - ไม่มีงานค้าง = ไม่แจ้ง · คนละสัปดาห์ = คนละ dedupeKey → ได้ 1 ครั้ง/คน/หมวด/สัปดาห์
+// ตัวเรียก: Vercel Cron (GET /api/notifications/cron/weekly-review · vercel.json)
+//          + สำรองตอนอาจารย์เปิดดูแจ้งเตือนในวันศุกร์ (ensureWeeklyReviewReminders)
+// ---------------------------------------------------------------------
+
+export async function sendWeeklyReviewReminders(now: Date = new Date()): Promise<{ day: string | null; created: number; emailed: number }> {
+  const { weeklyReviewDay, weeklyReviewPayload } = await import("./notificationRules");
+  const { cvState } = await import("./cvReview");
+  const day = weeklyReviewDay(now);
+  if (!day) return { day: null, created: 0, emailed: 0 };
+
+  const inputs: NotificationInput[] = [];
+
+  // 1) อาจารย์รายวิชา — ชั่วโมงอบรมรอตรวจ
+  const [pendingTrainings, holders] = await Promise.all([
+    prisma.trainingRecord.findMany({
+      where: { status: "PENDING", student: { isDropped: false } },
+      select: { studentId: true, student: { select: { major: true, curriculum: true } } },
+    }),
+    roleHolders("COURSE_ADMIN"),
+  ]);
+  for (const h of holders) {
+    const dept = h.department?.toLowerCase() || null;
+    const mine = pendingTrainings.filter(
+      (t) => !dept || `${t.student.major || ""} ${t.student.curriculum || ""}`.toLowerCase().includes(dept)
+    );
+    if (mine.length === 0) continue;
+    const students = new Set(mine.map((t) => t.studentId)).size;
+    inputs.push({ ...weeklyReviewPayload("training", mine.length, students, day), userId: h.userId, audience: "COURSE_ADMIN" });
+  }
+
+  // 2) อาจารย์ที่ปรึกษา — CV รอคอมเมนต์
+  const withCv = await prisma.student.findMany({
+    where: { isDropped: false, advisorId: { not: null }, cv: { isNot: null } },
+    select: {
+      advisor: { select: { userId: true } },
+      cv: { select: { fileUrl: true, uploadedAt: true, lastCommentAt: true } },
+    },
+  });
+  const waitingByAdvisor = new Map<number, number>();
+  for (const s of withCv) {
+    const uid = s.advisor?.userId;
+    if (!uid || cvState(s.cv) !== "WAITING") continue;
+    waitingByAdvisor.set(uid, (waitingByAdvisor.get(uid) || 0) + 1);
+  }
+  for (const [userId, count] of waitingByAdvisor) {
+    inputs.push({ ...weeklyReviewPayload("cv", count, count, day), userId, audience: "ADVISOR" });
+  }
+
+  // บันทึกทีละรายการ: แถวที่ dedupeKey ชนแล้ว (ส่งไปแล้วสัปดาห์นี้) ข้าม · ส่งอีเมลเฉพาะที่บันทึกใหม่ได้ กันอีเมลซ้ำ
+  const fresh: NotificationInput[] = [];
+  for (const input of inputs) {
+    const row = normalizeNotification(input);
+    if (!row) continue;
+    try {
+      await prisma.notification.create({ data: row });
+      fresh.push(input);
+    } catch (err) {
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) {
+        console.error("sendWeeklyReviewReminders create error:", err);
+      }
+    }
+  }
+  const emailed = fresh.length > 0 ? await emailNotifications(fresh) : 0;
+  if (fresh.length > 0) console.log(`[weekly-review] ${day}: แจ้งใหม่ ${fresh.length} รายการ · อีเมล ${emailed}`);
+  return { day, created: fresh.length, emailed };
+}
+
+const WEEKLY_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+let lastWeeklyCheck = 0;
+
+/** สำรองกรณี Cron ไม่ทำงาน: เรียกตอนอาจารย์เปิดดูแจ้งเตือน — ทำงานเฉพาะวันศุกร์ · ไม่เกินทุก 10 นาที/instance · ไม่ throw */
+export async function ensureWeeklyReviewReminders(): Promise<void> {
+  const now = Date.now();
+  if (now - lastWeeklyCheck < WEEKLY_CHECK_INTERVAL_MS) return;
+  lastWeeklyCheck = now;
+  try {
+    await sendWeeklyReviewReminders(new Date(now));
+  } catch (err) {
+    console.error("ensureWeeklyReviewReminders error:", err);
+  }
+}

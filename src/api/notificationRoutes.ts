@@ -1,8 +1,11 @@
+import crypto from "crypto";
 import express, { Request, Response } from "express";
 import {
   countUnread,
   countUnreadByAudience,
   ensureStudentDeadlineReminders,
+  ensureWeeklyReviewReminders,
+  sendWeeklyReviewReminders,
   listNotificationMajors,
   listNotifications,
   markAllRead,
@@ -24,6 +27,25 @@ import {
 
 const router = express.Router();
 
+// Vercel Cron (vercel.json · ทุกวันศุกร์ 09:00 น. เวลาไทย) → สรุปงานรอตรวจประจำสัปดาห์ให้อาจารย์
+// ไม่ใช้ session: Vercel ส่ง "Authorization: Bearer <CRON_SECRET>" มาเอง · ไม่ตั้ง CRON_SECRET = ปิด endpoint นี้
+// ต้องอยู่ก่อน middleware ตรวจ login ด้านล่าง
+router.get("/cron/weekly-review", async (req: Request, res: Response) => {
+  const secret = process.env.CRON_SECRET || "";
+  const got = Buffer.from(String(req.headers.authorization || ""));
+  const want = Buffer.from(`Bearer ${secret}`);
+  if (!secret || got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
+    return res.status(401).json({ success: false, message: "unauthorized" });
+  }
+  try {
+    const result = await sendWeeklyReviewReminders();
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("GET /api/notifications/cron/weekly-review error:", err);
+    res.status(500).json({ success: false, message: "ส่งสรุปประจำสัปดาห์ไม่สำเร็จ" });
+  }
+});
+
 // API ตอบเป็น JSON (requireLogin เดิม redirect ไป /login ซึ่ง fetch อ่านไม่ได้)
 router.use((req: Request, res: Response, next) => {
   if (!req.session?.user) return res.status(401).json({ success: false, message: "กรุณาเข้าสู่ระบบ" });
@@ -40,6 +62,7 @@ router.get("/", async (req: Request, res: Response) => {
     const userId = req.session.user!.id;
     const audience = currentAudience(req);
     if (audience === "STUDENT") await ensureStudentDeadlineReminders(userId);
+    else if (audience === "ADVISOR" || audience === "COURSE_ADMIN") await ensureWeeklyReviewReminders();
     const majorFilter = hasMajorFilter(audience);
     const data = await listNotifications(userId, audience, {
       status: parseReadFilter(req.query.status),
@@ -64,6 +87,7 @@ router.get("/unread-count", async (req: Request, res: Response) => {
     const userId = req.session.user!.id;
     const audience = currentAudience(req);
     if (audience === "STUDENT") await ensureStudentDeadlineReminders(userId);
+    else if (audience === "ADVISOR" || audience === "COURSE_ADMIN") await ensureWeeklyReviewReminders();
     const [unread, byAudience] = await Promise.all([countUnread(userId, audience), countUnreadByAudience(userId)]);
     res.json({ success: true, audience, unread, byAudience });
   } catch (err) {

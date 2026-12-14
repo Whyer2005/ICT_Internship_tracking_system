@@ -13,8 +13,11 @@ describe("shouldEmailNotification", () => {
   test("เรื่องใหม่รอตรวจ → ส่งให้อาจารย์ที่ปรึกษา / อาจารย์รายวิชา", () => {
     assert.equal(shouldEmailNotification({ type: "CHECKLIST_SUBMITTED", audience: "ADVISOR" }), true);
     assert.equal(shouldEmailNotification({ type: "ACCEPTANCE_FORM_SUBMITTED", audience: "ADVISOR" }), true);
-    assert.equal(shouldEmailNotification({ type: "CV_REUPLOADED", audience: "ADVISOR" }), true);
-    assert.equal(shouldEmailNotification({ type: "TRAINING_SUBMITTED", audience: "COURSE_ADMIN" }), true);
+    // ชั่วโมงอบรม / CV ไม่แจ้งทันทีแล้ว — ส่งเป็นสรุปทุกวันศุกร์แทน
+    assert.equal(shouldEmailNotification({ type: "CV_REUPLOADED", audience: "ADVISOR" }), false);
+    assert.equal(shouldEmailNotification({ type: "TRAINING_SUBMITTED", audience: "COURSE_ADMIN" }), false);
+    assert.equal(shouldEmailNotification({ type: "WEEKLY_REVIEW_REMINDER", audience: "COURSE_ADMIN" }), true);
+    assert.equal(shouldEmailNotification({ type: "WEEKLY_REVIEW_REMINDER", audience: "ADVISOR" }), true);
   });
   test("ประเภทอื่น / ผู้รับอื่น → ไม่ส่ง", () => {
     assert.equal(shouldEmailNotification({ type: "PLACEMENT_SUBMITTED", audience: "COURSE_ADMIN" }), false);
