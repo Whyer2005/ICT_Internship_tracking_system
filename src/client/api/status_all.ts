@@ -505,7 +505,7 @@ function renderTrainingSummary(list) {
   box.innerHTML = `
     ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, REQ.SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
     ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, REQ.HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
-    ${skillCard('ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมงให้')}
+    ${skillCard('ทักษะด้านอารมณ์และสังคมของคณะ (Soft Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมงให้')}
   `;
   if (pendingHours > 0) {
     box.insertAdjacentHTML('beforeend', `<div class="trn-stat-hint" style="grid-column:1 / -1;">มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)</div>`);
@@ -2810,7 +2810,7 @@ function checkPlacementUnlock() {
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ) — ชื่อตัวแปรเดิมคงไว้
   const isCvApproved = Boolean(currentCvData && currentCvData.fileUrl);
 
-  // 2. เงื่อนไข ชั่วโมงอบรม: ที่ผ่านแล้ว Soft 12 · Hard 12 · Hard ของคณะ 6 (รวม 30 ชม.)
+  // 2. เงื่อนไข ชั่วโมงอบรม: ที่ผ่านแล้ว Soft 12 · Hard 12 · Soft ของคณะ 6 (รวม 30 ชม.)
   const REQ = window.TrainingRules.REQUIRED;
   const approvedHours = window.TrainingRules.sum(currentTrainingsData);
   const approvedSoftHours = approvedHours.soft;

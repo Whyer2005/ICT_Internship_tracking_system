@@ -306,6 +306,21 @@
   ],
   "companyMasterData": [
     {
+      "id": "COMP-NEW-38",
+      "nameTh": "microsoft",
+      "nameEn": "-",
+      "province": "กรุงเทพมหานคร",
+      "address": "112, 27-28 หมู่ 1 ตำบล เสม็ด อำเภอเมืองชลบุรี ชลบุรี 20000",
+      "hrContactName": "-",
+      "hrPhone": "9102811997",
+      "hrEmail": "-",
+      "recommendedPositions": "Full-Stack Developer",
+      "status": "PENDING_REVIEW",
+      "submittedByStudentCode": "67024964",
+      "submittedByStudentName": "นายกันตินันท์ เก่งกล้า",
+      "createdAt": "2026-12-11T09:38:21.869Z"
+    },
+    {
       "id": "COMP-NEW-PLC-20",
       "nameTh": "เทสล่า",
       "nameEn": "-",

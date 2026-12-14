@@ -167,7 +167,7 @@ const STATUS_LABELS: Record<string, Record<string, string>> = {
 };
 
 function categorizeStudent(s: any) {
-  // เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6 (src/utils/trainingHours.ts)
+  // เกณฑ์ Soft 12 · Hard 12 · Soft ของคณะ 6 (src/utils/trainingHours.ts)
   const hoursSum = sumTrainingHours(s.trainingRecords);
   const softHours = hoursSum.soft;
   const hardHours = hoursSum.hard;
@@ -1335,7 +1335,7 @@ router.post("/students/:studentId/trainings", async (req: Request, res: Response
       return res.status(400).json({ success: false, message: "กรุณาระบุจำนวนชั่วโมงให้ถูกต้อง" });
     }
 
-    // อาจารย์/เจ้าหน้าที่เลือกได้ 3 หมวด: SOFT · HARD (Hard ทั่วไป) · FACULTY_HARD (Hard ของคณะ) — ไม่ระบุ = Hard ของคณะ
+    // อาจารย์/เจ้าหน้าที่เลือกได้ 3 หมวด: SOFT · HARD (Hard ทั่วไป) · FACULTY_HARD (Soft ของคณะ) — ไม่ระบุ = Soft ของคณะ
     const rawSkill = String(skillType || "FACULTY_HARD").trim().toUpperCase();
     const normalizedSkillType = isTrainingSkillType(rawSkill) ? rawSkill : rawSkill.includes("SOFT") ? "SOFT" : "FACULTY_HARD";
     const isStaffIssuer = Boolean(req.staff?.isStaff && !req.staff?.isCourseAdmin);

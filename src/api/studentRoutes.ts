@@ -2068,7 +2068,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     const totalHard = totals.hard;
     const totalFacultyHard = totals.facultyHard;
 
-    // รวมชั่วโมงเฉพาะที่อาจารย์อนุมัติแล้ว (APPROVED) — เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6
+    // รวมชั่วโมงเฉพาะที่อาจารย์อนุมัติแล้ว (APPROVED) — เกณฑ์ Soft 12 · Hard 12 · Soft ของคณะ 6
     const approvedSum = sumTrainingHours(student.trainingRecords);
     const approvedSoft = approvedSum.soft;
     const approvedHard = approvedSum.hard;

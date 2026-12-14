@@ -88,7 +88,7 @@ function studentInterviewStatus(companies: any[] | undefined): { code: string; l
 
 // Helper function: จัดกลุ่ม Readiness Status ของนิสิต
 function getStudentReadinessStatus(s: any) {
-  // เกณฑ์ Soft 12 · Hard 12 · Hard ของคณะ 6 (src/utils/trainingHours.ts)
+  // เกณฑ์ Soft 12 · Hard 12 · Soft ของคณะ 6 (src/utils/trainingHours.ts)
   const isTrainingComplete = isTrainingHoursComplete(sumTrainingHours(s.trainingRecords));
 
   const hasPlacement = s.placement && (s.placement.status === "APPROVED" || s.placement.status === "PENDING");

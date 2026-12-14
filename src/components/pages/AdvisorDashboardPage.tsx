@@ -254,8 +254,8 @@ ${trainingRulesDataScript()}
           <select id="skill-filter" class="input-field" aria-label="สถานะชั่วโมงอบรม">
             <option value="">ทุกสถานะชั่วโมงอบรม</option>
             <option value="pass_all">🟢 ผ่านเกณฑ์ครบ (Soft+Hard)</option>
-            <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; ${REQ.SOFT} ชม.)</option>
-            <option value="lack_hard">⚠️ ขาด Hard Skill (Hard &lt; ${REQ.HARD} หรือ Hard คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
+            <option value="lack_soft">⚠️ ขาด Soft Skill (Soft &lt; ${REQ.SOFT} หรือ Soft คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
+            <option value="lack_hard">⚠️ ขาด Hard Skill (&lt; ${REQ.HARD} ชม.)</option>
             <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
           </select>
 

@@ -1,6 +1,6 @@
 // =====================================================================
 // ชั่วโมงพื้นฐาน (นำเข้าจาก "รายงานสรุปชั่วโมงกิจกรรม" ของมหาวิทยาลัย — ยืนยันโดยผู้ใช้ 1 ธ.ค. 2569)
-// - ชั่วโมงกิจกรรมของมหาวิทยาลัย = Soft Skill · ชั่วโมงกิจกรรมของคณะ = Hard Skill ของคณะ (FACULTY_HARD · 3 ธ.ค. 2569)
+// - ชั่วโมงกิจกรรมของมหาวิทยาลัย = Soft Skill · ชั่วโมงกิจกรรมของคณะ = Soft Skill ของคณะ (FACULTY_HARD · 3 ธ.ค. 2569)
 // - เก็บเป็น TrainingRecord (อนุมัติแล้ว) source = BASE_IMPORT — นิสิตละไม่เกิน 1 รายการต่อประเภท นำเข้าซ้ำ = อัปเดตตัวเลข
 // - ชั่วโมงเสริม (นิสิตยื่นเอง / Check-in / เจ้าหน้าที่หรืออาจารย์เพิ่ม) เป็นคนละรายการ นับรวมกันตอนเช็คเกณฑ์ (src/utils/trainingHours.ts)
 // =====================================================================
@@ -9,7 +9,7 @@ export const BASE_HOURS_SOURCE = "BASE_IMPORT";
 
 export type BaseSkillType = "SOFT" | "HARD";
 
-/** คอลัมน์ในไฟล์ (SOFT / HARD) → skillType ที่บันทึกจริง: กิจกรรมคณะ = Hard skill ของคณะ */
+/** คอลัมน์ในไฟล์ (SOFT / HARD) → skillType ที่บันทึกจริง: กิจกรรมคณะ = Soft skill ของคณะ */
 export const BASE_RECORD_SKILL_TYPE: Record<BaseSkillType, "SOFT" | "FACULTY_HARD"> = {
   SOFT: "SOFT",
   HARD: "FACULTY_HARD",

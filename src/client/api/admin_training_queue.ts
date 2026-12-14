@@ -79,7 +79,7 @@
     const h = s.hours || { soft: 0, hard: 0, facultyHard: 0 };
     const chip = (label: string, v: number, max: number) =>
       `<span class="rq-chip ${v >= max ? 'rq-chip--ok' : 'rq-chip--lack'}">${label} ${v}/${max}</span>`;
-    return chip('Soft', h.soft, R.SOFT) + chip('Hard', h.hard, R.HARD) + chip('Hard คณะ', h.facultyHard, R.FACULTY_HARD);
+    return chip('Soft', h.soft, R.SOFT) + chip('Soft คณะ', h.facultyHard, R.FACULTY_HARD) + chip('Hard', h.hard, R.HARD);
   }
 
   function countBadges(s: any): string {

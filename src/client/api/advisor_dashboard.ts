@@ -455,11 +455,12 @@ function renderStudentTable(students, total, page, totalPages) {
     const softLack = TR.softLacking(hours);
     const hardLack = TR.hardLacking(hours);
     const hardText = TR.hardText(hours);
+    const softText = TR.softText(hours);
 
     const currentSkillFilter = document.getElementById('skill-filter')?.value;
     if (currentSkillFilter === 'lack_soft' && softLack) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq} ชม.)
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด ${softText} ชม.
       </span>`);
     } else if (currentSkillFilter === 'lack_hard' && hardLack) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
@@ -467,16 +468,16 @@ function renderStudentTable(students, total, page, totalPages) {
       </span>`);
     } else if (currentSkillFilter === 'lack_both' && (softLack || hardLack)) {
       alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด Soft (${softHours}/${softReq}) + ${hardText}
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> ขาด ${softText} · ${hardText}
       </span>`);
     } else if (!s.isTrainingComplete && (s.checklistStatusCode === 'APPROVED' || s.hasCv || s.placementStatus === 'APPROVED')) {
       if (softLack && hardLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 text-rose-700 border border-rose-200" title="Soft: ${softHours}/${softReq}, ${hardText} ชม.">
-          ⚠️ ตกเกณฑ์อบรม (Soft ${softHours}/${softReq}, ${hardText})
+        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-rose-50 text-rose-700 border border-rose-200" title="${softText} · ${hardText} ชม.">
+          ⚠️ ตกเกณฑ์อบรม (${softText} · ${hardText})
         </span>`);
       } else if (softLack) {
-        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="Soft: ${softHours}/${softReq} ชม.">
-          ⚠️ ขาด Soft (${softHours}/${softReq} ชม.)
+        alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="${softText} ชม.">
+          ⚠️ ขาด ${softText} ชม.
         </span>`);
       } else if (hardLack) {
         alertTags.push(`<span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-md bg-amber-50 text-amber-800 border border-amber-200" title="${hardText} ชม.">

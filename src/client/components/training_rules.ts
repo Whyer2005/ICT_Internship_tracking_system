@@ -15,7 +15,7 @@
   const data = readData();
   // ค่าสำรองเมื่อหน้าไม่ได้ฝังข้อมูล (ตรงกับ src/utils/trainingHours.ts)
   const REQUIRED = Object.assign({ SOFT: 12, HARD: 12, FACULTY_HARD: 6 }, data.required || {});
-  const LABEL = Object.assign({ SOFT: 'Soft skill', HARD: 'Hard skill', FACULTY_HARD: 'Hard skill ของคณะ' }, data.labels || {});
+  const LABEL = Object.assign({ SOFT: 'Soft skill', HARD: 'Hard skill', FACULTY_HARD: 'Soft skill ของคณะ' }, data.labels || {});
   const TOTAL = REQUIRED.SOFT + REQUIRED.HARD + REQUIRED.FACULTY_HARD;
 
   /** รวมชั่วโมงตามหมวด → { soft, hard, facultyHard } (onlyApproved = นับเฉพาะที่ผ่าน · ค่าเริ่มต้น) */
@@ -36,25 +36,27 @@
     return { soft: Number(soft) || 0, hard: Number(hard) || 0, facultyHard: Number(facultyHard) || 0 };
   }
 
-  const softLacking = (s) => s.soft < REQUIRED.SOFT;
-  /** Hard ยังไม่ครบ = Hard ทั่วไป หรือ Hard ของคณะ ข้อใดข้อหนึ่งยังไม่ถึงเกณฑ์ */
-  const hardLacking = (s) => s.hard < REQUIRED.HARD || s.facultyHard < REQUIRED.FACULTY_HARD;
+  /** Soft ยังไม่ครบ = Soft ทั่วไป หรือ Soft ของคณะ (skillType FACULTY_HARD) ข้อใดข้อหนึ่งยังไม่ถึงเกณฑ์ */
+  const softLacking = (s) => s.soft < REQUIRED.SOFT || s.facultyHard < REQUIRED.FACULTY_HARD;
+  const hardLacking = (s) => s.hard < REQUIRED.HARD;
   const isComplete = (s) => !softLacking(s) && !hardLacking(s);
 
   /** รวมโดยนับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น (ส่วนเกินไม่นับข้ามหมวด) */
   const cappedTotal = (s) =>
     Math.min(s.soft, REQUIRED.SOFT) + Math.min(s.hard, REQUIRED.HARD) + Math.min(s.facultyHard, REQUIRED.FACULTY_HARD);
 
-  /** "Soft 12/12 · Hard 8/12 · Hard คณะ 6/6" */
-  const text = (s) => `Soft ${s.soft}/${REQUIRED.SOFT} · Hard ${s.hard}/${REQUIRED.HARD} · Hard คณะ ${s.facultyHard}/${REQUIRED.FACULTY_HARD}`;
-  /** เฉพาะส่วน Hard: "Hard 8/12 · คณะ 6/6" */
-  const hardText = (s) => `Hard ${s.hard}/${REQUIRED.HARD} · คณะ ${s.facultyHard}/${REQUIRED.FACULTY_HARD}`;
+  /** "Soft 12/12 · Soft คณะ 6/6 · Hard 8/12" */
+  const text = (s) => `Soft ${s.soft}/${REQUIRED.SOFT} · Soft คณะ ${s.facultyHard}/${REQUIRED.FACULTY_HARD} · Hard ${s.hard}/${REQUIRED.HARD}`;
+  /** เฉพาะส่วน Soft: "Soft 4/12 · คณะ 6/6" */
+  const softText = (s) => `Soft ${s.soft}/${REQUIRED.SOFT} · คณะ ${s.facultyHard}/${REQUIRED.FACULTY_HARD}`;
+  /** เฉพาะส่วน Hard: "Hard 8/12" */
+  const hardText = (s) => `Hard ${s.hard}/${REQUIRED.HARD}`;
 
   const label = (type) => LABEL[type] || LABEL.SOFT;
 
-  /** ตัวกรองประเภทในตาราง: SOFT = ทุกอย่างที่ไม่ใช่ Hard (รายการเก่าไม่มีประเภท = Soft) */
+  /** ตัวกรองประเภทในตาราง: SOFT = Soft ทั่วไป (รายการเก่าไม่มีประเภท = Soft) · FACULTY_HARD = Soft ของคณะ */
   const matchesType = (t, type) =>
     !type || (type === 'SOFT' ? t.skillType !== 'HARD' && t.skillType !== 'FACULTY_HARD' : t.skillType === type);
 
-  window.TrainingRules = { REQUIRED, LABEL, TOTAL, sum, of, softLacking, hardLacking, isComplete, cappedTotal, text, hardText, label, matchesType };
+  window.TrainingRules = { REQUIRED, LABEL, TOTAL, sum, of, softLacking, hardLacking, isComplete, cappedTotal, text, softText, hardText, label, matchesType };
 })();

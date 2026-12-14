@@ -466,20 +466,21 @@ function renderStudentTable(students, total, page, totalPages) {
       const softLack = TR.softLacking(hours);
       const hardLack = TR.hardLacking(hours);
       const hardText = TR.hardText(hours);
+      const softText = TR.softText(hours);
 
       const currentSkillFilter = document.getElementById('skill-filter')?.value;
       if (currentSkillFilter === 'lack_soft' && softLack) {
-        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} ชม.`));
+        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${softText} ชม.`));
       } else if (currentSkillFilter === 'lack_hard' && hardLack) {
         alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${hardText} ชม.`));
       } else if (currentSkillFilter === 'lack_both' && (softLack || hardLack)) {
-        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} · ${hardText} ชม.`));
+        alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${softText} · ${hardText} ชม.`));
       } else if (!s.isTrainingComplete && (s.statusCategory === 'placement_approved' || s.statusCategory === 'ready' || s.hasChecklistApproved || s.hasCv)) {
         // ประเด็นข้อ 3: ขั้นตอนอื่นผ่านแล้วแต่ชั่วโมงอบรมตกเกณฑ์ / ขาด
         if (softLack && hardLack) {
-          alertTags.push(statusTagHtml('rose', 'error_outline', `ตกเกณฑ์อบรม · Soft ${softHours}/${softReq} · ${hardText} ชม.`, `ชั่วโมงอบรมยังไม่ถึงเกณฑ์ทั้ง Soft และ Hard Skill`));
+          alertTags.push(statusTagHtml('rose', 'error_outline', `ตกเกณฑ์อบรม · ${softText} · ${hardText} ชม.`, `ชั่วโมงอบรมยังไม่ถึงเกณฑ์ทั้ง Soft และ Hard Skill`));
         } else if (softLack) {
-          alertTags.push(statusTagHtml('amber', 'schedule', `ขาด Soft ${softHours}/${softReq} ชม.`, 'ชั่วโมงอบรม Soft Skill ยังไม่ครบ'));
+          alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${softText} ชม.`, 'ชั่วโมงอบรม Soft Skill (รวมของคณะ) ยังไม่ครบ'));
         } else if (hardLack) {
           alertTags.push(statusTagHtml('amber', 'schedule', `ขาด ${hardText} ชม.`, 'ชั่วโมงอบรม Hard Skill ยังไม่ครบ'));
         }

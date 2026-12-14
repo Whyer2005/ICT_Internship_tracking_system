@@ -301,7 +301,7 @@ ${trainingRulesDataScript()}
                 <option value="">ประเภท: ทั้งหมด</option>
                 <option value="SOFT">Soft skill</option>
                 <option value="HARD">Hard skill</option>
-                <option value="FACULTY_HARD">Hard skill ของคณะ</option>
+                <option value="FACULTY_HARD">Soft skill ของคณะ</option>
               </select>
               <select id="sd-trn-source" class="trn-select" aria-label="แหล่งที่มา" onchange="onAdminTrainingFilterChange()">
                 <option value="">แหล่งที่มา: ทั้งหมด</option>

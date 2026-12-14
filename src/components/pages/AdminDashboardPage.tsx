@@ -1529,8 +1529,8 @@ ${thaiProvincesDataScript()}
                 <select id="skill-filter" class="adm-filter-select" aria-label="สถานะชั่วโมง">
                   <option value="">ทั้งหมด</option>
                   <option value="pass_all">🟢 ผ่านเกณฑ์ครบ (Soft+Hard)</option>
-                  <option value="lack_soft">⚠️ ขาด Soft Skill (&lt; ${REQ.SOFT} ชม.)</option>
-                  <option value="lack_hard">⚠️ ขาด Hard Skill (Hard &lt; ${REQ.HARD} หรือ Hard คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
+                  <option value="lack_soft">⚠️ ขาด Soft Skill (Soft &lt; ${REQ.SOFT} หรือ Soft คณะ &lt; ${REQ.FACULTY_HARD} ชม.)</option>
+                  <option value="lack_hard">⚠️ ขาด Hard Skill (&lt; ${REQ.HARD} ชม.)</option>
                   <option value="lack_both">⚠️ ขาดทั้ง Soft &amp; Hard</option>
                 </select>
                 <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('skill-filter')" aria-label="ล้างตัวกรองชั่วโมง" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
@@ -1798,7 +1798,7 @@ ${thaiProvincesDataScript()}
                 <select id="evt-skill-type" class="input-field" style="margin-top:4px;">
                   <option value="SOFT">Soft Skill (เกณฑ์ ${REQ.SOFT} ชม.)</option>
                   <option value="HARD">Hard Skill (เกณฑ์ ${REQ.HARD} ชม.)</option>
-                  <option value="FACULTY_HARD">Hard Skill ของคณะ (เกณฑ์ ${REQ.FACULTY_HARD} ชม.)</option>
+                  <option value="FACULTY_HARD">Soft Skill ของคณะ (เกณฑ์ ${REQ.FACULTY_HARD} ชม.)</option>
                 </select>
               </div>
 

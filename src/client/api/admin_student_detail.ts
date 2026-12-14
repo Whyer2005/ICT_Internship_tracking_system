@@ -609,7 +609,7 @@ function renderTrainingHours(summary, trainings) {
   box.innerHTML = `
     ${skillCard('ทักษะด้านอารมณ์และสังคม (Soft Skill)', 'indigo', soft, REQ.SOFT, 'การสื่อสาร การทำงานเป็นทีม เทคนิคการสัมภาษณ์')}
     ${skillCard('ทักษะด้านวิชาชีพและเทคนิค (Hard Skill)', 'sky', hard, REQ.HARD, 'การวิเคราะห์ข้อมูล เครื่องมือเฉพาะทาง ความปลอดภัยไซเบอร์')}
-    ${skillCard('ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมง')}
+    ${skillCard('ทักษะด้านอารมณ์และสังคมของคณะ (Soft Skill)', 'green', facultyHard, REQ.FACULTY_HARD, 'กิจกรรมที่คณะจัด — อาจารย์ / เจ้าหน้าที่เป็นผู้เพิ่มชั่วโมง')}
   `;
   if (pendingHours > 0) {
     box.insertAdjacentHTML('beforeend', `<div class="trn-stat-hint" style="grid-column:1 / -1;">มีอีก ${pendingHours} ชม. รออาจารย์ประจำวิชาตรวจ (ยังไม่นับรวม)</div>`);
@@ -624,7 +624,7 @@ function sdToast(message, type) {
 // ชั่วโมงสูงสุดต่อ 1 รายการที่อาจารย์ใส่ได้ (ตรงกับ TRAINING_MAX_HOURS ฝั่ง server — adminRoutes.ts)
 const TRAINING_MAX_HOURS = 100;
 
-// เพิ่มชั่วโมงให้นิสิต (อาจารย์ประจำวิชา / เจ้าหน้าที่): เลือก Hard ของคณะ หรือ Hard — บันทึกเป็น "ผ่าน" ทันที
+// เพิ่มชั่วโมงให้นิสิต (อาจารย์ประจำวิชา / เจ้าหน้าที่): เลือก Soft ของคณะ หรือ Hard — บันทึกเป็น "ผ่าน" ทันที
 // POST /api/admin/students/:id/trainings (source = ADMIN_IMPORT / STAFF_IMPORT)
 window.openAdminAddTraining = function() {
   const esc = window.TrainingView.esc;
@@ -633,7 +633,7 @@ window.openAdminAddTraining = function() {
     <div class="trn-field">
       <label for="trn-add-skill">ประเภท</label>
       <select id="trn-add-skill" class="trn-input">
-        <option value="FACULTY_HARD">ทักษะด้านวิชาชีพและเทคนิคของคณะ (Hard Skill) — เกณฑ์ ${window.TrainingRules.REQUIRED.FACULTY_HARD} ชม.</option>
+        <option value="FACULTY_HARD">ทักษะด้านอารมณ์และสังคมของคณะ (Soft Skill) — เกณฑ์ ${window.TrainingRules.REQUIRED.FACULTY_HARD} ชม.</option>
         <option value="HARD">ทักษะด้านวิชาชีพและเทคนิค (Hard Skill) — เกณฑ์ ${window.TrainingRules.REQUIRED.HARD} ชม.</option>
       </select>
     </div>
