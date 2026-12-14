@@ -177,13 +177,12 @@ describe("partitionRetestRevert (เปิดรุ่นกลับ -> คื�
 
 describe("windowDateOrderError — Deadline รายขั้นตอน (BR-26)", () => {
   const d = (s: string) => parseYmd(s);
-  test("ลำดับถูก: ปิดยื่น ≤ ขอหนังสือ ≤ สัมภาษณ์ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก", () => {
+  test("ลำดับถูก: ปิดยื่น ≤ ขอหนังสือ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก", () => {
     assert.equal(
       windowDateOrderError({
         openDate: d("2026-06-01"),
         closeDate: d("2026-07-31"),
         requestLetterDeadline: d("2026-08-15"),
-        interviewDeadline: d("2026-09-15"),
         acceptanceDeadline: d("2026-10-15"),
         internStartDate: d("2026-11-02"),
         internEndDate: d("2027-02-19"),
@@ -200,10 +199,8 @@ describe("windowDateOrderError — Deadline รายขั้นตอน (BR-2
       String(windowDateOrderError({ closeDate: d("2026-08-31"), requestLetterDeadline: d("2026-08-01") })),
       /Deadline ขอหนังสือ/
     );
-    assert.match(
-      String(windowDateOrderError({ interviewDeadline: d("2026-09-15"), acceptanceDeadline: d("2026-09-01") })),
-      /Deadline สัมภาษณ์ต้องไม่เกินDeadline ส่งแบบตอบรับ/
-    );
+    // Deadline สัมภาษณ์เลิกใช้แล้ว — ค่าเก่าค้างในรอบไม่ทำให้บันทึกไม่ได้
+    assert.equal(windowDateOrderError({ interviewDeadline: d("2026-09-15"), acceptanceDeadline: d("2026-09-01") }), null);
     // ข้ามขั้นที่ว่าง: เทียบกับขั้นล่าสุดที่กรอก
     assert.match(
       String(windowDateOrderError({ requestLetterDeadline: d("2026-09-20"), acceptanceDeadline: d("2026-09-01") })),

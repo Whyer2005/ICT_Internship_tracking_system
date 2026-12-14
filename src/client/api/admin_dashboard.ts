@@ -3115,7 +3115,8 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
     const p = `win-${w.id}`;
     // แก้ช่องไหนก็ตาม -> แถวเป็นสีเหลือง + ปุ่ม "บันทึก" โผล่
     const onEdit = readOnly ? '' : `oninput="window.markWindowDirty(${w.id})"`;
-    const deadlineCount = [w.requestLetterDeadline, w.interviewDeadline, w.acceptanceDeadline].filter(Boolean).length;
+    // Deadline ที่ตั้งได้: ขอหนังสือ (ยื่นความประสงค์) + ส่งแบบตอบรับ — ไม่มีสัมภาษณ์ (บริษัทกำหนดวันเอง)
+    const deadlineCount = [w.requestLetterDeadline, w.acceptanceDeadline].filter(Boolean).length;
     const actions = readOnly ? '' : `
       <div class="cw-actions">
         <span class="cw-dirty-note">ยังไม่บันทึก</span>
@@ -3143,14 +3144,13 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
             title="Deadline รายขั้นตอน — แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
             <summary class="cw-deadlines-title">
               <span class="material-icons" aria-hidden="true">event_note</span>Deadline รายขั้นตอน
-              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/3` : 'ยังไม่ตั้ง'}</span>
+              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/2` : 'ยังไม่ตั้ง'}</span>
               <span class="cw-deadlines-hint">แจ้งเตือนเท่านั้น</span>
               <span class="material-icons cw-deadlines-caret" aria-hidden="true">expand_more</span>
             </summary>
             <div class="cw-dl-body">
               <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-              <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">สัมภาษณ์</span><input type="date" id="${p}-dl-interview" value="${w.interviewDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-              <label class="cw-dl-row"><span class="cw-dl-step">3</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+              <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
             </div>
           </details>
         </td>
@@ -3324,7 +3324,6 @@ function readWindowRow(id: number) {
     openDate: v('open')?.value || '',
     closeDate: v('close')?.value || '',
     requestLetterDeadline: v('dl-letter')?.value || '',
-    interviewDeadline: v('dl-interview')?.value || '',
     acceptanceDeadline: v('dl-acceptance')?.value || '',
     internStartDate: v('start')?.value || '',
     internEndDate: v('end')?.value || '',
@@ -3405,7 +3404,7 @@ window.saveBatchWindows = async function() {
   const body: any = { cohortId: cohort.id, majorCodes: majors, term };
   const dates: Array<[string, string]> = [
     ['openDate', 'cb-open'], ['closeDate', 'cb-close'],
-    ['requestLetterDeadline', 'cb-dl-letter'], ['interviewDeadline', 'cb-dl-interview'], ['acceptanceDeadline', 'cb-dl-acceptance'],
+    ['requestLetterDeadline', 'cb-dl-letter'], ['acceptanceDeadline', 'cb-dl-acceptance'],
     ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end'],
   ];
   dates.forEach(([key, id]) => { if (val(id)) body[key] = val(id); });
@@ -3763,7 +3762,8 @@ window.renderEventSessionsList = function() {
     listEl.innerHTML = `
       <div style="border:1.5px dashed #CBD5E1; border-radius:10px; padding:16px 12px; text-align:center; color:#64748B; font-size:12px; background:#FFFFFF;">
         <span class="material-icons" style="font-size:22px; color:#94A3B8; display:block; margin-bottom:4px;">event</span>
-        ยังไม่มีวันและเวลาอบรม — กดปุ่ม <b style="color:#4338CA;">+ เพิ่มวัน</b> เพื่อเพิ่มช่วงที่ 1
+        ยังไม่มีวันและเวลาอบรม — กดปุ่ม <b style="color:#4338CA;">+ เพิ่มวัน</b> เพื่อเพิ่มวันแรก<br>
+        <span style="color:#92400E;">อบรม 2 วันขึ้นไป: กด + เพิ่มวัน ซ้ำ 1 ครั้งต่อ 1 วัน</span>
       </div>`;
     return;
   }
@@ -3815,7 +3815,11 @@ window.renderEventSessionsList = function() {
         </div>
       </div>
     </div>
-  `).join('');
+  `).join('') + `
+    <button type="button" class="evt-add-next" onclick="window.addEventSession()">
+      <span class="material-icons" aria-hidden="true">add_circle_outline</span>
+      เพิ่มวันที่ ${window.eventSessions.length + 1} <small>(ถ้าอบรมต่ออีกวัน)</small>
+    </button>`;
 };
 
 window.updateSessionField = function(idx: number, field: string, value: any) {

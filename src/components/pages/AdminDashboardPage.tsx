@@ -1197,6 +1197,28 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard .status-option { font-size: 15.5px; }
   #admin-dashboard .status-group-header { font-size: 14px; }
 
+  /* คำแนะนำอบรมหลายวัน (สร้าง/แก้กิจกรรมอบรม) */
+  #admin-dashboard .evt-multiday-hint {
+    display: flex; align-items: flex-start; gap: 8px; margin: 0 0 10px; padding: 9px 12px;
+    border: 1px solid #FDE68A; border-radius: 10px; background: #FFFBEB; color: #78350F; line-height: 1.55;
+  }
+  #admin-dashboard .evt-multiday-hint > .material-icons { flex: 0 0 auto; margin-top: 1px; font-size: 19px; color: #D97706; }
+  #admin-dashboard .evt-multiday-hint b { color: #92400E; }
+  #admin-dashboard .evt-multiday-hint > div > b:first-child { display: block; font-size: 14.5px; }
+  #admin-dashboard .evt-multiday-steps { margin: 4px 0 2px; padding-left: 20px; font-size: 14px; list-style: decimal; }
+  #admin-dashboard .evt-multiday-steps li { margin: 2px 0; }
+  #admin-dashboard .evt-multiday-hint { align-items: center; }
+  #admin-dashboard .evt-multiday-hint > div > b:first-child { display: inline; }
+  #admin-dashboard .evt-multiday-note { display: inline; color: #92400E; font-size: 13.5px; }
+  #admin-dashboard .evt-add-next {
+    display: flex; width: 100%; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px;
+    border: 1.5px dashed #A5B4FC; border-radius: 10px; background: #FFFFFF; color: #4338CA;
+    cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 700;
+  }
+  #admin-dashboard .evt-add-next:hover { border-color: #6366F1; background: #EEF2FF; }
+  #admin-dashboard .evt-add-next .material-icons { font-size: 18px; }
+  #admin-dashboard .evt-add-next small { color: #64748B; font-weight: 500; }
+
   #admin-dashboard .prog-tag { font-size: 14px; line-height: 1.6; padding: 0 9px; }
   #admin-dashboard .air-sub { font-size: 15px; color: #475569; }
 
@@ -1813,6 +1835,12 @@ ${thaiProvincesDataScript()}
                     <span class="material-icons" style="font-size:14px;">add</span>
                     <span>เพิ่มวัน</span>
                   </button>
+                </div>
+
+                <!-- คำแนะนำอบรมหลายวัน: 1 ช่วง = 1 วัน ต้องกดเพิ่มแยกทีละวัน -->
+                <div class="evt-multiday-hint" role="note">
+                  <span class="material-icons" aria-hidden="true">lightbulb</span>
+                  <div><b>อบรม 2 วัน = กด + เพิ่มวัน 2 ครั้ง</b> <span class="evt-multiday-note">(1 ครั้ง ต่อ 1 วัน)</span></div>
                 </div>
 
                 <div id="evt-sessions-list" style="display:flex; flex-direction:column; gap:8px;">
@@ -3251,10 +3279,6 @@ ${majorOptionsHtml("              ")}
             <input type="date" id="cb-dl-letter" class="input-field" />
           </label>
           <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
-            <span class="cw-field-label">Deadline สัมภาษณ์</span>
-            <input type="date" id="cb-dl-interview" class="input-field" />
-          </label>
-          <label class="cw-field" style="grid-column:1 / -1;" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
             <span class="cw-field-label">Deadline ส่งแบบตอบรับ</span>
             <input type="date" id="cb-dl-acceptance" class="input-field" />
           </label>

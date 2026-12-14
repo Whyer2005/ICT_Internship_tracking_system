@@ -89,7 +89,8 @@ function windowFieldsFromBody(body: any) {
   if (body.closeDate !== undefined) data.closeDate = parseYmd(body.closeDate);
   // Deadline รายขั้นตอน (BR-26)
   if (body.requestLetterDeadline !== undefined) data.requestLetterDeadline = parseYmd(body.requestLetterDeadline);
-  if (body.interviewDeadline !== undefined) data.interviewDeadline = parseYmd(body.interviewDeadline);
+  // ไม่มี Deadline สัมภาษณ์แล้ว (บริษัทกำหนดวันเอง) — บันทึกรอบเมื่อไรล้างค่าเดิมทิ้ง
+  if (body.requestLetterDeadline !== undefined || body.acceptanceDeadline !== undefined) data.interviewDeadline = null;
   if (body.acceptanceDeadline !== undefined) data.acceptanceDeadline = parseYmd(body.acceptanceDeadline);
   if (body.internStartDate !== undefined) data.internStartDate = parseYmd(body.internStartDate);
   if (body.internEndDate !== undefined) data.internEndDate = parseYmd(body.internEndDate);

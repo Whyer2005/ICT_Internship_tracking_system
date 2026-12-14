@@ -1,5 +1,6 @@
 // Deadline แยกรายขั้นตอนของรอบออกฝึก (BR-26 · FR-WIN-06 · CR-034 มติ 2 ธ.ค. 2569)
-// ยื่น Checklist (= closeDate ของรอบ) → ขอหนังสือขอความอนุเคราะห์ → สัมภาษณ์ → ส่งแบบตอบรับ
+// ยื่น Checklist (= closeDate ของรอบ) → ขอหนังสือขอความอนุเคราะห์ (ยื่นความประสงค์) → ส่งแบบตอบรับ
+// ไม่มี Deadline สัมภาษณ์ (14 ธ.ค. 2569): วันสัมภาษณ์ขึ้นกับบริษัท ควบคุมไม่ได้ — คอลัมน์ interviewDeadline เดิมไม่ใช้แล้ว
 // แสดงผล + แจ้งเตือนอย่างเดียว ไม่ล็อกการทำงานของนิสิต (เลยกำหนดแล้วเจ้าหน้าที่ติดตามเอง)
 // ฟังก์ชันคำนวณล้วน (ไม่แตะฐานข้อมูล)
 import { todayYmdBangkok, ymd } from "./internshipWindowRules";
@@ -7,7 +8,8 @@ import { isActiveCoopApplication } from "./coopPostings";
 
 export type StepDeadlineKey = "checklist" | "request_letter" | "interview" | "acceptance";
 
-export const STEP_DEADLINE_KEYS: StepDeadlineKey[] = ["checklist", "request_letter", "interview", "acceptance"];
+/** ขั้นที่ตั้ง Deadline ได้ ("interview" ยังอยู่ใน completedSteps เพื่อไล่ลำดับความคืบหน้า แต่ไม่มี Deadline) */
+export const STEP_DEADLINE_KEYS: StepDeadlineKey[] = ["checklist", "request_letter", "acceptance"];
 
 export const STEP_DEADLINE_LABEL: Record<StepDeadlineKey, string> = {
   checklist: "ยื่น Checklist",

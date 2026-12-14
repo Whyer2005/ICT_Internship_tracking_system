@@ -39,16 +39,10 @@ describe("completedSteps — ฝึกงาน", () => {
     const r = completedSteps({ companies: [{ checklistStatus: "APPROVED", submission: { status: "INTERVIEWED_PENDING" } }] });
     assert.deepEqual(r, { checklist: true, request_letter: true, interview: true, acceptance: false });
   });
-  test("สัมภาษณ์รอผล + เลยกำหนดสัมภาษณ์ = ไม่ overdue", () => {
+  test("ไม่มี Deadline สัมภาษณ์ — ค่า interviewDeadline เดิมในรอบถูกข้าม", () => {
     const w = { ...win, interviewDeadline: parseYmd("2026-09-01") };
-    const steps = computeStepDeadlines(
-      w,
-      { companies: [{ checklistStatus: "APPROVED", submission: { status: "INTERVIEWED_PENDING" } }] },
-      "2026-09-10",
-    );
-    const iv = steps.find((s) => s.key === "interview")!;
-    assert.equal(iv.done, true);
-    assert.equal(iv.overdue, false);
+    const steps = computeStepDeadlines(w, {}, "2026-09-10");
+    assert.equal(steps.some((s) => s.key === "interview"), false);
   });
   test("อัปโหลดแบบตอบรับ / สถานที่ฝึกอนุมัติ = ครบทุกขั้น", () => {
     assert.equal(completedSteps({ docWorkflow: { companyResponseSubmittedByStudent: true } }).acceptance, true);

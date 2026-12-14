@@ -148,7 +148,7 @@ export function isValidTerm(term: string): boolean {
 
 /**
  * ตรวจลำดับวันของรอบออกฝึก: เปิดยื่น ≤ ปิดยื่น ≤ เริ่มฝึก < สิ้นสุดการฝึก (ช่องที่เว้นว่างไม่ตรวจ)
- * Deadline รายขั้นตอน (BR-26): ปิดยื่น ≤ ขอหนังสือ ≤ สัมภาษณ์ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก (เทียบกับช่องก่อนหน้าที่มีค่า)
+ * Deadline รายขั้นตอน (BR-26): ปิดยื่น ≤ ขอหนังสือ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก (เทียบกับช่องก่อนหน้าที่มีค่า · ไม่มี Deadline สัมภาษณ์แล้ว)
  * คืนข้อความผิดพลาด หรือ null ถ้าถูกต้อง
  */
 export function windowDateOrderError(d: {
@@ -172,7 +172,6 @@ export function windowDateOrderError(d: {
   const chain: Array<[string, string]> = [
     ["วันปิดยื่น (Deadline ยื่น Checklist)", close],
     ["Deadline ขอหนังสือขอความอนุเคราะห์", ymd(d.requestLetterDeadline)],
-    ["Deadline สัมภาษณ์", ymd(d.interviewDeadline)],
     ["Deadline ส่งแบบตอบรับ", ymd(d.acceptanceDeadline)],
     ["วันเริ่มฝึก", start],
   ];
