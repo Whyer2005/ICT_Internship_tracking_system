@@ -3,11 +3,12 @@
 import React from "react";
 import PageShell from "./PageShell";
 import { roleSidebarCss } from "./sidebarStyles";
+import { notificationSideNavHtml, notificationSideNavSig } from "./notificationsSideNav";
 
 // หน้า "การแจ้งเตือน" ใช้ร่วมทุกโรล (นิสิต / อาจารย์ที่ปรึกษา / อาจารย์รายวิชา / เจ้าหน้าที่)
 // เนื้อหาตามโรลที่กำลังใช้งาน (activeRole) — สคริปต์: src/client/api/notifications_page.ts
 // กระดิ่ง + helper แสดงผล: src/client/components/notification_bell.ts
-// แถบเมนูด้านซ้าย (อาจารย์ / เจ้าหน้าที่) ชุดเดียวกับหน้า Dashboard ของบทบาทนั้น — สร้างใน notifications_page.ts หลังรู้บทบาท
+// แถบเมนูด้านซ้าย (อาจารย์ / เจ้าหน้าที่) ชุดเดียวกับหน้า Dashboard ของบทบาทนั้น — สร้างใน HTML ตั้งแต่แรก (notificationsSideNav.ts)
 // ไม่มีตัวเลขงานค้าง (โหลดหลายแหล่งจะทำให้หน้าช้า) · ย่อ/ขยายได้ (sidebar_toggle.js) · นิสิตไม่มีแถบเมนู ใช้ปุ่ม "กลับ Dashboard"
 const PAGE_TITLE = "การแจ้งเตือน - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [`
@@ -98,14 +99,17 @@ const PAGE_SCRIPTS: string[] = [
   "../components/notification_bell.js",
   "../api/notifications_page.js"
 ];
-const PAGE_BODY_HTML = `
+const pageBodyHtml = ({ user }: { user: any | null }) => {
+  const nav = user ? notificationSideNavHtml(user) : null;
+  const sig = user ? notificationSideNavSig(user) : "";
+  return `
   <div id="header-placeholder"></div>
 
   <div id="ntf-shell">
-  <div class="role-layout no-sidebar" id="ntf-layout">
-  <aside class="role-sidebar" id="ntf-sidebar" aria-label="เมนูหลัก"></aside>
-  <main class="main-content ntfp" id="ntfp-main">
-    <a class="ntfp-back" id="ntfp-back" href="/student-dashboard" hidden><span class="material-icons" aria-hidden="true">arrow_back</span>กลับ Dashboard</a>
+  <div class="role-layout${nav ? "" : " no-sidebar"}" id="ntf-layout"${nav ? " data-side-collapsible" : ""}>
+  <aside class="role-sidebar" id="ntf-sidebar" aria-label="เมนูหลัก" data-nav-sig="${sig.replace(/"/g, "&quot;")}">${nav || ""}</aside>
+  <main class="main-content ntfp${nav ? " role-main" : ""}" id="ntfp-main">
+    <a class="ntfp-back" id="ntfp-back" href="/student-dashboard"${nav || !user ? " hidden" : ""}><span class="material-icons" aria-hidden="true">arrow_back</span>กลับ Dashboard</a>
     <section class="ntfp-hero" aria-labelledby="ntfp-title">
       <div class="ntfp-hero-main">
         <div class="ntfp-hero-icon"><span class="material-icons" aria-hidden="true">notifications_active</span></div>
@@ -151,6 +155,7 @@ const PAGE_BODY_HTML = `
   </div>
   </div>
 `;
+};
 
 export default function NotificationsPage() {
   return (
@@ -159,7 +164,7 @@ export default function NotificationsPage() {
       title={PAGE_TITLE}
       styles={PAGE_STYLES}
       scripts={PAGE_SCRIPTS}
-      bodyHtml={PAGE_BODY_HTML}
+      bodyHtml={pageBodyHtml}
     />
   );
 }

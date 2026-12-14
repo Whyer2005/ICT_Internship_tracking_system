@@ -3997,6 +3997,26 @@ ${majorOptionsHtml("              ")}
   </div>
 `;
 
+// เมนูที่เปิดจากลิงก์ ?ws= ได้ (ตรงกับรายการใน admin_dashboard.ts)
+const STAFF_WORKSPACES = ["unlock", "events", "companies", "coopjobs", "documents", "coop", "checklist", "issues"];
+const COURSE_WORKSPACES = ["training", "companies", "companysummary"];
+
+/**
+ * ลิงก์ ?ws=xxx → HTML เริ่มต้นเปิดเมนูนั้นเลย (ไม่แสดง "ภาพรวม" ก่อนแล้วค่อยสลับ)
+ * สคริปต์ยังเรียก switchAdminWorkspace(ws) ตามเดิมเพื่อโหลดข้อมูลของเมนูนั้น
+ */
+export function withInitialWorkspace(html: string, search: string, allowed: string[]): string {
+  const ws = new URLSearchParams(search || "").get("ws") || "";
+  if (!allowed.includes(ws)) return html;
+  const hidden = `<div id="workspace-${ws}" style="display:none;">`;
+  if (!html.includes(hidden)) return html;
+  return html
+    .replace('<div id="workspace-overview">', '<div id="workspace-overview" style="display:none;">')
+    .replace(hidden, `<div id="workspace-${ws}">`)
+    .replace('id="ws-tab-overview" aria-current="page"', 'id="ws-tab-overview" aria-current="false"')
+    .replace(new RegExp(`(id="ws-tab-${ws}"[^>]*?aria-current=)"false"`), '$1"page"');
+}
+
 export default function AdminDashboardPage() {
   return (
     <PageShell
@@ -4004,7 +4024,7 @@ export default function AdminDashboardPage() {
       title={PAGE_TITLE}
       styles={PAGE_STYLES}
       scripts={PAGE_SCRIPTS}
-      bodyHtml={PAGE_BODY_HTML}
+      bodyHtml={({ search }) => withInitialWorkspace(PAGE_BODY_HTML, search, STAFF_WORKSPACES)}
     />
   );
 }
@@ -4019,6 +4039,17 @@ const COURSE_BODY_HTML = PAGE_BODY_HTML
     "$1<strong>อาจารย์ประจำวิชา</strong>ดูรายชื่อนิสิต อนุมัติชั่วโมงอบรม และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)$2"
   );
 
+const escHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+
+/** หัวเมนูแสดงสาขาของอาจารย์ตั้งแต่แรก (สคริปต์ตั้งค่าเดียวกันซ้ำหลังโหลด /auth/me) */
+function courseBodyFor(user: any | null): string {
+  const dept = user && user.department ? escHtml(String(user.department)) : "";
+  if (!dept) return COURSE_BODY_HTML;
+  return COURSE_BODY_HTML
+    .replace('id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<', `id="admin-brand-subtitle">อาจารย์ประจำวิชา · ${dept}<`)
+    .replace("<strong>อาจารย์ประจำวิชา</strong>", `<strong>สาขา ${dept}</strong>`);
+}
+
 export function CourseDashboardPage() {
   return (
     <PageShell
@@ -4026,7 +4057,7 @@ export function CourseDashboardPage() {
       title={PAGE_TITLE}
       styles={PAGE_STYLES}
       scripts={PAGE_SCRIPTS}
-      bodyHtml={COURSE_BODY_HTML}
+      bodyHtml={({ user, search }) => withInitialWorkspace(courseBodyFor(user), search, COURSE_WORKSPACES)}
     />
   );
 }
