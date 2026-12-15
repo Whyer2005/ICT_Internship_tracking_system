@@ -9,8 +9,13 @@ export default function HomePage() {
       .then((data) => {
         if (data && data.authenticated && data.user) {
           const role = data.user.role;
-          if (role === "STAFF" || role === "ADMIN" || data.user.isStaff || data.user.isCourseAdmin) {
+          // บทบาทที่ใช้งานอยู่เป็นอาจารย์ประจำวิชา → หน้าอาจารย์ประจำวิชาโดยตรง (ไม่ผ่านหน้าแอดมิน)
+          if (data.user.activeRoleMode === "COURSE_INSTRUCTOR") {
+            window.location.replace("/course-dashboard");
+          } else if (role === "STAFF" || role === "ADMIN" || data.user.isStaff) {
             window.location.replace("/admin-dashboard");
+          } else if (data.user.isCourseAdmin) {
+            window.location.replace("/course-dashboard");
           } else if (role === "ADVISOR" || data.user.isAdvisor || data.user.isSupervisor) {
             window.location.replace("/advisor-dashboard");
           } else {

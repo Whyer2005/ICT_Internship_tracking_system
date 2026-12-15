@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 let isActingAsAdvisor = true;
 let isActingAsCourseAdmin = false;
+let courseAdminHome = '/course-dashboard';
 // บริษัทที่อาจารย์อนุญาตให้นิสิตแก้ไขข้อมูลบริษัท/ผู้ติดต่อ (หลังอนุมัติ Checklist)
 let editUnlockedCompanyIds: number[] = [];
 // ข้อมูลบริษัท/ผู้ติดต่อที่นิสิตกรอกใน Checklist (เก็บใน InternshipPlacement)
@@ -33,12 +34,14 @@ async function loadStudentChecklistData() {
         const activeRoleMode = meData.user.activeRoleMode || activeRole;
         isActingAsAdvisor = Boolean(activeRole === 'ADVISOR' || activeRoleMode === 'ADVISOR');
         isActingAsCourseAdmin = Boolean(activeRole === 'COURSE_ADMIN' || activeRole === 'ADMIN' || activeRoleMode === 'COURSE_INSTRUCTOR');
+        // บทบาท ADMIN (ไม่ใช่โหมดอาจารย์ประจำวิชา) กลับหน้าแอดมิน · นอกนั้นกลับหน้าอาจารย์ประจำวิชา
+        courseAdminHome = activeRole === 'ADMIN' && activeRoleMode !== 'COURSE_INSTRUCTOR' ? '/admin-dashboard' : '/course-dashboard';
 
         const backBtn = document.getElementById('checklist-review-back-btn') || document.querySelector('a[href*="dashboard"]');
         const backText = document.getElementById('checklist-review-back-text');
         if (backBtn) {
           if (isActingAsCourseAdmin) {
-            backBtn.href = '/admin-dashboard';
+            backBtn.href = courseAdminHome;
             if (backText) backText.textContent = 'กลับไปหน้า Dashboard ภาพรวม';
           } else {
             // เปิดมาจากคิว "Checklist รอตรวจ" (CR-044) → กลับไปที่คิวเดิม
@@ -54,7 +57,7 @@ async function loadStudentChecklistData() {
     const data = await res.json();
 
     if (!data.success) {
-      const targetDashboard = isActingAsCourseAdmin ? '/admin-dashboard' : '/advisor-dashboard';
+      const targetDashboard = isActingAsCourseAdmin ? courseAdminHome : '/advisor-dashboard';
       container.innerHTML = `
         <div class="bg-white rounded-2xl p-12 text-center shadow-sm border border-gray-200">
           <span class="material-icons text-5xl text-red-500 mb-3">error_outline</span>

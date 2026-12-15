@@ -4,7 +4,7 @@ import React from "react";
 import LoginPage from "./LoginPage";
 import StudentDashboardPage from "./StudentDashboardPage";
 import AdvisorDashboardPage from "./AdvisorDashboardPage";
-import AdminDashboardPage from "./AdminDashboardPage";
+import AdminDashboardPage, { CourseDashboardPage } from "./AdminDashboardPage";
 import PersonalInfoPage from "./PersonalInfoPage";
 import CertificatePage from "./CertificatePage";
 import CvPage from "./CvPage";
@@ -20,6 +20,7 @@ import NotificationsPage from "./NotificationsPage";
 export const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
   // Clean Routes (แบบที่ 1: มาตรฐาน Clean URL สากล)
   "admin-dashboard": AdminDashboardPage,
+  "course-dashboard": CourseDashboardPage,
   "advisor-dashboard": AdvisorDashboardPage,
   "student-dashboard": StudentDashboardPage,
   "admin-student-detail": AdminStudentDetailPage,
@@ -77,6 +78,8 @@ export const CLEAN_ROUTE_MAP: Record<string, string> = {
   "dashboard_admin": "/admin-dashboard",
   "admin-dashboard": "/admin-dashboard",
   "admindashboard": "/admin-dashboard",
+  "course-dashboard": "/course-dashboard",
+  "coursedashboard": "/course-dashboard",
   "dashboard_ที่ปรึกษา": "/advisor-dashboard",
   "dashboard_advisor": "/advisor-dashboard",
   "advisor-dashboard": "/advisor-dashboard",

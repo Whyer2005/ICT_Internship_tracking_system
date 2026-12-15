@@ -25,6 +25,7 @@ function initPersistentHeader(templateUrl) {
             const initPath = decodeURIComponent(window.location.pathname).toLowerCase();
             if (
                 initPath.includes('admin-dashboard') ||
+                initPath.includes('course-dashboard') ||
                 initPath.includes('advisor-dashboard') ||
                 initPath.includes('admin-student-detail') ||
                 initPath.includes('advisor-checklist-review') ||
@@ -226,7 +227,7 @@ function initPersistentHeader(templateUrl) {
                                 mode: 'COURSE_INSTRUCTOR',
                                 label: 'อาจารย์ประจำวิชา',
                                 icon: 'menu_book',
-                                url: '/admin-dashboard'
+                                url: '/course-dashboard'
                             });
                         }
                         if (isStaff) {

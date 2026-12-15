@@ -81,8 +81,33 @@ async function initAdminDashboard() {
       const urlRoleMode = urlParams.get('roleMode');
       const activeRoleMode = urlRoleMode || user.activeRoleMode;
 
-      // ตรวจสอบว่าเป็นบทบาทอาจารย์ประจำวิชา (Course Instructor) หรือไม่
-      const isCourseInstructor = activeRoleMode === 'COURSE_INSTRUCTOR' || (!user.isStaff && user.role !== 'STAFF' && Boolean(user.department));
+      // หน้าอาจารย์ประจำวิชา = /course-dashboard · หน้าเจ้าหน้าที่/แอดมิน = /admin-dashboard (แยกกัน ไม่สลับมุมมองในหน้าเดียว)
+      const onCoursePage = /^\/course-dashboard/i.test(window.location.pathname);
+      // มีสิทธิ์อาจารย์ประจำวิชา: ตั้งค่า isCourseAdmin หรือบุคลากรสาขาที่ไม่ใช่เจ้าหน้าที่ (ตรงกับเงื่อนไขเดิมของมุมมองนี้)
+      const canCourseInstructor = Boolean(user.isCourseAdmin || (user.department && !user.isStaff && user.role !== 'STAFF'));
+      const canStaff = Boolean(user.isStaff || user.role === 'STAFF' || (user.role === 'ADMIN' && !user.department));
+      const wantsCourse = activeRoleMode === 'COURSE_INSTRUCTOR' || (!user.isStaff && user.role !== 'STAFF' && Boolean(user.department));
+      if (onCoursePage && !canCourseInstructor) {
+        window.location.replace('/admin-dashboard' + window.location.search);
+        return;
+      }
+      if (!onCoursePage && wantsCourse && !(canStaff && activeRoleMode === 'FACULTY_STAFF')) {
+        window.location.replace('/course-dashboard' + window.location.search);
+        return;
+      }
+      // เปิดหน้าอาจารย์ประจำวิชาตรง ๆ (เช่นจากการแจ้งเตือน) ขณะบทบาทในระบบเป็นอย่างอื่น → สลับบทบาทให้ตรงกับหน้า
+      if (onCoursePage && user.isCourseAdmin && user.activeRoleMode !== 'COURSE_INSTRUCTOR') {
+        try {
+          await fetch('/auth/switch-role', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roleMode: 'COURSE_INSTRUCTOR' }),
+          });
+        } catch (_) {}
+      }
+
+      // ตรวจสอบว่าเป็นบทบาทอาจารย์ประจำวิชา (Course Instructor) หรือไม่ — ตามหน้าที่เปิด
+      const isCourseInstructor = onCoursePage;
 
       const adminSidebar = document.getElementById('admin-sidebar');
       const adminLayout = document.getElementById('admin-layout');

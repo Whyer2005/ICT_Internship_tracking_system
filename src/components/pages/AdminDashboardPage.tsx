@@ -55,6 +55,14 @@ const PAGE_STYLES: string[] = [`
     display: none !important;
   }
 
+  /* หน้า /course-dashboard: ปุ่มงานเจ้าหน้าที่ซ่อนตั้งแต่โหลดหน้า (ไม่กะพริบเป็นหน้าแอดมินก่อน) */
+  #admin-dashboard.is-course-admin #btn-set-supervisor,
+  #admin-dashboard.is-course-admin #btn-drop-student,
+  #admin-dashboard.is-course-admin #btn-manage-staff-roles,
+  #admin-dashboard.is-course-admin #btn-import-student {
+    display: none !important;
+  }
+
   #admin-dashboard #badge-training-pending.has-work {
     border-color: #FDE68A;
     background: #FEF3C7;
@@ -3989,6 +3997,26 @@ ${majorOptionsHtml("              ")}
   </div>
 `;
 
+// เมนูที่เปิดจากลิงก์ ?ws= ได้ (ตรงกับรายการใน admin_dashboard.ts)
+const STAFF_WORKSPACES = ["unlock", "events", "companies", "coopjobs", "documents", "coop", "checklist", "issues"];
+const COURSE_WORKSPACES = ["training", "companies", "companysummary"];
+
+/**
+ * ลิงก์ ?ws=xxx → HTML เริ่มต้นเปิดเมนูนั้นเลย (ไม่แสดง "ภาพรวม" ก่อนแล้วค่อยสลับ)
+ * สคริปต์ยังเรียก switchAdminWorkspace(ws) ตามเดิมเพื่อโหลดข้อมูลของเมนูนั้น
+ */
+export function withInitialWorkspace(html: string, search: string, allowed: string[]): string {
+  const ws = new URLSearchParams(search || "").get("ws") || "";
+  if (!allowed.includes(ws)) return html;
+  const hidden = `<div id="workspace-${ws}" style="display:none;">`;
+  if (!html.includes(hidden)) return html;
+  return html
+    .replace('<div id="workspace-overview">', '<div id="workspace-overview" style="display:none;">')
+    .replace(hidden, `<div id="workspace-${ws}">`)
+    .replace('id="ws-tab-overview" aria-current="page"', 'id="ws-tab-overview" aria-current="false"')
+    .replace(new RegExp(`(id="ws-tab-${ws}"[^>]*?aria-current=)"false"`), '$1"page"');
+}
+
 export default function AdminDashboardPage() {
   return (
     <PageShell
@@ -3996,7 +4024,40 @@ export default function AdminDashboardPage() {
       title={PAGE_TITLE}
       styles={PAGE_STYLES}
       scripts={PAGE_SCRIPTS}
-      bodyHtml={PAGE_BODY_HTML}
+      bodyHtml={({ search }) => withInitialWorkspace(PAGE_BODY_HTML, search, STAFF_WORKSPACES)}
+    />
+  );
+}
+
+// หน้าอาจารย์ประจำวิชา (/course-dashboard) แยกจากหน้าเจ้าหน้าที่/แอดมิน (/admin-dashboard)
+// HTML เริ่มต้นเป็นมุมมองอาจารย์ประจำวิชาเลย → ไม่แสดงหน้าแอดมินแวบหนึ่งก่อนสลับ
+const COURSE_BODY_HTML = PAGE_BODY_HTML
+  .replace('<div id="admin-dashboard">', '<div id="admin-dashboard" class="is-course-admin">')
+  .replace('id="admin-brand-subtitle">Super Admin · ICT UP<', 'id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<')
+  .replace(
+    /(<div class="admin-sidebar-note" id="admin-sidebar-note">)[\s\S]*?(<\/div>)/,
+    "$1<strong>อาจารย์ประจำวิชา</strong>ดูรายชื่อนิสิต อนุมัติชั่วโมงอบรม และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)$2"
+  );
+
+const escHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+
+/** หัวเมนูแสดงสาขาของอาจารย์ตั้งแต่แรก (สคริปต์ตั้งค่าเดียวกันซ้ำหลังโหลด /auth/me) */
+function courseBodyFor(user: any | null): string {
+  const dept = user && user.department ? escHtml(String(user.department)) : "";
+  if (!dept) return COURSE_BODY_HTML;
+  return COURSE_BODY_HTML
+    .replace('id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<', `id="admin-brand-subtitle">อาจารย์ประจำวิชา · ${dept}<`)
+    .replace("<strong>อาจารย์ประจำวิชา</strong>", `<strong>สาขา ${dept}</strong>`);
+}
+
+export function CourseDashboardPage() {
+  return (
+    <PageShell
+      pageKey="dashboard_รายวิชา"
+      title={PAGE_TITLE}
+      styles={PAGE_STYLES}
+      scripts={PAGE_SCRIPTS}
+      bodyHtml={({ user, search }) => withInitialWorkspace(courseBodyFor(user), search, COURSE_WORKSPACES)}
     />
   );
 }
