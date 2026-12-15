@@ -3510,7 +3510,7 @@ ${majorOptionsHtml("              ")}
 
     <!-- Modal: [REQ-02 & REQ-03] นำเข้ารายชื่อนิสิตจากระบบ REG & UP Academy พร้อม Update Detection Popup -->
     <div id="import-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.6); z-index:1000; justify-content:center; align-items:center; backdrop-filter:blur(4px);">
-      <div style="background:white; border-radius:20px; width:760px; max-width:95%; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 25px 60px rgba(15,23,42,0.3); overflow:hidden;">
+      <div style="background:white; border-radius:20px; width:880px; max-width:95%; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 25px 60px rgba(15,23,42,0.3); overflow:hidden;">
         <div style="background:linear-gradient(135deg, #065F46 0%, #10B981 100%); padding:18px 24px; color:white; display:flex; align-items:center; justify-content:space-between;">
           <div style="display:flex; align-items:center; gap:10px;">
             <span class="material-icons" style="font-size:24px;">upload_file</span>
@@ -3550,29 +3550,9 @@ ${majorOptionsHtml("              ")}
 
           <!-- Step 2: Preview & Update Detection Summary -->
           <div id="import-preview-wrap" style="display:none; margin-top:16px;">
-            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:12px;">
-              <div style="padding:10px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:12px; text-align:center;">
-                <div style="font-size:11px; color:#64748B;">อ่านพบในไฟล์</div>
-                <div id="import-stat-total" style="font-size:18px; font-weight:800; color:#334155;">0</div>
-              </div>
-              <div style="padding:10px 12px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:12px; text-align:center;">
-                <div style="font-size:11px; color:#166534;">✨ นิสิตใหม่</div>
-                <div id="import-stat-new" style="font-size:18px; font-weight:800; color:#15803D;">0</div>
-              </div>
-              <div style="padding:10px 12px; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:12px; text-align:center;">
-                <div style="font-size:11px; color:#1E40AF;">🔄 อัปเดตข้อมูลเดิม</div>
-                <div id="import-stat-updated" style="font-size:18px; font-weight:800; color:#1D4ED8;">0</div>
-              </div>
-              <div style="padding:10px 12px; background:#EEF2FF; border:1px solid #C7D2FE; border-radius:12px; text-align:center;">
-                <div style="font-size:11px; color:#3730A3;">คงเดิม / ปีการศึกษา</div>
-                <div style="font-size:14px; font-weight:700; color:#4338CA;">
-                  <span id="import-stat-unchanged">0</span> คน (<span id="import-stat-acad-year">-</span>)
-                </div>
-              </div>
-            </div>
-
-            <span id="import-stat-matched" style="display:none;">0</span>
-            <span id="import-stat-skipped" style="display:none;">0</span>
+            <!-- โหมดนำเข้า (CR-052 · SCRUM-146): ระบบเลือกให้อัตโนมัติจากคอลัมน์ในไฟล์ เจ้าหน้าที่เปลี่ยนเองได้ -->
+            <div id="import-mode-wrap" style="margin-bottom:12px;"></div>
+            <div id="import-stat-grid" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:12px;"></div>
 
             <div id="import-update-detection-box" style="display:none; margin-bottom:14px; padding:12px 16px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:12px;">
               <div style="display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:700; color:#92400E; margin-bottom:6px;">
@@ -3582,21 +3562,21 @@ ${majorOptionsHtml("              ")}
               <div id="import-update-detection-list" style="max-height:110px; overflow-y:auto; font-size:12px; color:#78350F; display:flex; flex-direction:column; gap:4px;"></div>
             </div>
 
-            <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px; display:flex; justify-content:space-between;">
-              <span>ตัวอย่างรายชื่อนิสิตที่จะนำเข้า / อัปเดต (<span id="import-preview-count">0</span> คน):</span>
-              <span style="color:#64748B; font-weight:400;">* ไม่ลบข้อมูลติดต่อและเอกสารเดิมของนิสิต</span>
+            <div style="font-size:12px; font-weight:700; color:#475569; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="import-preview-title">ตัวอย่างรายชื่อนิสิต (<span id="import-preview-count">0</span> คน):</span>
+              <span style="display:flex; align-items:center; gap:12px;">
+                <label id="import-changed-only-wrap" style="display:none; align-items:center; gap:5px; font-weight:600; color:#B45309; cursor:pointer;">
+                  <input type="checkbox" id="import-changed-only" onchange="toggleImportChangedOnly(this.checked)" style="accent-color:#D97706; cursor:pointer;" />
+                  เฉพาะคนที่ชั่วโมงเปลี่ยน
+                </label>
+                <span id="import-preview-note" style="color:#64748B; font-weight:400;">* ไม่ลบข้อมูลติดต่อและเอกสารเดิมของนิสิต</span>
+              </span>
             </div>
 
-            <div style="max-height:220px; overflow-y:auto; border:1px solid #E2E8F0; border-radius:12px;">
+            <div style="max-height:260px; overflow-y:auto; border:1px solid #E2E8F0; border-radius:12px;">
               <table style="width:100%; border-collapse:collapse; font-size:12px;">
                 <thead style="background:#F1F5F9; position:sticky; top:0;">
-                  <tr>
-                    <th style="padding:8px 10px; text-align:left; color:#475569;">รหัสนิสิต</th>
-                    <th style="padding:8px 10px; text-align:left; color:#475569;">ชื่อ - นามสกุล</th>
-                    <th style="padding:8px 10px; text-align:left; color:#475569;">สาขาวิชา</th>
-                    <th style="padding:8px 10px; text-align:center; color:#475569;">ชั้นปี / GPAX</th>
-                    <th style="padding:8px 10px; text-align:left; color:#475569;">สถานะการนำเข้า</th>
-                  </tr>
+                  <tr id="import-preview-head"></tr>
                 </thead>
                 <tbody id="import-preview-tbody"></tbody>
               </table>

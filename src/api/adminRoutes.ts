@@ -50,7 +50,23 @@ import {
 } from "../utils/letterBatches";
 import { findMajor, normalizeMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
-import { BASE_HOURS_CHANGE_LABEL, BASE_HOURS_SOURCE, BASE_HOURS_TITLE, BASE_RECORD_SKILL_TYPE, currentBaseHours, planBaseHours } from "../utils/baseTrainingHours";
+import {
+  BASE_HOURS_CHANGE_LABEL,
+  BASE_HOURS_SOURCE,
+  BASE_HOURS_TITLE,
+  BASE_RECORD_SKILL_TYPE,
+  IMPORT_HOUR_CHANGE_LABEL,
+  hasImportHourChange,
+  importHourChangeTexts,
+  importHourColumns,
+  importHourDiff,
+  isCoopHoursImportRecord,
+  planBaseHours,
+  suggestStudentImportMode,
+  type ImportHourDiff,
+  type ImportHourKey,
+  type StudentImportMode,
+} from "../utils/baseTrainingHours";
 import {
   isHardLacking,
   isSoftLacking,
@@ -2454,23 +2470,29 @@ router.get("/export", async (req: Request, res: Response) => {
 // 8. นำเข้ารายชื่อนิสิตจากไฟล์ REG Excel / CSV (Preview & Confirm)
 // =========================================================================
 
+/** อ่านไฟล์นำเข้ารายชื่อนิสิต — ใช้ตัวเลือกเดียวกันทั้งตอนพรีวิวและตอนยืนยัน */
+function parseStudentImportFile(req: Request) {
+  const customAcademicYear = req.body?.academicYear ? parseInt(req.body.academicYear, 10) : null;
+  const isCentralOrStaff = Boolean(
+    req.staff?.isStaff ||
+      req.session.user?.role === "STAFF" ||
+      (req.session.user?.role === "ADMIN" && !req.staff?.department)
+  );
+  return parseStudentSpreadsheet(req.file!.buffer, customAcademicYear, {
+    targetDepartment: req.staff?.department || "วิศวกรรมซอฟต์แวร์",
+    allowAllMajors: isCentralOrStaff,
+  });
+}
+
 // POST /api/admin/students/import-preview: วิเคราะห์ไฟล์และแสดงผลสรุปก่อนบันทึก (พร้อมตรวจจับข้อมูลอัปเดต [REQ-03])
+// + คอลัมน์ชั่วโมง เดิม → ใหม่ รายคน และโหมด "อัปเดตเฉพาะชั่วโมง" ที่ระบบเลือกให้เมื่อไฟล์มีคอลัมน์ชั่วโมง (CR-052 · SCRUM-146)
 router.post("/students/import-preview", upload.single("file"), async (req: Request, res: Response) => {
   try {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์ Excel (.xlsx) หรือ .csv" });
     }
 
-    const customAcademicYear = req.body.academicYear ? parseInt(req.body.academicYear, 10) : null;
-    const isCentralOrStaff = Boolean(
-      req.staff?.isStaff ||
-        req.session.user?.role === "STAFF" ||
-        (req.session.user?.role === "ADMIN" && !req.staff?.department)
-    );
-    const result = parseStudentSpreadsheet(req.file.buffer, customAcademicYear, {
-      targetDepartment: req.staff?.department || "วิศวกรรมซอฟต์แวร์",
-      allowAllMajors: isCentralOrStaff,
-    });
+    const result = parseStudentImportFile(req);
 
     // [REQ-03] ตรวจสอบว่ามีนิสิตคนใดอยู่ในฐานข้อมูลแล้วบ้าง และมีฟิลด์ใดที่จะถูกอัปเดต
     const codes = result.matchedStudents.map((s) => s.studentCode);
@@ -2479,62 +2501,59 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
       include: { trainingRecords: true },
     });
     const existingMap = new Map(existingStudents.map((st) => [st.studentCode, st]));
+    const hourColumns = importHourColumns(result.matchedStudents);
 
     let newCount = 0;
     let updateCount = 0;
     let unchangedCount = 0;
-    const updatePreview: Array<{ studentCode: string; nameTh: string; changes: string[] }> = [];
+    let hoursUpdateCount = 0;
+    let hoursUnchangedCount = 0;
+    let notFoundCount = 0;
+    const updatePreview: Array<{ studentCode: string; nameTh: string; changes: string[]; profileChanges: string[]; hourChanges: string[] }> = [];
+    const rowInfo: Record<string, { exists: boolean; hours: Partial<Record<ImportHourKey, ImportHourDiff>>; hoursChanged: boolean; profileChanged: boolean }> = {};
 
     for (const s of result.matchedStudents) {
       const existing = existingMap.get(s.studentCode);
+      const hours = importHourDiff(existing?.trainingRecords || [], s);
       if (!existing) {
         newCount++;
+        notFoundCount++;
+        rowInfo[s.studentCode] = { exists: false, hours, hoursChanged: false, profileChanged: false };
         continue;
       }
 
-      const changes: string[] = [];
+      const profileChanges: string[] = [];
       if (s.nameTh && s.nameTh !== existing.nameTh) {
-        changes.push(`ชื่อ-สกุล: ${existing.nameTh} -> ${s.nameTh}`);
+        profileChanges.push(`ชื่อ-สกุล: ${existing.nameTh} -> ${s.nameTh}`);
       }
       if (typeof s.gpa === "number" && s.gpa !== existing.gpa) {
-        changes.push(`GPAX: ${existing.gpa ?? "-"} -> ${s.gpa}`);
+        profileChanges.push(`GPAX: ${existing.gpa ?? "-"} -> ${s.gpa}`);
       }
       if (s.year && s.year !== existing.year) {
-        changes.push(`ชั้นปี: ${existing.year} -> ${s.year}`);
+        profileChanges.push(`ชั้นปี: ${existing.year} -> ${s.year}`);
       }
       if (s.major && s.major !== existing.major) {
-        changes.push(`สาขา: ${existing.major ?? "-"} -> ${s.major}`);
+        profileChanges.push(`สาขา: ${existing.major ?? "-"} -> ${s.major}`);
       }
       if (s.studentStatus && s.studentStatus !== existing.studentStatus) {
-        changes.push(`สถานะ: ${existing.studentStatus ?? "-"} -> ${s.studentStatus}`);
+        profileChanges.push(`สถานะ: ${existing.studentStatus ?? "-"} -> ${s.studentStatus}`);
       }
-      if (typeof s.softSkillHours === "number") {
-        const currentSoft = existing.trainingRecords
-          .filter((t) => t.skillType === "SOFT" && isCoopHoursImportRecord(t))
-          .reduce((sum, t) => sum + t.hours, 0);
-        if (currentSoft !== s.softSkillHours) {
-          changes.push(`ชั่วโมง Soft Skill (Co-op): ${currentSoft} -> ${s.softSkillHours} ชม.`);
-        }
-      }
-      if (typeof s.hardSkillHours === "number") {
-        const currentHard = existing.trainingRecords
-          .filter((t) => t.skillType === "FACULTY_HARD" && isCoopHoursImportRecord(t))
-          .reduce((sum, t) => sum + t.hours, 0);
-        if (currentHard !== s.hardSkillHours) {
-          changes.push(`ชั่วโมง Hard Skill (Co-op): ${currentHard} -> ${s.hardSkillHours} ชม.`);
-        }
-      }
-      // ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม: มหาวิทยาลัย = Soft · คณะ = Hard)
-      for (const a of planBaseHours(existing.trainingRecords, { SOFT: s.baseSoftHours, HARD: s.baseHardHours })) {
-        changes.push(`${BASE_HOURS_CHANGE_LABEL[a.skillType]}: ${currentBaseHours(existing.trainingRecords, a.skillType)} -> ${a.hours} ชม.`);
-      }
+      // ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม: มหาวิทยาลัย = Soft ม. · คณะ = Soft คณะ) + ชั่วโมงจากระบบ Co-op
+      const hourChanges = importHourChangeTexts(hours);
+      const hoursChanged = hasImportHourChange(hours);
+      rowInfo[s.studentCode] = { exists: true, hours, hoursChanged, profileChanged: profileChanges.length > 0 };
+      if (hoursChanged) hoursUpdateCount++;
+      else hoursUnchangedCount++;
 
+      const changes = [...profileChanges, ...hourChanges];
       if (changes.length > 0) {
         updateCount++;
         updatePreview.push({
           studentCode: s.studentCode,
           nameTh: s.nameTh || existing.nameTh,
           changes,
+          profileChanges,
+          hourChanges,
         });
       } else {
         unchangedCount++;
@@ -2548,7 +2567,13 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
         newCount,
         updateCount,
         unchangedCount,
+        hoursUpdateCount,
+        hoursUnchangedCount,
+        notFoundCount,
       },
+      columns: { ...hourColumns, gpa: result.matchedStudents.some((s) => typeof s.gpa === "number") },
+      suggestedMode: suggestStudentImportMode(hourColumns),
+      rowInfo,
       updatePreview,
       matchedStudents: result.matchedStudents,
       skippedStudents: result.skippedStudents,
@@ -2562,155 +2587,153 @@ router.post("/students/import-preview", upload.single("file"), async (req: Reque
   }
 });
 
-/** รายการชั่วโมงที่มาจากคอลัมน์ Soft/Hard (ระบบ Co-op) ของไฟล์นำเข้า — แยกจาก Check-in / เจ้าหน้าที่เพิ่มเอง ที่ใช้ source STAFF_IMPORT เหมือนกัน */
-function isCoopHoursImportRecord(t: { source?: string | null; title?: string | null }): boolean {
-  return t.source === "STAFF_IMPORT" && String(t.title || "").includes("นำเข้าจากระบบ Co-op");
-}
-
 // POST /api/admin/students/import-confirm: ยืนยันบันทึกข้อมูลนิสิตลงฐานข้อมูล (Upsert โดยไม่ลบข้อมูลเดิม [REQ-02, REQ-03])
-router.post("/students/import-confirm", async (req: Request, res: Response) => {
+// - client ส่งไฟล์เดิมมาอีกครั้ง (multipart) — express.json() ทั้งระบบจำกัด 100kb ไฟล์ 900+ แถวส่งเป็น JSON ไม่ผ่าน (ยังรับ JSON { students } ได้)
+// - mode = "hoursOnly": อัปเดตเฉพาะชั่วโมงของนิสิตที่มีในระบบแล้ว · ไม่เพิ่มนิสิตใหม่ · ไม่แก้ชื่อ/สาขา/ชั้นปี/GPAX (CR-052 · SCRUM-146)
+router.post("/students/import-confirm", upload.single("file"), async (req: Request, res: Response) => {
   try {
-    const { students } = req.body;
-    if (!Array.isArray(students) || students.length === 0) {
+    const mode: StudentImportMode = req.body?.mode === "hoursOnly" ? "hoursOnly" : "full";
+    const hoursOnly = mode === "hoursOnly";
+    let students: any[] = [];
+    if (req.file?.buffer) {
+      try {
+        students = parseStudentImportFile(req).matchedStudents;
+      } catch (parseErr: any) {
+        return res.status(400).json({ success: false, message: parseErr?.message || "อ่านไฟล์ไม่สำเร็จ" });
+      }
+    } else if (Array.isArray(req.body?.students)) {
+      students = req.body.students;
+    }
+    if (students.length === 0) {
       return res.status(400).json({ success: false, message: "ไม่มีรายชื่อนิสิตที่ต้องนำเข้า" });
     }
+
+    // รหัสซ้ำในไฟล์ → ใช้แถวสุดท้าย (กันสร้างรายการชั่วโมงซ้ำ)
+    const byCode = new Map<string, any>();
+    for (const s of students) {
+      const code = String(s?.studentCode || "").trim();
+      if (code) byCode.set(code, s);
+    }
+    const existingList = await prisma.student.findMany({
+      where: { studentCode: { in: Array.from(byCode.keys()) } },
+      include: { trainingRecords: true },
+    });
+    const existingMap = new Map(existingList.map((st) => [st.studentCode, st]));
 
     let successCount = 0;
     let createdCount = 0;
     let updatedCount = 0;
     let unchangedCount = 0;
+    let notFoundCount = 0;
     const updatedDetails: Array<{ studentCode: string; nameTh: string; changes: string[] }> = [];
     const errors: any[] = [];
+    const reviewerId = req.session.user!.id;
 
-    for (const s of students) {
-      if (!s.studentCode || !s.email) continue;
+    for (const [studentCodeStr, s] of byCode) {
+      const existing = existingMap.get(studentCodeStr);
+      if (hoursOnly) {
+        if (!existing) {
+          notFoundCount++;
+          continue;
+        }
+      } else if (!s.email) {
+        continue;
+      }
 
       try {
-        const studentCodeStr = String(s.studentCode).trim();
-        const existing = await prisma.student.findUnique({
-          where: { studentCode: studentCodeStr },
-          include: { trainingRecords: true },
-        });
-
-        // 1. Upsert User (อีเมลมหาวิทยาลัยสำหรับ Login ผ่าน MSAL / Microsoft OAuth)
-        const user = await prisma.user.upsert({
-          where: { email: s.email.toLowerCase().trim() },
-          update: {
-            username: s.nameTh || s.studentCode,
-          },
-          create: {
-            email: s.email.toLowerCase().trim(),
-            username: s.nameTh || s.studentCode,
-            role: "STUDENT",
-            password: null,
-          },
-        });
-
-        // 2. Upsert Student Profile (เปรียบเทียบและอัปเดตเฉพาะเรคอร์ดที่มีการเปลี่ยนแปลง ไม่ลบข้อมูลเดิม)
         const changes: string[] = [];
-        if (existing) {
-          if (s.nameTh && s.nameTh !== existing.nameTh) {
-            changes.push(`ชื่อ-สกุล: ${existing.nameTh} -> ${s.nameTh}`);
-          }
-          if (typeof s.gpa === "number" && s.gpa !== existing.gpa) {
-            changes.push(`GPAX: ${existing.gpa ?? "-"} -> ${s.gpa}`);
-          }
-          if (s.year && s.year !== existing.year) {
-            changes.push(`ชั้นปี: ${existing.year} -> ${s.year}`);
-          }
-          if (s.major && s.major !== existing.major) {
-            changes.push(`สาขา: ${existing.major ?? "-"} -> ${s.major}`);
-          }
-          if (s.studentStatus && s.studentStatus !== existing.studentStatus) {
-            changes.push(`สถานะ: ${existing.studentStatus ?? "-"} -> ${s.studentStatus}`);
-          }
-        }
+        let studentId: number;
 
-        const studentRecord = await prisma.student.upsert({
-          where: { studentCode: studentCodeStr },
-          update: {
-            nameTh: s.nameTh || undefined,
-            year: s.year || undefined,
-            major: s.major || undefined,
-            curriculum: s.curriculum || undefined,
-            studentStatus: s.studentStatus || undefined,
-            gpa: typeof s.gpa === "number" ? s.gpa : undefined,
-          },
-          create: {
-            userId: user.id,
-            studentCode: studentCodeStr,
-            nameTh: s.nameTh || `นิสิต ${studentCodeStr}`,
-            nameEn: s.nameEn || "-",
-            year: s.year || 1,
-            major: s.major || "วิศวกรรมซอฟต์แวร์",
-            curriculum: s.curriculum || null,
-            studentStatus: s.studentStatus || "กำลังศึกษา",
-            gpa: typeof s.gpa === "number" ? s.gpa : null,
-          },
-        });
+        if (hoursOnly) {
+          studentId = existing!.id;
+        } else {
+          // 1. Upsert User (อีเมลมหาวิทยาลัยสำหรับ Login ผ่าน MSAL / Microsoft OAuth)
+          const user = await prisma.user.upsert({
+            where: { email: s.email.toLowerCase().trim() },
+            update: {
+              username: s.nameTh || s.studentCode,
+            },
+            create: {
+              email: s.email.toLowerCase().trim(),
+              username: s.nameTh || s.studentCode,
+              role: "STUDENT",
+              password: null,
+            },
+          });
+
+          // 2. Upsert Student Profile (เปรียบเทียบและอัปเดตเฉพาะเรคอร์ดที่มีการเปลี่ยนแปลง ไม่ลบข้อมูลเดิม)
+          if (existing) {
+            if (s.nameTh && s.nameTh !== existing.nameTh) {
+              changes.push(`ชื่อ-สกุล: ${existing.nameTh} -> ${s.nameTh}`);
+            }
+            if (typeof s.gpa === "number" && s.gpa !== existing.gpa) {
+              changes.push(`GPAX: ${existing.gpa ?? "-"} -> ${s.gpa}`);
+            }
+            if (s.year && s.year !== existing.year) {
+              changes.push(`ชั้นปี: ${existing.year} -> ${s.year}`);
+            }
+            if (s.major && s.major !== existing.major) {
+              changes.push(`สาขา: ${existing.major ?? "-"} -> ${s.major}`);
+            }
+            if (s.studentStatus && s.studentStatus !== existing.studentStatus) {
+              changes.push(`สถานะ: ${existing.studentStatus ?? "-"} -> ${s.studentStatus}`);
+            }
+          }
+
+          const studentRecord = await prisma.student.upsert({
+            where: { studentCode: studentCodeStr },
+            update: {
+              nameTh: s.nameTh || undefined,
+              year: s.year || undefined,
+              major: s.major || undefined,
+              curriculum: s.curriculum || undefined,
+              studentStatus: s.studentStatus || undefined,
+              gpa: typeof s.gpa === "number" ? s.gpa : undefined,
+            },
+            create: {
+              userId: user.id,
+              studentCode: studentCodeStr,
+              nameTh: s.nameTh || `นิสิต ${studentCodeStr}`,
+              nameEn: s.nameEn || "-",
+              year: s.year || 1,
+              major: s.major || "วิศวกรรมซอฟต์แวร์",
+              curriculum: s.curriculum || null,
+              studentStatus: s.studentStatus || "กำลังศึกษา",
+              gpa: typeof s.gpa === "number" ? s.gpa : null,
+            },
+          });
+          studentId = studentRecord.id;
+        }
 
         // 3. หากในไฟล์มีชั่วโมงเตรียมความพร้อมจากระบบ Co-op (softSkillHours / hardSkillHours) ให้อัปเดตใน TrainingRecord (source: STAFF_IMPORT)
-        if (typeof s.softSkillHours === "number" && s.softSkillHours >= 0) {
-          const existingSoft = existing?.trainingRecords.find(
-            (t) => t.skillType === "SOFT" && isCoopHoursImportRecord(t)
-          );
-          if (!existingSoft && s.softSkillHours > 0) {
+        const coopColumns: Array<{ key: ImportHourKey; hours: unknown; skillType: "SOFT" | "FACULTY_HARD"; title: string }> = [
+          { key: "coopSoft", hours: s.softSkillHours, skillType: "SOFT", title: "ชั่วโมงเตรียมความพร้อม Soft Skill (นำเข้าจากระบบ Co-op)" },
+          { key: "coopHard", hours: s.hardSkillHours, skillType: "FACULTY_HARD", title: "ชั่วโมงเตรียมความพร้อม Hard Skill (นำเข้าจากระบบ Co-op)" },
+        ];
+        for (const col of coopColumns) {
+          if (typeof col.hours !== "number" || !(col.hours >= 0)) continue;
+          const hours = col.hours;
+          const existingCoop = existing?.trainingRecords.find((t) => t.skillType === col.skillType && isCoopHoursImportRecord(t));
+          if (!existingCoop && hours > 0) {
             await prisma.trainingRecord.create({
               data: {
-                studentId: studentRecord.id,
-                title: "ชั่วโมงเตรียมความพร้อม Soft Skill (นำเข้าจากระบบ Co-op)",
-                skillType: "SOFT",
-                hours: s.softSkillHours,
+                studentId,
+                title: col.title,
+                skillType: col.skillType,
+                hours,
                 source: "STAFF_IMPORT",
                 status: "APPROVED",
-                reviewedById: req.session.user!.id,
+                reviewedById: reviewerId,
                 reviewedAt: new Date(),
               },
             });
-            if (existing) changes.push(`Soft Skill (Co-op): 0 -> ${s.softSkillHours} ชม.`);
-          } else if (existingSoft && existingSoft.hours !== s.softSkillHours) {
+            if (existing) changes.push(`${IMPORT_HOUR_CHANGE_LABEL[col.key]}: 0 -> ${hours} ชม.`);
+          } else if (existingCoop && existingCoop.hours !== hours) {
             await prisma.trainingRecord.update({
-              where: { id: existingSoft.id },
-              data: {
-                hours: s.softSkillHours,
-                status: "APPROVED",
-                reviewedById: req.session.user!.id,
-                reviewedAt: new Date(),
-              },
+              where: { id: existingCoop.id },
+              data: { hours, status: "APPROVED", reviewedById: reviewerId, reviewedAt: new Date() },
             });
-            changes.push(`Soft Skill (Co-op): ${existingSoft.hours} -> ${s.softSkillHours} ชม.`);
-          }
-        }
-
-        if (typeof s.hardSkillHours === "number" && s.hardSkillHours >= 0) {
-          const existingHard = existing?.trainingRecords.find(
-            (t) => t.skillType === "FACULTY_HARD" && isCoopHoursImportRecord(t)
-          );
-          if (!existingHard && s.hardSkillHours > 0) {
-            await prisma.trainingRecord.create({
-              data: {
-                studentId: studentRecord.id,
-                title: "ชั่วโมงเตรียมความพร้อม Hard Skill (นำเข้าจากระบบ Co-op)",
-                skillType: "FACULTY_HARD",
-                hours: s.hardSkillHours,
-                source: "STAFF_IMPORT",
-                status: "APPROVED",
-                reviewedById: req.session.user!.id,
-                reviewedAt: new Date(),
-              },
-            });
-            if (existing) changes.push(`Hard Skill (Co-op): 0 -> ${s.hardSkillHours} ชม.`);
-          } else if (existingHard && existingHard.hours !== s.hardSkillHours) {
-            await prisma.trainingRecord.update({
-              where: { id: existingHard.id },
-              data: {
-                hours: s.hardSkillHours,
-                status: "APPROVED",
-                reviewedById: req.session.user!.id,
-                reviewedAt: new Date(),
-              },
-            });
-            changes.push(`Hard Skill (Co-op): ${existingHard.hours} -> ${s.hardSkillHours} ชม.`);
+            changes.push(`${IMPORT_HOUR_CHANGE_LABEL[col.key]}: ${existingCoop.hours} -> ${hours} ชม.`);
           }
         }
 
@@ -2724,7 +2747,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
           if (a.kind === "create") {
             await prisma.trainingRecord.create({
               data: {
-                studentId: studentRecord.id,
+                studentId,
                 title: BASE_HOURS_TITLE[a.skillType],
                 skillType: BASE_RECORD_SKILL_TYPE[a.skillType],
                 hours: a.hours,
@@ -2732,7 +2755,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
                 academicYear: reportYear,
                 source: BASE_HOURS_SOURCE,
                 status: "APPROVED",
-                reviewedById: req.session.user!.id,
+                reviewedById: reviewerId,
                 reviewedAt: new Date(),
               },
             });
@@ -2740,7 +2763,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
           } else {
             await prisma.trainingRecord.update({
               where: { id: a.id },
-              data: { hours: a.hours, status: "APPROVED", academicYear: reportYear ?? undefined, reviewedById: req.session.user!.id, reviewedAt: new Date() },
+              data: { hours: a.hours, status: "APPROVED", academicYear: reportYear ?? undefined, reviewedById: reviewerId, reviewedAt: new Date() },
             });
             changes.push(`${BASE_HOURS_CHANGE_LABEL[a.skillType]}: ${a.from} -> ${a.hours} ชม.`);
           }
@@ -2752,7 +2775,7 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
           updatedCount++;
           updatedDetails.push({
             studentCode: studentCodeStr,
-            nameTh: s.nameTh || existing.nameTh,
+            nameTh: existing.nameTh || s.nameTh,
             changes,
           });
         } else {
@@ -2761,17 +2784,19 @@ router.post("/students/import-confirm", async (req: Request, res: Response) => {
 
         successCount++;
       } catch (rowErr: any) {
-        console.error(`Import student error for ${s.studentCode}:`, rowErr);
-        errors.push({ studentCode: s.studentCode, error: rowErr.message });
+        console.error(`Import student error for ${studentCodeStr}:`, rowErr);
+        errors.push({ studentCode: studentCodeStr, error: rowErr.message });
       }
     }
 
     res.json({
       success: true,
+      mode,
       importedCount: successCount,
       createdCount,
       updatedCount,
       unchangedCount,
+      notFoundCount,
       updatedDetails,
       failedCount: errors.length,
       errors: errors.slice(0, 10),

@@ -11,7 +11,7 @@ export interface ExtractedRowData {
   studentStatus: string;
   softSkillHours?: number | null;
   hardSkillHours?: number | null;
-  /** ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม): กิจกรรมมหาวิทยาลัย = Soft · กิจกรรมคณะ = Hard */
+  /** ชั่วโมงพื้นฐาน (รายงานสรุปชั่วโมงกิจกรรม): กิจกรรมมหาวิทยาลัย = Soft ม. · กิจกรรมคณะ = Soft คณะ (บันทึกเป็น FACULTY_HARD) */
   baseSoftHours?: number | null;
   baseHardHours?: number | null;
   /** คอลัมน์ "ปีการศึกษา" ของรายงาน (เก็บไว้อ้างอิงในรายการชั่วโมง) */

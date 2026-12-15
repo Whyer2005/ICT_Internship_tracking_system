@@ -1867,6 +1867,18 @@ window.addEventListener('app:data-updated', () => {
 // =========================================================================
 let currentImportStudents = [];
 let selectedImportFile = null;
+/** ผลจาก import-preview (รวม rowInfo ชั่วโมงเดิม → ใหม่ · columns · suggestedMode) */
+let currentImportPreview = null;
+/** 'full' = เพิ่ม/อัปเดตข้อมูลนิสิตทั้งหมด · 'hoursOnly' = อัปเดตเฉพาะชั่วโมงของนิสิตที่มีในระบบ (CR-052 · SCRUM-146) */
+let currentImportMode = 'full';
+let importChangedOnly = false;
+const IMPORT_HOUR_COLS = [
+  { key: 'baseSoft', label: 'Soft ม.' },
+  { key: 'baseFaculty', label: 'Soft คณะ' },
+  { key: 'coopSoft', label: 'Soft (Co-op)' },
+  { key: 'coopHard', label: 'Hard (Co-op)' },
+];
+const IMPORT_PREVIEW_LIMIT = 200;
 
 window.openImportModal = function() {
   const modal = document.getElementById('import-modal');
@@ -1885,8 +1897,13 @@ window.closeImportModal = function() {
 window.resetImportFile = function() {
   currentImportStudents = [];
   selectedImportFile = null;
+  currentImportPreview = null;
+  currentImportMode = 'full';
+  importChangedOnly = false;
   const fileInput = document.getElementById('import-file-input');
   if (fileInput) fileInput.value = '';
+  const changedOnlyInput = document.getElementById('import-changed-only');
+  if (changedOnlyInput) changedOnlyInput.checked = false;
 
   const uploadZone = document.getElementById('import-upload-zone');
   const fileWrap = document.getElementById('import-selected-file-wrap');
@@ -1964,74 +1981,15 @@ async function processImportFile(file) {
     }
 
     currentImportStudents = data.matchedStudents || [];
-    
-    // Render Stats
-    const totalEl = document.getElementById('import-stat-total');
-    const matchedEl = document.getElementById('import-stat-matched');
-    const skippedEl = document.getElementById('import-stat-skipped');
-    const acadYearEl = document.getElementById('import-stat-acad-year');
-    const previewCountEl = document.getElementById('import-preview-count');
-    const tbody = document.getElementById('import-preview-tbody');
+    currentImportPreview = data;
+    // ระบบเลือกโหมดให้: ไฟล์มีคอลัมน์ชั่วโมง → อัปเดตเฉพาะชั่วโมง (เจ้าหน้าที่เปลี่ยนเองได้)
+    currentImportMode = data.suggestedMode === 'hoursOnly' ? 'hoursOnly' : 'full';
+    importChangedOnly = false;
+    const changedOnlyInput = document.getElementById('import-changed-only');
+    if (changedOnlyInput) changedOnlyInput.checked = false;
 
-    if (totalEl) totalEl.textContent = data.summary.totalRows || 0;
-    if (matchedEl) matchedEl.textContent = data.summary.matchedCount || 0;
-    if (skippedEl) skippedEl.textContent = data.summary.skippedCount || 0;
-    if (acadYearEl) acadYearEl.textContent = data.summary.academicYear || '-';
-    if (previewCountEl) previewCountEl.textContent = currentImportStudents.length;
-
-    const newCountEl = document.getElementById('import-stat-new');
-    const updatedCountEl = document.getElementById('import-stat-updated');
-    const unchangedCountEl = document.getElementById('import-stat-unchanged');
-    if (newCountEl) newCountEl.textContent = data.summary.newCount ?? currentImportStudents.length;
-    if (updatedCountEl) updatedCountEl.textContent = data.summary.updateCount ?? 0;
-    if (unchangedCountEl) unchangedCountEl.textContent = data.summary.unchangedCount ?? 0;
-
-    // [REQ-03] Render Update Detection Box
-    const updateBox = document.getElementById('import-update-detection-box');
-    const updateListEl = document.getElementById('import-update-detection-list');
-    const updatePreviewList = data.updatePreview || [];
-    if (updateBox && updateListEl) {
-      if (updatePreviewList.length > 0) {
-        updateBox.style.display = 'block';
-        updateListEl.innerHTML = updatePreviewList.slice(0, 15).map(u => `
-          <div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px dashed #FDE68A;">
-            <span><strong>${u.studentCode}</strong> ${u.nameTh || ''}</span>
-            <span style="color:#B45309; font-weight:600;">${(u.changes || []).join(', ')}</span>
-          </div>
-        `).join('');
-      } else {
-        updateBox.style.display = 'none';
-        updateListEl.innerHTML = '';
-      }
-    }
-
-    // Render Preview Table Rows
-    if (tbody) {
-      if (currentImportStudents.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="padding:20px; text-align:center; color:#E11D48;">ไม่พบรายชื่อนิสิตสาขาวิศวกรรมซอฟต์แวร์ในไฟล์นี้ (ข้ามสาขาอื่น ${data.summary.skippedCount} คน)</td></tr>`;
-      } else {
-        const previewList = currentImportStudents.slice(0, 20);
-        tbody.innerHTML = previewList.map(s => `
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:6px 10px; font-weight:600; color:#1E293B;">${s.studentCode}</td>
-            <td style="padding:6px 10px; color:#334155;">${s.nameTh || '-'}</td>
-            <td style="padding:6px 10px; color:#4338CA; font-weight:600;">${s.major || 'วิศวกรรมซอฟต์แวร์'}</td>
-            <td style="padding:6px 10px; text-align:center;"><span style="background:#E0E7FF; color:#3730A3; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600;">ปี ${s.year}</span> • ${typeof s.gpa === 'number' ? s.gpa.toFixed(2) : '-'}</td>
-            <td style="padding:6px 10px; color:#059669; font-weight:600;">${(data.updatePreview || []).some(u => u.studentCode === s.studentCode) ? '<span style="color:#D97706;">🔄 อัปเดตข้อมูลเดิม</span>' : '✨ นิสิตใหม่ / คงเดิม'}</td>
-
-          </tr>
-        `).join('');
-      }
-    }
-
+    renderImportPreview();
     if (previewWrap) previewWrap.style.display = 'block';
-
-    if (currentImportStudents.length > 0 && btnConfirm) {
-      const btnText = document.getElementById('btn-confirm-import-text');
-      if (btnText) btnText.textContent = `ยืนยันนำเข้าข้อมูล (${currentImportStudents.length} คน)`;
-      btnConfirm.style.display = 'inline-flex';
-    }
-
   } catch (err) {
     console.error('Import preview error:', err);
     if (loading) loading.style.display = 'none';
@@ -2040,9 +1998,232 @@ async function processImportFile(file) {
   }
 }
 
+window.setImportMode = function(mode) {
+  if (!currentImportPreview) return;
+  const hasHours = IMPORT_HOUR_COLS.some(c => (currentImportPreview.columns || {})[c.key]);
+  if (mode === 'hoursOnly' && !hasHours) return;
+  currentImportMode = mode === 'hoursOnly' ? 'hoursOnly' : 'full';
+  renderImportPreview();
+};
+
+window.toggleImportChangedOnly = function(checked) {
+  importChangedOnly = Boolean(checked);
+  renderImportPreview();
+};
+
+function importStatCard(label, value, tone) {
+  const tones = {
+    slate: ['#F8FAFC', '#E2E8F0', '#64748B', '#334155'],
+    green: ['#F0FDF4', '#BBF7D0', '#166534', '#15803D'],
+    blue: ['#EFF6FF', '#BFDBFE', '#1E40AF', '#1D4ED8'],
+    amber: ['#FFFBEB', '#FDE68A', '#92400E', '#B45309'],
+    indigo: ['#EEF2FF', '#C7D2FE', '#3730A3', '#4338CA'],
+    gray: ['#F8FAFC', '#E2E8F0', '#64748B', '#94A3B8'],
+  };
+  const [bg, border, labelColor, valueColor] = tones[tone] || tones.slate;
+  return `<div style="padding:10px 12px; background:${bg}; border:1px solid ${border}; border-radius:12px; text-align:center;">
+    <div style="font-size:11px; color:${labelColor};">${label}</div>
+    <div style="font-size:18px; font-weight:800; color:${valueColor};">${value}</div>
+  </div>`;
+}
+
+function importModeButton(mode, title, sub, suggested, disabled) {
+  const active = currentImportMode === mode;
+  const border = active ? '#10B981' : '#E2E8F0';
+  const bg = active ? '#ECFDF5' : '#FFFFFF';
+  const icon = active ? 'radio_button_checked' : 'radio_button_unchecked';
+  return `<button type="button" ${disabled ? 'disabled' : ''} onclick="setImportMode('${mode}')"
+      style="flex:1; display:flex; align-items:flex-start; gap:8px; text-align:left; padding:10px 12px; border:2px solid ${border}; background:${bg}; border-radius:12px; cursor:${disabled ? 'not-allowed' : 'pointer'}; opacity:${disabled ? '0.5' : '1'};">
+    <span class="material-icons" style="font-size:18px; color:${active ? '#059669' : '#94A3B8'};">${icon}</span>
+    <span style="display:flex; flex-direction:column; gap:2px;">
+      <span style="font-size:12.5px; font-weight:700; color:#1E293B;">${title}${suggested ? ' <span style="font-size:10.5px; font-weight:700; color:#047857; background:#D1FAE5; padding:1px 7px; border-radius:9999px; margin-left:4px;">ระบบแนะนำ</span>' : ''}</span>
+      <span style="font-size:11px; color:#64748B;">${sub}</span>
+    </span>
+  </button>`;
+}
+
+function importHourCell(info, key, hoursOnly) {
+  const d = info && info.hours ? info.hours[key] : null;
+  if (!d) return '<span style="color:#CBD5E1;">-</span>';
+  if (!info.exists) {
+    return hoursOnly
+      ? `<span style="color:#CBD5E1;">${d.to}</span>`
+      : `<span style="color:#15803D; font-weight:600;">${d.to}</span>`;
+  }
+  if (d.changed) {
+    return `<span style="background:#FEF3C7; color:#92400E; padding:1px 7px; border-radius:6px; font-weight:700; white-space:nowrap;">${d.from} → ${d.to}</span>`;
+  }
+  return `<span style="color:#64748B;">${d.to}</span>`;
+}
+
+function importStatusCell(info, hoursOnly) {
+  const exists = Boolean(info && info.exists);
+  if (hoursOnly) {
+    if (!exists) return '<span style="color:#94A3B8;">⏭ ไม่พบในระบบ (ข้าม)</span>';
+    if (info.hoursChanged) return '<span style="color:#D97706;">🔄 อัปเดตชั่วโมง</span>';
+    return '<span style="color:#64748B; font-weight:500;">— ชั่วโมงเท่าเดิม</span>';
+  }
+  if (!exists) return '✨ นิสิตใหม่';
+  if (info.profileChanged || info.hoursChanged) return '<span style="color:#D97706;">🔄 อัปเดตข้อมูลเดิม</span>';
+  return '<span style="color:#64748B; font-weight:500;">— คงเดิม</span>';
+}
+
+/** อันดับการแสดง: คนที่มีการเปลี่ยนแปลงขึ้นก่อน → ไม่เปลี่ยน → (โหมดชั่วโมง) ไม่พบในระบบ */
+function importRowRank(info, hoursOnly) {
+  if (!info || !info.exists) return hoursOnly ? 3 : 1;
+  if (hoursOnly) return info.hoursChanged ? 0 : 2;
+  return info.profileChanged || info.hoursChanged ? 0 : 2;
+}
+
+function setImportConfirmButton() {
+  const btnConfirm = document.getElementById('btn-confirm-import');
+  if (!btnConfirm || !currentImportPreview) return;
+  const summary = currentImportPreview.summary || {};
+  let text;
+  let enabled;
+  if (currentImportMode === 'hoursOnly') {
+    const n = summary.hoursUpdateCount || 0;
+    enabled = n > 0;
+    text = enabled ? `อัปเดตชั่วโมง (${n} คน)` : 'ไม่มีชั่วโมงที่ต้องอัปเดต';
+  } else {
+    enabled = currentImportStudents.length > 0;
+    text = `ยืนยันนำเข้าข้อมูล (${currentImportStudents.length} คน)`;
+  }
+  btnConfirm.disabled = !enabled;
+  btnConfirm.style.opacity = enabled ? '1' : '0.6';
+  btnConfirm.style.cursor = enabled ? 'pointer' : 'not-allowed';
+  btnConfirm.innerHTML = `<span class="material-icons" style="font-size:16px;">${currentImportMode === 'hoursOnly' ? 'schedule' : 'check_circle'}</span> <span id="btn-confirm-import-text">${text}</span>`;
+  btnConfirm.style.display = currentImportStudents.length > 0 ? 'inline-flex' : 'none';
+}
+
+function renderImportPreview() {
+  const data = currentImportPreview;
+  if (!data) return;
+  const summary = data.summary || {};
+  const cols = data.columns || {};
+  const rowInfo = data.rowInfo || {};
+  const hourCols = IMPORT_HOUR_COLS.filter(c => cols[c.key]);
+  const hasHours = hourCols.length > 0;
+  const hoursOnly = currentImportMode === 'hoursOnly';
+
+  // 1. โหมดนำเข้า
+  const modeWrap = document.getElementById('import-mode-wrap');
+  if (modeWrap) {
+    modeWrap.innerHTML = `<div style="display:flex; gap:10px; flex-wrap:wrap;">
+      ${importModeButton('hoursOnly', 'อัปเดตเฉพาะชั่วโมง', hasHours ? 'เฉพาะนิสิตที่มีในระบบแล้ว · ไม่เพิ่มนิสิตใหม่ · ไม่แก้ชื่อ/สาขา/ชั้นปี/GPAX' : 'ไฟล์นี้ไม่มีคอลัมน์ชั่วโมง', data.suggestedMode === 'hoursOnly', !hasHours)}
+      ${importModeButton('full', 'นำเข้า / อัปเดตข้อมูลนิสิตทั้งหมด', 'เพิ่มนิสิตใหม่ + อัปเดตชื่อ สาขา ชั้นปี GPAX และชั่วโมงของนิสิตเดิม', data.suggestedMode === 'full', false)}
+    </div>`;
+  }
+
+  // 2. การ์ดสรุป
+  const statGrid = document.getElementById('import-stat-grid');
+  if (statGrid) {
+    statGrid.innerHTML = hoursOnly
+      ? [
+          importStatCard('อ่านพบในไฟล์', summary.totalRows || 0, 'slate'),
+          importStatCard('🔄 ชั่วโมงเปลี่ยน', summary.hoursUpdateCount || 0, 'amber'),
+          importStatCard('ชั่วโมงเท่าเดิม', summary.hoursUnchangedCount || 0, 'indigo'),
+          importStatCard('⏭ ไม่พบในระบบ (ข้าม)', summary.notFoundCount || 0, 'gray'),
+        ].join('')
+      : [
+          importStatCard('อ่านพบในไฟล์', summary.totalRows || 0, 'slate'),
+          importStatCard('✨ นิสิตใหม่', summary.newCount ?? currentImportStudents.length, 'green'),
+          importStatCard('🔄 อัปเดตข้อมูลเดิม', summary.updateCount || 0, 'blue'),
+          importStatCard(`คงเดิม / ปีการศึกษา ${summary.academicYear || '-'}`, summary.unchangedCount || 0, 'indigo'),
+        ].join('');
+  }
+
+  // 3. [REQ-03] Update Detection — โหมดชั่วโมงแสดงเฉพาะการเปลี่ยนชั่วโมง
+  const updateBox = document.getElementById('import-update-detection-box');
+  const updateListEl = document.getElementById('import-update-detection-list');
+  const updateList = (data.updatePreview || [])
+    .map(u => ({ ...u, shown: hoursOnly ? (u.hourChanges || []) : (u.changes || []) }))
+    .filter(u => u.shown.length > 0);
+  if (updateBox && updateListEl) {
+    if (updateList.length > 0) {
+      updateBox.style.display = 'block';
+      updateListEl.innerHTML = updateList.slice(0, 50).map(u => `
+        <div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px dashed #FDE68A;">
+          <span><strong>${escapeHtmlText(u.studentCode)}</strong> ${escapeHtmlText(u.nameTh || '')}</span>
+          <span style="color:#B45309; font-weight:600; text-align:right;">${u.shown.map(escapeHtmlText).join(', ')}</span>
+        </div>
+      `).join('');
+    } else {
+      updateBox.style.display = 'none';
+      updateListEl.innerHTML = '';
+    }
+  }
+
+  // 4. ตาราง
+  const changedOnlyWrap = document.getElementById('import-changed-only-wrap');
+  if (changedOnlyWrap) changedOnlyWrap.style.display = hasHours ? 'flex' : 'none';
+  const showChangedOnly = hasHours && importChangedOnly;
+  const note = document.getElementById('import-preview-note');
+  if (note) {
+    note.textContent = hoursOnly
+      ? '* อัปเดตเฉพาะชั่วโมง ไม่แก้ข้อมูลอื่นของนิสิต'
+      : '* ไม่ลบข้อมูลติดต่อและเอกสารเดิมของนิสิต';
+  }
+
+  const head = document.getElementById('import-preview-head');
+  if (head) {
+    const th = (label, align) => `<th style="padding:8px 10px; text-align:${align}; color:#475569; white-space:nowrap;">${label}</th>`;
+    head.innerHTML = [
+      th('รหัสนิสิต', 'left'),
+      th('ชื่อ - นามสกุล', 'left'),
+      th('สาขาวิชา', 'left'),
+      th(cols.gpa ? 'ชั้นปี / GPAX' : 'ชั้นปี', 'center'),
+      ...hourCols.map(c => th(c.label, 'center')),
+      th('สถานะการนำเข้า', 'left'),
+    ].join('');
+  }
+
+  const rows = currentImportStudents
+    .map((s, idx) => ({ s, idx, info: rowInfo[s.studentCode] }))
+    .filter(r => !showChangedOnly || (r.info && r.info.exists && r.info.hoursChanged))
+    .sort((a, b) => importRowRank(a.info, hoursOnly) - importRowRank(b.info, hoursOnly) || a.idx - b.idx);
+
+  const previewCountEl = document.getElementById('import-preview-count');
+  if (previewCountEl) previewCountEl.textContent = rows.length;
+
+  const tbody = document.getElementById('import-preview-tbody');
+  if (tbody) {
+    const colCount = 5 + hourCols.length;
+    if (currentImportStudents.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${colCount}" style="padding:20px; text-align:center; color:#E11D48;">ไม่พบรายชื่อนิสิตที่ตรงสาขาในไฟล์นี้ (ข้าม ${summary.skippedCount || 0} แถว)</td></tr>`;
+    } else if (rows.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${colCount}" style="padding:20px; text-align:center; color:#64748B;">ไม่มีนิสิตที่ชั่วโมงเปลี่ยน</td></tr>`;
+    } else {
+      const shown = rows.slice(0, IMPORT_PREVIEW_LIMIT);
+      tbody.innerHTML = shown.map(({ s, info }) => {
+        const skipped = hoursOnly && !(info && info.exists);
+        const gpaText = cols.gpa ? ` • ${typeof s.gpa === 'number' ? s.gpa.toFixed(2) : '-'}` : '';
+        return `
+        <tr style="border-bottom:1px solid #F1F5F9;${skipped ? ' opacity:0.55;' : ''}">
+          <td style="padding:6px 10px; font-weight:600; color:#1E293B;">${escapeHtmlText(s.studentCode)}</td>
+          <td style="padding:6px 10px; color:#334155;">${escapeHtmlText(s.nameTh || '-')}</td>
+          <td style="padding:6px 10px; color:#4338CA; font-weight:600;">${escapeHtmlText(s.major || '-')}</td>
+          <td style="padding:6px 10px; text-align:center; white-space:nowrap;"><span style="background:#E0E7FF; color:#3730A3; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600;">ปี ${escapeHtmlText(s.year)}</span>${gpaText}</td>
+          ${hourCols.map(c => `<td style="padding:6px 10px; text-align:center;">${importHourCell(info, c.key, hoursOnly)}</td>`).join('')}
+          <td style="padding:6px 10px; color:#059669; font-weight:600; white-space:nowrap;">${importStatusCell(info, hoursOnly)}</td>
+        </tr>`;
+      }).join('') + (rows.length > shown.length
+        ? `<tr><td colspan="${colCount}" style="padding:8px 10px; text-align:center; color:#64748B; font-size:11.5px;">แสดง ${shown.length} จาก ${rows.length} คน (คนที่มีการเปลี่ยนแปลงแสดงก่อน)</td></tr>`
+        : '');
+    }
+  }
+
+  setImportConfirmButton();
+}
+
 window.confirmImport = async function() {
-  if (!currentImportStudents || currentImportStudents.length === 0) {
-    alert('ไม่มีข้อมูลนิสิตที่ต้องนำเข้า');
+  if (!selectedImportFile || !currentImportPreview) {
+    alert('กรุณาเลือกไฟล์ก่อน');
+    return;
+  }
+  const hoursOnly = currentImportMode === 'hoursOnly';
+  if (hoursOnly ? !((currentImportPreview.summary || {}).hoursUpdateCount > 0) : currentImportStudents.length === 0) {
+    alert(hoursOnly ? 'ไม่มีชั่วโมงที่ต้องอัปเดต' : 'ไม่มีข้อมูลนิสิตที่ต้องนำเข้า');
     return;
   }
 
@@ -2053,38 +2234,36 @@ window.confirmImport = async function() {
     btnConfirm.innerHTML = '<span class="inline-block animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></span> กำลังบันทึก...';
   }
 
+  // ส่งไฟล์เดิมซ้ำ (multipart) — express.json() จำกัด 100kb ไฟล์หลายร้อยแถวส่งเป็น JSON ไม่ผ่าน
+  const formData = new FormData();
+  formData.append('file', selectedImportFile);
+  formData.append('mode', currentImportMode);
+
   try {
     const res = await fetch('/api/admin/students/import-confirm', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ students: currentImportStudents })
+      body: formData
     });
 
     const data = await res.json();
     if (data.success) {
-      const updateSummaryMsg = data.updatedCount > 0
-        ? `\n🔄 [REQ-03] อัปเดตข้อมูลนิสิตเดิม ${data.updatedCount} คน (นิสิตใหม่ ${data.newCount || 0} คน, ข้อมูลคงเดิม ${data.unchangedCount || 0} คน)`
-        : '';
-      alert(`✅ นำเข้ารายชื่อนิสิตสำเร็จ ${data.importedCount} คน` + updateSummaryMsg + (data.failedCount > 0 ? ` (ไม่สำเร็จ ${data.failedCount} คน)` : ''));
+      const failedMsg = data.failedCount > 0 ? `\n⚠️ ไม่สำเร็จ ${data.failedCount} คน` : '';
+      if (hoursOnly) {
+        alert(`✅ อัปเดตชั่วโมงสำเร็จ ${data.updatedCount || 0} คน\nชั่วโมงเท่าเดิม ${data.unchangedCount || 0} คน · ไม่พบในระบบ (ข้าม) ${data.notFoundCount || 0} คน` + failedMsg);
+      } else {
+        alert(`✅ นำเข้ารายชื่อนิสิตสำเร็จ ${data.importedCount} คน\nนิสิตใหม่ ${data.createdCount || 0} คน · อัปเดตข้อมูลเดิม ${data.updatedCount || 0} คน · คงเดิม ${data.unchangedCount || 0} คน` + failedMsg);
+      }
       closeImportModal();
       loadStudents();
       initAdminDashboard();
     } else {
       alert('เกิดข้อผิดพลาด: ' + (data.message || 'บันทึกไม่สำเร็จ'));
-      if (btnConfirm) {
-        btnConfirm.disabled = false;
-        btnConfirm.style.opacity = '1';
-        btnConfirm.innerHTML = `<span class="material-icons" style="font-size:16px;">check_circle</span> ยืนยันนำเข้าข้อมูล (${currentImportStudents.length} คน)`;
-      }
+      setImportConfirmButton();
     }
   } catch (err) {
     console.error('Import confirm error:', err);
     alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
-    if (btnConfirm) {
-      btnConfirm.disabled = false;
-      btnConfirm.style.opacity = '1';
-      btnConfirm.innerHTML = `<span class="material-icons" style="font-size:16px;">check_circle</span> ยืนยันนำเข้าข้อมูล (${currentImportStudents.length} คน)`;
-    }
+    setImportConfirmButton();
   }
 };
 
