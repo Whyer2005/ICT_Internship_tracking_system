@@ -440,7 +440,8 @@ updateStageWithDetails(currentStepIdx, data);
           <td class="bg-white py-2 px-3 border border-[#777] text-center font-medium">${idx + 1}</td>
           <td class="bg-white py-2 px-3 border border-[#777]" title="${escapeDashHtml(rec.title)}">${escapeDashHtml(rec.title)}</td>
           <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'SOFT' ? rec.hours : '-'}</td>
-          <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'HARD' ? rec.hours : rec.skillType === 'FACULTY_HARD' ? `${rec.hours} <small>(คณะ)</small>` : '-'}</td>
+          <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'FACULTY_HARD' ? rec.hours : '-'}</td>
+          <td class="bg-white py-2 px-3 border border-[#777] text-center">${rec.skillType === 'HARD' ? rec.hours : '-'}</td>
           <td class="bg-white py-2 px-2 border border-[#777] text-center">${statusPill(rec)}</td>
         `;
         tbody.appendChild(tr);
@@ -458,7 +459,10 @@ updateStageWithDetails(currentStepIdx, data);
       }
 
       document.getElementById('total-soft').textContent = data.trainings.totalSoft || 0;
-      document.getElementById('total-hard').textContent = (data.trainings.totalHard || 0) + (data.trainings.totalFacultyHard || 0);
+      // Soft skill ของคณะ (skillType FACULTY_HARD) แยกช่องของตัวเอง — ไม่รวมกับ Hard แล้ว
+      const totalFacultyEl = document.getElementById('total-faculty');
+      if (totalFacultyEl) totalFacultyEl.textContent = data.trainings.totalFacultyHard || 0;
+      document.getElementById('total-hard').textContent = data.trainings.totalHard || 0;
     }
 
     // สรุปผลชั่วโมงอบรมรวม (จาก server: trainings.status) ข้างเกณฑ์ผ่าน
