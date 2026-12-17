@@ -19,6 +19,7 @@ import {
   ymd,
 } from "../utils/internshipWindows";
 import { uploadToCloudinary } from "../utils/cloudinary";
+import { activeChecklistCompanies, needsCompanyChoice } from "../utils/multiCompany";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
@@ -591,7 +592,9 @@ async function getStudentCoopContext(userId: number) {
 
   const active = student.coopApplications.find((a) => isActiveCoopApplication(a.status)) || null;
   const history = student.coopApplications.filter((a) => !isActiveCoopApplication(a.status));
-  const internshipCompany = student.companies.find((c) => c.checklistStatus === "PENDING" || c.checklistStatus === "APPROVED") || null;
+  // เลือกได้ทางเดียว: ล็อกสหกิจเมื่อยื่นสถานประกอบการ "จริง" แล้ว = เหลือบริษัท (รอผล/อนุมัติ) แห่งเดียว
+  // ยื่น Checklist ไว้หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง -> ยังสมัครสหกิจได้ (BR-30)
+  const internshipCompany = needsCompanyChoice(student.companies) ? null : activeChecklistCompanies(student.companies)[0] || null;
 
   const reasons: string[] = [];
   if (student.isDropped) reasons.push("คุณถูกดรอปจากรายวิชา — ติดต่อเจ้าหน้าที่");

@@ -156,11 +156,64 @@
     return postings.filter((p) => p.status === 'OPEN' && p.positions.length);
   }
 
+  const COOP_FORM_CSS = `<style>
+    #coop-apply-form .cf-step { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#1E1B4B; margin:0 0 10px; }
+    #coop-apply-form .cf-step-no { width:22px; height:22px; border-radius:999px; background:#4F46E5; color:#fff; font-size:12px; display:inline-flex; align-items:center; justify-content:center; }
+    #coop-apply-form .cf-label { font-size:12.5px; font-weight:700; color:#334155; margin-bottom:5px; display:block; }
+    #coop-apply-form .cf-req { color:#DC2626; }
+    #coop-apply-form .cf-doc { border:1px solid #E2E8F0; background:#fff; border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+    #coop-apply-form .cf-doc-head { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#1E293B; }
+    #coop-apply-form .cf-doc-head .material-icons { font-size:20px; color:#4F46E5; }
+    #coop-apply-form .cf-tag { margin-left:auto; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; }
+    #coop-apply-form .cf-tag-req { background:#FEF2F2; color:#B91C1C; }
+    #coop-apply-form .cf-tag-opt { background:#F1F5F9; color:#64748B; }
+    #coop-apply-form .cf-drop { display:flex; align-items:center; gap:10px; min-height:64px; padding:10px 12px; border:1.5px dashed #C7D2FE; border-radius:12px; background:#F8FAFF; cursor:pointer; transition:background .15s, border-color .15s; }
+    #coop-apply-form .cf-drop:hover, #coop-apply-form .cf-drop.is-over { background:#EEF2FF; border-color:#6366F1; }
+    #coop-apply-form .cf-file { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none; }
+    #coop-apply-form .cf-drop { position:relative; }
+    #coop-apply-form .cf-drop:focus-within { outline:2px solid #6366F1; outline-offset:2px; }
+    #coop-apply-form .cf-drop.has-file { border-style:solid; border-color:#86EFAC; background:#F0FDF4; }
+    #coop-apply-form .cf-drop > .material-icons { font-size:26px; color:#6366F1; flex-shrink:0; }
+    #coop-apply-form .cf-drop.has-file > .material-icons { color:#16A34A; }
+    #coop-apply-form .cf-drop-text { min-width:0; flex:1; }
+    #coop-apply-form .cf-drop-title { display:block; font-size:12.5px; font-weight:700; color:#312E81; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #coop-apply-form .cf-drop.has-file .cf-drop-title { color:#166534; }
+    #coop-apply-form .cf-drop-hint { display:block; font-size:11.5px; color:#64748B; }
+    #coop-apply-form .cf-drop-clear { display:none; border:0; background:transparent; color:#64748B; cursor:pointer; padding:2px; border-radius:8px; }
+    #coop-apply-form .cf-drop.has-file .cf-drop-clear { display:inline-flex; }
+    #coop-apply-form .cf-drop-clear:hover { background:#DCFCE7; color:#991B1B; }
+    #coop-apply-form .cf-opt { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border:1px solid #E2E8F0; border-radius:10px; font-size:12.5px; color:#334155; cursor:pointer; }
+    #coop-apply-form .cf-opt:has(input:checked) { border-color:#6366F1; background:#EEF2FF; }
+    #coop-apply-form .cf-opt input { margin-top:2px; accent-color:#4F46E5; }
+    #coop-apply-form .cf-opt a { word-break:break-all; }
+  </style>`;
+
+  function dropHtml(id: string, hidden = false): string {
+    return `<label class="cf-drop" for="${id}" data-drop="${id}" ${hidden ? 'style="display:none;"' : ''}>
+      <span class="material-icons">upload_file</span>
+      <span class="cf-drop-text">
+        <span class="cf-drop-title">คลิกหรือลากไฟล์มาวาง</span>
+        <span class="cf-drop-hint">PDF / JPG / PNG ไม่เกิน 10 MB</span>
+      </span>
+      <button type="button" class="cf-drop-clear" data-clear="${id}" title="ลบไฟล์"><span class="material-icons" style="font-size:18px;">close</span></button>
+      <input type="file" id="${id}" accept=".pdf,.jpg,.jpeg,.png" class="cf-file" />
+    </label>`;
+  }
+
   function formHtml(): string {
-    const label = (t: string, req = false) => `<div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px;">${t}${req ? ' <span style="color:#DC2626;">*</span>' : ''}</div>`;
+    const label = (t: string, req = false) => `<span class="cf-label">${t}${req ? ' <span class="cf-req">*</span>' : ''}</span>`;
     const input = 'class="input-field" style="margin:0; width:100%; font-size:13px;"';
-    return `<form id="coop-apply-form" novalidate style="border:1px solid #C7D2FE; background:#F8FAFF; border-radius:14px; padding:14px 16px;">
-      <div style="font-size:14px; font-weight:800; color:#1E1B4B; margin-bottom:10px;">สมัครสหกิจศึกษา</div>
+    const tag = (req: boolean) => req ? '<span class="cf-tag cf-tag-req">จำเป็น</span>' : '<span class="cf-tag cf-tag-opt">ไม่บังคับ</span>';
+    return `${COOP_FORM_CSS}<form id="coop-apply-form" novalidate style="border:1px solid #C7D2FE; background:linear-gradient(180deg,#F5F7FF 0%,#FFFFFF 120px); border-radius:16px; padding:16px 18px;">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px;">
+        <span class="material-icons" style="width:40px; height:40px; border-radius:12px; background:#4F46E5; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:22px;">work</span>
+        <div>
+          <div style="font-size:15px; font-weight:800; color:#1E1B4B;">สมัครสหกิจศึกษา</div>
+          <div style="font-size:12px; color:#64748B;">เลือกตำแหน่งที่ต้องการ แนบเอกสาร แล้วกดส่งใบสมัคร (สมัครได้ทีละ 1 ที่)</div>
+        </div>
+      </div>
+
+      <div class="cf-step"><span class="cf-step-no">1</span>เลือกตำแหน่งที่สมัคร</div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px 14px;">
         <label>${label('บริษัท', true)}
           <select id="coop-apply-posting" ${input}>
@@ -178,29 +231,78 @@
           </select></label>` : ''}
       </div>
 
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px 14px; margin-top:14px;">
-        <div>${label('Resume', true)}
-          ${apply.cv ? `<label style="display:flex; gap:6px; align-items:center; font-size:12.5px; cursor:pointer;">
-              <input type="radio" name="coop-resume-source" value="cv" checked /> ใช้ Resume (CV) ที่อัปโหลดไว้ · ${fileLink(apply.cv.url, apply.cv.name)}</label>
-            <label style="display:flex; gap:6px; align-items:center; font-size:12.5px; cursor:pointer; margin-top:4px;">
-              <input type="radio" name="coop-resume-source" value="upload" /> อัปโหลดไฟล์ใหม่</label>` : '<input type="hidden" name="coop-resume-source" value="upload" />'}
-          <input type="file" id="coop-apply-resume" accept=".pdf,.jpg,.jpeg,.png" style="margin-top:6px; font-size:12.5px; ${apply.cv ? 'display:none;' : ''}" />
+      <div class="cf-step" style="margin-top:18px;"><span class="cf-step-no">2</span>เอกสารแนบ</div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
+        <div class="cf-doc">
+          <div class="cf-doc-head"><span class="material-icons">description</span>Resume (CV)${tag(true)}</div>
+          ${apply.cv ? `<label class="cf-opt"><input type="radio" name="coop-resume-source" value="cv" checked />
+              <span>ใช้ Resume ที่อัปโหลดไว้<br />${fileLink(apply.cv.url, apply.cv.name)}</span></label>
+            <label class="cf-opt"><input type="radio" name="coop-resume-source" value="upload" /><span>อัปโหลดไฟล์ใหม่</span></label>`
+            : '<input type="hidden" name="coop-resume-source" value="upload" />'}
+          ${dropHtml('coop-apply-resume', Boolean(apply.cv))}
         </div>
-        <div>${label('Transcript (ใบแสดงผลการเรียน)', true)}
-          <input type="file" id="coop-apply-transcript" accept=".pdf,.jpg,.jpeg,.png" style="font-size:12.5px;" />
+        <div class="cf-doc">
+          <div class="cf-doc-head"><span class="material-icons">school</span>Transcript (ใบแสดงผลการเรียน)${tag(true)}</div>
+          ${dropHtml('coop-apply-transcript')}
         </div>
-        <div>${label('Portfolio (ไม่บังคับ)')}
-          <input type="file" id="coop-apply-portfolio" accept=".pdf,.jpg,.jpeg,.png" style="font-size:12.5px;" />
-          <input type="url" id="coop-apply-portfolio-link" ${input.replace('style="', 'style="margin-top:6px !important; ')} placeholder="หรือวางลิงก์ เช่น GitHub / Behance / Google Drive" />
+        <div class="cf-doc">
+          <div class="cf-doc-head"><span class="material-icons">collections_bookmark</span>Portfolio${tag(false)}</div>
+          ${dropHtml('coop-apply-portfolio')}
+          <div style="display:flex; align-items:center; gap:8px; font-size:11.5px; color:#94A3B8;"><span style="flex:1; height:1px; background:#E2E8F0;"></span>หรือ<span style="flex:1; height:1px; background:#E2E8F0;"></span></div>
+          <input type="url" id="coop-apply-portfolio-link" ${input} placeholder="วางลิงก์ เช่น GitHub / Behance / Google Drive" />
         </div>
       </div>
-      <div style="font-size:11.5px; color:#64748B; margin-top:8px;">ไฟล์ PDF / JPG / PNG ไม่เกิน 10 MB ต่อไฟล์ · ระบบจะรวม Resume → Transcript → Portfolio เป็น PDF ไฟล์เดียวให้เจ้าหน้าที่ส่งบริษัท</div>
-      ${student.gpaxBelowMin && student.gpa !== null ? `<div style="margin-top:10px; padding:9px 12px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; font-size:12.5px; color:#92400E;">⚠️ GPAX ของคุณ (${student.gpa.toFixed(2)}) ต่ำกว่าเกณฑ์สหกิจศึกษา (${student.minGpax.toFixed(2)}) — ยังสมัครได้ แต่โอกาสผ่านการคัดเลือกอาจลดลง</div>` : ''}
-      <div id="coop-apply-error" role="alert" style="display:none; margin-top:10px; padding:9px 12px; background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; color:#991B1B; font-size:12.5px;"></div>
-      <div style="display:flex; justify-content:flex-end; margin-top:12px;">
+      ${student.gpaxBelowMin && student.gpa !== null ? `<div style="margin-top:12px; padding:9px 12px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; font-size:12.5px; color:#92400E;">⚠️ GPAX ของคุณ (${student.gpa.toFixed(2)}) ต่ำกว่าเกณฑ์สหกิจศึกษา (${student.minGpax.toFixed(2)}) — ยังสมัครได้ แต่โอกาสผ่านการคัดเลือกอาจลดลง</div>` : ''}
+      <div id="coop-apply-error" role="alert" style="display:none; margin-top:12px; padding:9px 12px; background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; color:#991B1B; font-size:12.5px;"></div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; padding-top:14px; border-top:1px solid #E2E8F0;">
+        <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; color:#64748B; flex:1; min-width:240px;">
+          <span class="material-icons" style="font-size:16px; color:#94A3B8;">merge_type</span>
+          ระบบจะรวม Resume → Transcript → Portfolio เป็น PDF ไฟล์เดียวให้เจ้าหน้าที่ส่งบริษัท
+        </div>
         <button type="submit" id="coop-apply-submit" class="btn btn-primary btn-md"><span class="material-icons">send</span> ส่งใบสมัคร</button>
       </div>
     </form>`;
+  }
+
+  function fmtSize(n: number): string {
+    return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  }
+
+  // แสดงชื่อไฟล์/ขนาดในกล่องอัปโหลด · ลากไฟล์มาวางได้ · ปุ่ม x ล้างไฟล์
+  function bindDropzones(form: HTMLElement) {
+    form.querySelectorAll<HTMLElement>('.cf-drop').forEach((zone) => {
+      const input = zone.querySelector('input[type="file"]') as HTMLInputElement;
+      const title = zone.querySelector('.cf-drop-title') as HTMLElement;
+      const hint = zone.querySelector('.cf-drop-hint') as HTMLElement;
+      const icon = zone.querySelector(':scope > .material-icons') as HTMLElement;
+      const sync = () => {
+        const f = input.files?.[0];
+        zone.classList.toggle('has-file', Boolean(f));
+        icon.textContent = f ? 'check_circle' : 'upload_file';
+        title.textContent = f ? f.name : 'คลิกหรือลากไฟล์มาวาง';
+        title.title = f ? f.name : '';
+        hint.textContent = f ? `${fmtSize(f.size)} · คลิกเพื่อเปลี่ยนไฟล์` : 'PDF / JPG / PNG ไม่เกิน 10 MB';
+      };
+      input.addEventListener('change', sync);
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('is-over'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('is-over'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.classList.remove('is-over');
+        const files = (e as DragEvent).dataTransfer?.files;
+        if (!files?.length) return;
+        const dt = new DataTransfer();
+        dt.items.add(files[0]);
+        input.files = dt.files;
+        sync();
+      });
+      zone.querySelector('.cf-drop-clear')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = '';
+        sync();
+      });
+    });
   }
 
   function historyHtml(): string {
@@ -260,9 +362,11 @@
     form.querySelectorAll('input[name="coop-resume-source"]').forEach((r: Element) =>
       r.addEventListener('change', () => {
         const upload = (form.querySelector('input[name="coop-resume-source"]:checked') as HTMLInputElement | null)?.value === 'upload';
-        $('coop-apply-resume').style.display = upload ? '' : 'none';
+        const zone = form.querySelector('[data-drop="coop-apply-resume"]') as HTMLElement | null;
+        if (zone) zone.style.display = upload ? '' : 'none';
       })
     );
+    bindDropzones(form);
     form.addEventListener('submit', submitApplication);
   }
 

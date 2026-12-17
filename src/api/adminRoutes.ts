@@ -77,7 +77,7 @@ import {
   TRAINING_SKILL_LABEL,
   hoursSummaryOf,
 } from "../utils/trainingHours";
-import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { COOP_FINAL_STATUSES, coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { companySummaryFiltersFromQuery, loadCompanySummary } from "../utils/companySummaryDb";
 import { REVIEW_RECENT_DAYS, buildTrainingQueue, countStudentsWithPendingTraining } from "../utils/reviewQueue";
@@ -4286,9 +4286,23 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
     const students = (
       await prisma.student.findMany({
         where: { id: { in: ids } },
-        include: { companies: true, placement: true, internshipWindow: true },
+        include: {
+          companies: true,
+          placement: true,
+          internshipWindow: true,
+          coopApplications: { where: { status: { notIn: COOP_FINAL_STATUSES } }, select: { companyName: true } },
+        },
       })
     ).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+
+    // เลือกได้ทางเดียว: นิสิตที่มีใบสมัครสหกิจค้างอยู่ ออกหนังสือขอความอนุเคราะห์แบบฝึกงานไม่ได้
+    const coopBusy = students.filter((s) => s.coopApplications.length > 0);
+    if (coopBusy.length > 0) {
+      const names = coopBusy
+        .map((s) => `${s.nameTh} (${s.studentCode}) — สมัครสหกิจ "${s.coopApplications[0].companyName}" อยู่`)
+        .join("\n");
+      return res.status(400).json({ success: false, message: `ออกหนังสือให้นิสิตต่อไปนี้ไม่ได้:\n${names}` });
+    }
 
     // ฉบับใหม่ออกได้เฉพาะนิสิตที่ยังไม่มีหนังสือ (คนที่ออกแล้วอยู่ในฉบับเดิม — กันการล้างสถานะแบบตอบรับโดยไม่ตั้งใจ)
     const ineligible = findIneligibleForLetter(state, ids, "REQUEST");

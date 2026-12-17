@@ -1466,6 +1466,18 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
       });
     }
 
+    // เลือกได้ทางเดียว: มีใบสมัครสหกิจที่ยังไม่จบ -> เลือกบริษัทฝึกงานที่ยื่นจริงไม่ได้
+    const activeCoop = await prisma.coopApplication.findFirst({
+      where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
+      select: { companyName: true },
+    });
+    if (activeCoop) {
+      return res.status(400).json({
+        success: false,
+        message: `คุณสมัครสหกิจศึกษา "${activeCoop.companyName}" อยู่ (เลือกได้ทางเดียว: ฝึกงาน หรือ สหกิจ) — ถ้าไม่ผ่านการคัดเลือกหรือยกเลิกใบสมัครแล้ว จึงจะเลือกบริษัทฝึกงานที่ยื่นจริงได้`,
+      });
+    }
+
     const state = loadSuperAdminState();
     const wfKey = String(student.id);
     if (state.docWorkflowMap[wfKey]?.requestLetterIssued) {
@@ -2103,6 +2115,18 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         message: "กรุณาเลือกบริษัทที่ยื่นจริงก่อน (แท็บ Checklist สถานประกอบการ)",
+      });
+    }
+
+    // เลือกได้ทางเดียว: สมัครสหกิจไว้ตอนยังมีหลายบริษัท แล้วเหลือบริษัทเดียว -> ยังเดินขั้นฝึกงานไม่ได้จนกว่าใบสหกิจจะจบ
+    const activeCoop = await prisma.coopApplication.findFirst({
+      where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
+      select: { companyName: true },
+    });
+    if (activeCoop) {
+      return res.status(400).json({
+        success: false,
+        message: `คุณสมัครสหกิจศึกษา "${activeCoop.companyName}" อยู่ (เลือกได้ทางเดียว) — ถ้าไม่ผ่านการคัดเลือกหรือยกเลิกใบสมัครแล้ว จึงจะอัปเดตสถานะการยื่นได้`,
       });
     }
 
