@@ -1,5 +1,6 @@
 // @ts-nocheck
-// checklist.js - หน้า Checklist บริษัทที่สนใจยื่นฝึกงาน (นโยบายใหม่: ยื่นได้ทีละ 1 บริษัท + Auto-suggest Master Data + ข้อมูลออกหนังสือราชการ + Archive)
+// checklist.js - หน้า Checklist บริษัทที่สนใจยื่นฝึกงาน (ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท + Auto-suggest Master Data + ข้อมูลออกหนังสือราชการ + Archive)
+// URL: /checklist (บริษัทล่าสุดที่ยังไม่ถูกปฏิเสธ) · /checklist?companyId=<id> (ดู/แก้บริษัทนั้น) · /checklist?new=1 (ยื่นบริษัทเพิ่ม)
 
 let templateSections = [];
 let companiesData = [];
@@ -11,6 +12,13 @@ let isNotInterningStudent = false;
 let notInterningReasonText = '';
 // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
 let infoEditUnlockedIds: number[] = [];
+// ยื่น Checklist ได้หลายบริษัท (src/utils/multiCompany.ts) — ข้อมูลจาก GET /api/student/companies
+let canAddCompanyFlag = false;
+let addCompanyBlockText = '';
+let companiesCount = 0;
+let allCompaniesList = [];
+let lastCompData: any = {};
+let checklistFormDirty = false; // แก้ฟอร์มแล้วยังไม่บันทึก (เตือนก่อนสลับบริษัท)
 
 // ตำแหน่งงานมาตรฐาน จัดกลุ่มตามสายงาน — ต้นทาง: src/utils/jobPositions.ts (หน้าเพจฝังมาใน <script id="job-positions-data">)
 const POSITION_GROUPS: Array<{ label: string; items: Array<{ name: string; keywords?: string }> }> = (() => {
@@ -507,6 +515,8 @@ async function loadData() {
     }
 
     currentPlacementData = compData.placement || null;
+    canAddCompanyFlag = Boolean(compData.canAddCompany);
+    addCompanyBlockText = compData.addCompanyBlockReason || '';
     infoEditUnlockedIds = Array.isArray(compData.infoEditUnlockedCompanyIds) ? compData.infoEditUnlockedCompanyIds : [];
     renderInternshipWindowBox(compData);
 
@@ -532,7 +542,7 @@ async function loadData() {
               <span style="font-weight:800; color:#1E1B4B; font-size:13.5px;">รอบที่ ${idx + 1}: ${escapeHtml(a.companyName)}</span>
               <span style="font-size:12px; color:#475569; margin-left:8px;">ตำแหน่ง: ${escapeHtml(a.position || 'นิสิตฝึกงาน')}</span>
               <span style="background:#FEE2E2; color:#991B1B; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:8px;">
-                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
+                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : a.reason === 'CANCELLED' ? '✗ ปิดคำขอ (เลือกยื่นบริษัทอื่น)' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
               </span>
               <div style="font-size:12px; color:#64748B; margin-top:3px;">
                 เหตุผล: ${escapeHtml(a.note || '-')}
@@ -616,37 +626,19 @@ async function loadData() {
       }
     }
 
-    if (compData.success && compData.companies && compData.companies.length > 0) {
-      companiesData = compData.companies.slice(0, 1); // บังคับแสดง/ยื่นทีละ 1 บริษัทตามนโยบายใหม่
-      companiesData.forEach((comp, idx) => {
-        renderCompanyCard(comp, idx);
-      });
-      // หากบริษัทปัจจุบันถูกอาจารย์ที่ปรึกษา REJECTED ให้แสดงปุ่มปลดล็อกยื่นบริษัทใหม่
-      const currentComp = companiesData[0];
-      const addBtn = document.getElementById('add-company-btn');
-      if (addBtn && currentComp && currentComp.checklistStatus === 'REJECTED' && !isDroppedStudent) {
-        addBtn.style.display = 'inline-flex';
-      }
-
-      // หากอาจารย์ที่ปรึกษาอนุมัติ Checklist แล้ว ล็อคปุ่มบันทึกและแสดงสถานะ
-      const saveBtn = document.getElementById('save-all-btn') as HTMLButtonElement | null;
-      const infoEditAllowed = currentComp && infoEditUnlockedIds.includes(currentComp.id);
-      if (currentComp && currentComp.checklistStatus === 'APPROVED' && saveBtn && infoEditAllowed && !isDroppedStudent) {
-        saveBtn.innerHTML = '<span class="material-icons text-2xl">save</span> <span>บันทึกการแก้ไขข้อมูลบริษัท/ผู้ติดต่อ</span>';
-      } else if (currentComp && currentComp.checklistStatus === 'APPROVED' && saveBtn) {
-        saveBtn.disabled = true;
-        saveBtn.style.opacity = '0.85';
-        saveBtn.style.cursor = 'default';
-        saveBtn.style.background = '#10B981';
-        saveBtn.innerHTML = '<span class="material-icons text-2xl">verified</span> <span>อาจารย์ที่ปรึกษาอนุมัติ Checklist แล้ว (ปิดการแก้ไขข้อมูล)</span>';
-      }
-    } else {
-      if (!isDroppedStudent) {
-        addNewCompanyCard('');
-      } else {
-        container.innerHTML = '<div class="text-center text-gray-500 py-10 font-medium">ไม่มีข้อมูล Checklist บริษัทเดิมที่บันทึกไว้</div>';
-      }
+    const allCompanies = compData.success && Array.isArray(compData.companies) ? compData.companies : [];
+    companiesCount = allCompanies.length;
+    const params = new URLSearchParams(window.location.search);
+    const wantNew = params.get('new') === '1' && !isDroppedStudent;
+    const wantId = Number(params.get('companyId')) || 0;
+    // ยื่นบริษัทเพิ่มไม่ได้ → แจ้งเหตุผลแล้วแสดงบริษัทเดิม
+    if (wantNew && allCompanies.length > 0 && !canAddCompanyFlag) {
+      alert('⚠️ ' + (addCompanyBlockText || 'ยังยื่น Checklist บริษัทเพิ่มไม่ได้'));
     }
+    allCompaniesList = allCompanies;
+    lastCompData = compData;
+    // บริษัทที่แสดง: ?companyId → บริษัทนั้น / ไม่ระบุ → บริษัทล่าสุดที่ยังไม่ถูกปฏิเสธ (ไม่มี → ล่าสุด)
+    showChecklistCompany(wantNew && canAddCompanyFlag ? 'new' : wantId);
   } catch (err) {
     console.error('Error loading checklist data:', err);
     document.getElementById('companies-container').innerHTML = '<div class="text-center text-red-500 font-medium">เกิดข้อผิดพลาดในการโหลดข้อมูล</div>';
@@ -902,7 +894,8 @@ function renderCompanyCard(comp, index) {
     ? `<span style="background:#FEF3C7; color:#92400E; font-size:12px; font-weight:700; padding:4px 12px; border-radius:999px;">⏳ รออาจารย์ที่ปรึกษาตรวจสอบ</span>`
     : '';
 
-  const plc = currentPlacementData || {};
+  // ข้อมูลบริษัท/ผู้ติดต่อแยกต่อบริษัท (comp.info) · ฟอร์มใหม่ตอนยังไม่มีบริษัทเลย → ใช้ placement เดิม (ถ้ามี)
+  const plc = comp.id ? (comp.info || {}) : (companiesCount === 0 ? (currentPlacementData || {}) : {});
   const currentPos = plc.position && plc.position !== 'OTHER' ? plc.position : '';
 
   card.innerHTML = `
@@ -1073,7 +1066,7 @@ document.getElementById('add-company-btn').addEventListener('click', async () =>
       alert('⚠️ ' + (data.message || 'เก็บเข้าประวัติไม่สำเร็จ'));
       return;
     }
-    window.location.reload();
+    window.location.href = '/checklist?new=1';
   } catch (err) {
     console.error('Error archiving rejected company:', err);
     alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -1251,8 +1244,6 @@ function renderInternshipWindowBox(compData) {
     </div>`;
 }
 
-loadData();
-
 window.selectAllInSection = function(compIndex: number, sectionId: number) {
   const card = document.getElementById(`company-card-${compIndex}`);
   if (!card) return;
@@ -1296,3 +1287,146 @@ renderCompanyCard = function(comp: any, index: number) {
 
 loadData();
 
+
+
+// =====================================================================
+// แถบเลือกบริษัท: ยื่น Checklist ได้หลายบริษัท (แสดง/แก้ไขทีละ 1 บริษัท) + ปุ่มยื่นบริษัทเพิ่ม
+// =====================================================================
+const CKL_SWITCH_STATUS = {
+  APPROVED: { text: 'อนุมัติแล้ว', bg: '#DCFCE7', fg: '#166534' },
+  REJECTED: { text: 'ไม่อนุมัติ', bg: '#FEE2E2', fg: '#991B1B' },
+  PENDING: { text: 'รอตรวจ', bg: '#FEF3C7', fg: '#92400E' },
+};
+
+function setSubmitButtonLabel(text) {
+  const saveBtn = document.getElementById('save-all-btn');
+  if (saveBtn && !saveBtn.disabled) {
+    saveBtn.innerHTML = `<span class="material-icons text-2xl">check_circle</span> <span>${escapeHtml(text)}</span>`;
+  }
+}
+
+function renderCompanySwitcher(companies, shownId, compData) {
+  const box = document.getElementById('company-switcher');
+  if (!box) return;
+  const canAdd = canAddCompanyFlag && !isDroppedStudent;
+  // บริษัทเดียวและยื่นเพิ่มไม่ได้ → ไม่ต้องมีแถบ
+  if (companies.length === 0 || (companies.length === 1 && !canAdd)) {
+    box.style.display = 'none';
+    return;
+  }
+  const chips = companies.map((c) => {
+    const st = CKL_SWITCH_STATUS[c.checklistStatus] || CKL_SWITCH_STATUS.PENDING;
+    const active = c.id === shownId;
+    const chosen = compData.chosenCompanyId === c.id;
+    return `
+      <a href="/checklist?companyId=${c.id}" onclick="return window.switchChecklistCompany(${c.id})" aria-current="${active ? 'true' : 'false'}"
+         style="display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:10px; text-decoration:none;
+                border:1.5px solid ${active ? '#4338CA' : '#E2E8F0'}; background:${active ? '#EEF2FF' : '#FFFFFF'}; color:#1E1B4B; font-size:13px; font-weight:${active ? 800 : 600};">
+        <span class="material-icons" style="font-size:18px; color:${active ? '#4338CA' : '#94A3B8'};">business</span>
+        <span style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</span>
+        ${chosen ? '<span style="background:#4338CA; color:#fff; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">ยื่นจริง</span>' : ''}
+        <span style="background:${st.bg}; color:${st.fg}; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">${st.text}</span>
+      </a>`;
+  }).join('');
+  const isNewForm = shownId === null;
+  const addBtn = canAdd
+    ? `<a href="/checklist?new=1" onclick="return window.switchChecklistCompany('new')" style="display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:10px; text-decoration:none;
+          border:1.5px dashed ${isNewForm ? '#16A34A' : '#86EFAC'}; background:${isNewForm ? '#F0FDF4' : '#FFFFFF'}; color:#166534; font-size:13px; font-weight:700;">
+         <span class="material-icons" style="font-size:18px;">add_circle</span>ยื่นบริษัทเพิ่ม
+       </a>`
+    : '';
+  const note = compData.needsCompanyChoice
+    ? 'ยื่นหลายบริษัทอยู่ — เมื่ออาจารย์อนุมัติแล้ว ให้เลือกบริษัทที่ยื่นจริง 1 แห่งที่หน้า "สถานะทั้งหมด" (บริษัทอื่นจะถูกปิดคำขอ)'
+    : !canAdd && addCompanyBlockText
+    ? addCompanyBlockText
+    : `ยื่น Checklist ที่รอผล/อนุมัติแล้วได้พร้อมกันไม่เกิน ${compData.maxActiveCompanies || 5} บริษัท`;
+  box.style.display = 'block';
+  box.innerHTML = `
+    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:16px; padding:14px 18px; margin-bottom:16px;">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+        <span class="material-icons" style="color:#4338CA; font-size:20px;">apartment</span>
+        <span style="font-size:14px; font-weight:800; color:#1E1B4B;">บริษัทที่ยื่น Checklist (${companies.length} แห่ง)</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">${chips}${addBtn}</div>
+      <p style="margin:10px 0 0; font-size:12px; color:#64748B; display:flex; gap:6px; align-items:flex-start;">
+        <span class="material-icons" style="font-size:16px;">info</span><span>${escapeHtml(note)}</span>
+      </p>
+    </div>`;
+}
+
+const DEFAULT_SUBMIT_LABEL = 'ยืนยันและส่งให้อาจารย์ที่ปรึกษาตรวจสอบ';
+
+// แสดงบริษัทในฟอร์ม (สลับบริษัทในหน้าเดิม ไม่โหลดหน้าใหม่) — target: id บริษัท / 'new' = ฟอร์มยื่นบริษัทเพิ่ม / 0 = ค่าเริ่มต้น
+function showChecklistCompany(target) {
+  const all = allCompaniesList || [];
+  const container = document.getElementById('companies-container');
+  if (!container) return;
+  const activeList = all.filter(c => c.checklistStatus !== 'REJECTED');
+  const shownComp = target === 'new'
+    ? null
+    : all.find(c => c.id === Number(target))
+      || activeList[activeList.length - 1]
+      || all[all.length - 1]
+      || null;
+
+  container.innerHTML = '';
+  companiesData = [];
+  checklistFormDirty = false;
+  renderCompanySwitcher(all, shownComp ? shownComp.id : null, lastCompData);
+
+  // คืนค่าปุ่มก่อน แล้วค่อยตั้งตามบริษัทที่แสดง
+  const addBtn = document.getElementById('add-company-btn');
+  if (addBtn) addBtn.style.display = 'none';
+  const saveBtn = document.getElementById('save-all-btn') as HTMLButtonElement | null;
+  if (saveBtn && !isDroppedStudent) {
+    saveBtn.disabled = false;
+    saveBtn.style.opacity = '';
+    saveBtn.style.cursor = '';
+    saveBtn.style.background = '';
+    saveBtn.innerHTML = `<span class="material-icons text-2xl">check_circle</span> <span>${DEFAULT_SUBMIT_LABEL}</span>`;
+  }
+
+  if (shownComp) {
+    companiesData = [shownComp];
+    renderCompanyCard(shownComp, 0);
+    // บริษัทที่ถูกอาจารย์ที่ปรึกษา REJECTED → ปุ่มปลดล็อกยื่นบริษัทใหม่
+    if (addBtn && shownComp.checklistStatus === 'REJECTED' && !isDroppedStudent) {
+      addBtn.style.display = 'inline-flex';
+    }
+    // อาจารย์ที่ปรึกษาอนุมัติแล้ว → ล็อกปุ่มบันทึก (ยกเว้นได้รับอนุญาตแก้ข้อมูลบริษัท/ผู้ติดต่อ)
+    const infoEditAllowed = infoEditUnlockedIds.includes(shownComp.id);
+    if (shownComp.checklistStatus === 'APPROVED' && saveBtn && infoEditAllowed && !isDroppedStudent) {
+      saveBtn.innerHTML = '<span class="material-icons text-2xl">save</span> <span>บันทึกการแก้ไขข้อมูลบริษัท/ผู้ติดต่อ</span>';
+    } else if (shownComp.checklistStatus === 'APPROVED' && saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.style.opacity = '0.85';
+      saveBtn.style.cursor = 'default';
+      saveBtn.style.background = '#10B981';
+      saveBtn.innerHTML = '<span class="material-icons text-2xl">verified</span> <span>อาจารย์ที่ปรึกษาอนุมัติ Checklist แล้ว (ปิดการแก้ไขข้อมูล)</span>';
+    }
+  } else if (!isDroppedStudent) {
+    addNewCompanyCard('');
+    if (all.length > 0) setSubmitButtonLabel('ยื่น Checklist บริษัทนี้เพิ่ม (ส่งให้อาจารย์ที่ปรึกษาตรวจสอบ)');
+  } else {
+    container.innerHTML = '<div class="text-center text-gray-500 py-10 font-medium">ไม่มีข้อมูล Checklist บริษัทเดิมที่บันทึกไว้</div>';
+  }
+}
+
+// คลิกแถบบริษัท → สลับในหน้าเดิม + อัปเดต URL (ปุ่มย้อนกลับของเบราว์เซอร์ใช้ได้)
+window.switchChecklistCompany = function(target) {
+  if (checklistFormDirty && !confirm('มีข้อมูลที่แก้ไขแต่ยังไม่บันทึก ต้องการสลับบริษัทหรือไม่? (ข้อมูลที่แก้จะหายไป)')) return false;
+  const url = target === 'new' ? '/checklist?new=1' : `/checklist?companyId=${target}`;
+  history.pushState({ checklistTarget: target }, '', url);
+  showChecklistCompany(target);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  return false;
+};
+
+window.addEventListener('popstate', () => {
+  const params = new URLSearchParams(window.location.search);
+  showChecklistCompany(params.get('new') === '1' && canAddCompanyFlag ? 'new' : Number(params.get('companyId')) || 0);
+});
+
+// แก้ฟอร์มแล้ว → เตือนก่อนสลับบริษัท
+document.getElementById('companies-container')?.addEventListener('input', () => { checklistFormDirty = true; });
+document.getElementById('companies-container')?.addEventListener('change', () => { checklistFormDirty = true; });

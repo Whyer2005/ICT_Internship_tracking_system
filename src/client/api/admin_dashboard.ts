@@ -6599,6 +6599,8 @@ window.renderDocumentQueueTable = function() {
     const escapedComp = (d.companyName || '').replace(/'/g, "\\'");
     const checklistBadge = d.checklistStatus === 'APPROVED'
       ? `<span style="background:#DCFCE7; color:#166534; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">✓ ที่ปรึกษาอนุมัติ</span>`
+      : d.checklistStatus === 'AWAITING_CHOICE'
+      ? `<span style="background:#E0E7FF; color:#3730A3; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">⏳ รอนิสิตเลือกบริษัทที่ยื่นจริง</span>`
       : d.checklistStatus === 'PENDING'
       ? `<span style="background:#FEF3C7; color:#B45309; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">⏳ รอที่ปรึกษาตรวจ</span>`
       : `<span style="background:#F1F5F9; color:#64748B; padding:2px 8px; border-radius:999px; font-size:11px;">ยังไม่ยื่น</span>`;
@@ -6627,6 +6629,8 @@ window.renderDocumentQueueTable = function() {
           ${studentRowCancelButtonHtml(d)}
         </div>
       `;
+    } else if (d.checklistStatus === 'AWAITING_CHOICE') {
+      reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">นิสิตยื่น Checklist หลายบริษัท — รอเลือกบริษัทที่ยื่นจริงก่อน</span>`;
     } else if (d.checklistStatus !== 'APPROVED') {
       reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">รอ อ.ที่ปรึกษาอนุมัติ Checklist ก่อน</span>`;
     } else {
@@ -7087,7 +7091,7 @@ function renderArchiveHistoryTable() {
       <td style="font-weight:700; color:#991B1B;">${a.companyName}</td>
       <td>
         <span style="background:#FEE2E2; color:#991B1B; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">
-          ${a.reason === 'COMPANY_REJECTED' ? 'บริษัทปฏิเสธในใบตอบรับ' : 'ที่ปรึกษาไม่อนุมัติ Checklist'}
+          ${a.reason === 'COMPANY_REJECTED' ? 'บริษัทปฏิเสธในใบตอบรับ' : a.reason === 'CANCELLED' ? 'นิสิตปิดคำขอ (เลือกยื่นบริษัทอื่น)' : 'ที่ปรึกษาไม่อนุมัติ Checklist'}
         </span>
       </td>
       <td style="font-size:12px; color:#475569;">${a.note || '-'}</td>

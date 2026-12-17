@@ -5,7 +5,7 @@ import PageShell from "./PageShell";
 import { trainingRulesDataScript } from "../../utils/trainingHours";
 import { jobPositionsDataScript } from "../../utils/jobPositions";
 
-const PAGE_TITLE = "แบบสำรวจสถานประกอบการ (Checklist ยื่นทีละ 1 บริษัท) - คณะ ICT ม.พะเยา";
+const PAGE_TITLE = "แบบสำรวจสถานประกอบการ (Checklist สถานประกอบการ) - คณะ ICT ม.พะเยา";
 const PAGE_STYLES: string[] = [
   `
     .company-card {
@@ -107,7 +107,7 @@ ${trainingRulesDataScript()}
   <!-- Main Content -->
   <main class="main-content max-w-[1200px] mx-auto py-8 px-4">
 
-    <!-- Top Box Header (นโยบายใหม่: ยื่นได้ทีละ 1 บริษัท + Auto-suggest Master Data + Archive) -->
+    <!-- Top Box Header (ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท + Auto-suggest Master Data + Archive) -->
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-6">
       <div class="flex items-center justify-between flex-wrap gap-4">
         <div class="flex items-start gap-3.5">
@@ -117,11 +117,11 @@ ${trainingRulesDataScript()}
           <div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <h1 class="text-xl font-bold text-slate-900" style="margin:0;">แบบสำรวจสถานประกอบการที่ต้องการยื่นฝึกงาน (Company Checklist)</h1>
-              <span style="background:#EEF2FF; color:#4338CA; border:1px solid #C7D2FE; font-size:11.5px; font-weight:700; padding:2px 10px; border-radius:999px;">ยื่นขอฝึกงานได้ทีละ 1 แห่ง</span>
+              <span style="background:#EEF2FF; color:#4338CA; border:1px solid #C7D2FE; font-size:11.5px; font-weight:700; padding:2px 10px; border-radius:999px;">ยื่น Checklist ได้หลายบริษัท · ยื่นจริงได้ 1 แห่ง</span>
               <span style="background:#ECFDF5; color:#065F46; border:1px solid #A7F3D0; font-size:11.5px; font-weight:700; padding:2px 10px; border-radius:999px;">มี Auto-suggest จากฐานข้อมูลบริษัทกลาง</span>
             </div>
             <p class="text-xs text-slate-500 mt-1" style="margin-bottom:0;">
-              นโยบายคณะ ICT: นิสิตยื่นขอฝึกงานได้ทีละ 1 แห่งให้อาจารย์ที่ปรึกษาพิจารณาอนุมัติก่อนออกหนังสือขอความอนุเคราะห์ (หากอาจารย์ไม่อนุมัติ หรือบริษัทปฏิเสธ ระบบจะปลดล็อกให้ยื่นบริษัทแห่งใหม่และเก็บข้อมูลเดิมใน Archive)
+              ยื่น Checklist ให้อาจารย์ที่ปรึกษาพิจารณาได้หลายบริษัทพร้อมกัน (ไม่เกิน 5 แห่ง) เมื่ออนุมัติแล้วให้เลือกบริษัทที่จะยื่นจริง 1 แห่งเพื่อออกหนังสือขอความอนุเคราะห์ — บริษัทอื่นจะถูกปิดคำขอและเก็บไว้ในประวัติ
             </p>
           </div>
         </div>
@@ -155,7 +155,10 @@ ${trainingRulesDataScript()}
       <option value="พิษณุโลก"></option>
     </datalist>
 
-    <!-- Container สำหรับใส่กล่องบริษัทปัจจุบัน (ทีละ 1 แห่ง) -->
+    <!-- แถบเลือกบริษัทที่ยื่น Checklist แล้ว (ยื่นได้หลายบริษัท) -->
+    <div id="company-switcher" style="display:none;"></div>
+
+    <!-- Container สำหรับใส่กล่องบริษัทที่เลือกดู/แก้ไข (ทีละ 1 แห่ง) -->
     <div id="companies-container">
       <div class="text-center py-10 text-gray-500 font-medium" id="loading-spinner">กำลังโหลดแบบฟอร์ม Checklist...</div>
     </div>

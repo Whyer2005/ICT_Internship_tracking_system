@@ -54,6 +54,16 @@ import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
 import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
+import {
+  CompanyInfo,
+  MAX_ACTIVE_CHECKLIST_COMPANIES,
+  activeChecklistCompanies,
+  chosenCompanyId,
+  companyInfoFor,
+  needsCompanyChoice,
+  placementIsFor,
+  withCompanyInfo,
+} from "../utils/multiCompany";
 
 const router = express.Router();
 
@@ -1186,11 +1196,21 @@ router.get("/companies", async (req: Request, res: Response) => {
       openWindows: excludeUsedWindows(eligibilityRaw.openWindows, getRoundStateFor(student)),
     };
 
+    const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
+    const addBlockReason = addCompanyBlockReason(state, student, companies);
+
     res.json({
       success: true,
-      companies,
+      // info = ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัท (ยื่น Checklist ได้หลายบริษัท — src/utils/multiCompany.ts)
+      companies: withCompanyInfo(companies, state.companyInfoById, student.placement),
       masterCompanies,
       archivedCompanies,
+      // ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท
+      needsCompanyChoice: needsCompanyChoice(companies),
+      chosenCompanyId: chosenId,
+      canAddCompany: !addBlockReason,
+      addCompanyBlockReason: addBlockReason,
+      maxActiveCompanies: MAX_ACTIVE_CHECKLIST_COMPANIES,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
       infoEditUnlockedCompanyIds: companies
         .filter((c) => state.companyInfoEditUnlocks?.[String(c.id)])
@@ -1227,16 +1247,29 @@ async function archiveRejectedChecklistCompany(
   student: StudentWithRelations,
   companyId: number
 ) {
+  return archiveChecklistCompany(state, student, companyId, "ADVISOR_REJECTED");
+}
+
+// เก็บ Checklist บริษัทเข้า Archive แล้วลบออกจากรายการปัจจุบัน
+// ADVISOR_REJECTED = อาจารย์ที่ปรึกษาไม่อนุมัติ (ต้องเป็น REJECTED) · CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น
+async function archiveChecklistCompany(
+  state: ReturnType<typeof loadSuperAdminState>,
+  student: StudentWithRelations,
+  companyId: number,
+  reason: "ADVISOR_REJECTED" | "CANCELLED",
+  cancelNote = ""
+) {
   const company = await prisma.company.findFirst({
     where: { id: companyId, studentId: student.id },
     include: { answers: { include: { checklistItem: true } } },
   });
-  if (!company || company.checklistStatus !== "REJECTED") return false;
+  if (!company) return false;
+  if (reason === "ADVISOR_REJECTED" && company.checklistStatus !== "REJECTED") return false;
 
-  // ข้อมูลบริษัท/ผู้ติดต่อถูกเก็บไว้ใน InternshipPlacement ตอนบันทึก Checklist
+  // ข้อมูลบริษัท/ผู้ติดต่อ: state.companyInfoById (หลายบริษัท) หรือ InternshipPlacement (ข้อมูลเก่า)
   const p = student.placement;
-  const placementMatches = Boolean(p && (!p.companyNameTh || p.companyNameTh === company.name));
-  const info = placementMatches ? p : null;
+  const placementMatches = Boolean(p && placementIsFor(p, company));
+  const info = companyInfoFor(state.companyInfoById, company, p);
 
   state.archivedApplications.unshift({
     id: `ARCH-${Date.now().toString().slice(-6)}-${company.id}`,
@@ -1251,8 +1284,11 @@ async function archiveRejectedChecklistCompany(
     contactPersonName: info?.contactPersonName || "-",
     phone: info?.companyPhone1 || "-",
     email: info?.companyEmail || "-",
-    reason: "ADVISOR_REJECTED",
-    note: company.checklistNote || "อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist (ปลดล็อกให้ยื่นบริษัทใหม่)",
+    reason,
+    note:
+      reason === "CANCELLED"
+        ? cancelNote || "นิสิตปิดคำขอนี้"
+        : company.checklistNote || "อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist (ปลดล็อกให้ยื่นบริษัทใหม่)",
     answers: company.answers.map((a) => ({
       itemId: a.checklistItemId,
       description: a.checklistItem?.description || "",
@@ -1265,8 +1301,25 @@ async function archiveRejectedChecklistCompany(
   await prisma.companyChecklistAnswer.deleteMany({ where: { companyId: company.id } });
   await prisma.companySubmission.deleteMany({ where: { companyId: company.id } });
   await prisma.company.delete({ where: { id: company.id } });
+  delete state.companyInfoById?.[String(company.id)];
+  delete state.companyInfoEditUnlocks?.[String(company.id)];
 
   if (p && placementMatches) {
+    // ยังมีบริษัทอื่นที่รอผล/อนุมัติอยู่ (ยื่นหลายบริษัท) → ย้าย Placement ไปบริษัทนั้นแทนการล้างทิ้ง
+    const next = await prisma.company.findFirst({
+      where: { studentId: student.id, checklistStatus: { not: "REJECTED" } },
+      orderBy: { createdAt: "asc" },
+    });
+    const nextInfo = next ? state.companyInfoById?.[String(next.id)] : null;
+    if (next && nextInfo) {
+      await prisma.internshipPlacement.update({
+        where: { id: p.id },
+        data: { ...nextInfo, companyId: next.id, companyNameTh: next.name, status: "PENDING", note: null, reviewedById: null, reviewedAt: null },
+      });
+      p.companyId = next.id;
+      p.companyNameTh = next.name;
+      return true;
+    }
     await prisma.internshipPlacement.update({
       where: { id: p.id },
       data: {
@@ -1279,10 +1332,85 @@ async function archiveRejectedChecklistCompany(
         companyPhone1: null,
         companyPhone2: null,
         companyEmail: null,
+        companyId: null,
+        latitude: null,
+        longitude: null,
       },
     });
+    p.companyId = null;
+    p.companyNameTh = null;
   }
   return true;
+}
+
+// เหตุผลที่ยื่น Checklist บริษัทเพิ่มไม่ได้ (null = ยื่นเพิ่มได้)
+function addCompanyBlockReason(
+  state: ReturnType<typeof loadSuperAdminState>,
+  student: { id: number },
+  companies: Array<{ id: number; name: string; checklistStatus: string }>
+): string | null {
+  const active = activeChecklistCompanies(companies);
+  const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
+  if (chosenId) {
+    const chosen = active.find((c) => c.id === chosenId);
+    return `คุณเลือกยื่นจริงกับ "${chosen?.name || "บริษัทที่เลือก"}" แล้ว จึงยื่น Checklist บริษัทอื่นเพิ่มไม่ได้ (หากบริษัทปฏิเสธ ระบบจะปลดล็อกให้ยื่นบริษัทใหม่)`;
+  }
+  if (active.length > 0 && state.docWorkflowMap[String(student.id)]?.requestLetterIssued) {
+    return "ออกหนังสือขอความอนุเคราะห์ให้บริษัทปัจจุบันแล้ว จึงยื่น Checklist บริษัทอื่นเพิ่มไม่ได้";
+  }
+  if (active.length >= MAX_ACTIVE_CHECKLIST_COMPANIES) {
+    return `ยื่น Checklist ที่รอผล/อนุมัติแล้วได้พร้อมกันไม่เกิน ${MAX_ACTIVE_CHECKLIST_COMPANIES} บริษัท`;
+  }
+  return null;
+}
+
+// คิวงานเอกสารราชการของนิสิต เริ่มใหม่สำหรับบริษัทนี้ (ยังไม่ออกหนังสือ)
+function resetDocWorkflowFor(
+  state: ReturnType<typeof loadSuperAdminState>,
+  student: { id: number; studentCode: string },
+  companyName: string
+) {
+  state.docWorkflowMap[String(student.id)] = {
+    studentId: student.id,
+    studentCode: student.studentCode,
+    companyName,
+    interviewDate: "2026-02-15",
+    requestLetterIssued: false,
+    requestLetterDocNo: "",
+    requestLetterDate: "",
+    companyResponseStatus: "NOT_SENT",
+    companyResponseFileName: "",
+    companyResponseFileUrl: "",
+    companyResponseUploadedAt: "",
+    companyResponseSubmittedByStudent: false,
+    companyResponseOcr: undefined,
+    advisorAcceptanceStatus: "NONE",
+    dispatchLetterIssued: false,
+    isLocked: false,
+  };
+}
+
+function cleanCoords(latitude: unknown, longitude: unknown): { latitude: number | null; longitude: number | null } {
+  const c = parseCoords(latitude, longitude);
+  return {
+    latitude: typeof c.latitude === "number" ? c.latitude : null,
+    longitude: typeof c.longitude === "number" ? c.longitude : null,
+  };
+}
+
+function cleanCompanyInfo(body: any): CompanyInfo {
+  const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  return {
+    position: str(body?.position, 200),
+    contactPersonName: str(body?.contactPersonName, 200),
+    contactPersonPosition: str(body?.contactPersonPosition, 200),
+    companyAddress: str(body?.companyAddress, 1000),
+    province: str(body?.province, 100),
+    companyPhone1: str(body?.companyPhone1, 50),
+    companyPhone2: str(body?.companyPhone2, 50),
+    companyEmail: str(body?.companyEmail, 200),
+    ...cleanCoords(body?.latitude, body?.longitude),
+  };
 }
 
 // นิสิตกด "ยื่นบริษัทใหม่" หลังอาจารย์ที่ปรึกษาไม่อนุมัติ Checklist → เก็บบริษัทเดิมเข้า Archive ทันที
@@ -1309,6 +1437,112 @@ router.post("/companies/:id/archive", async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error("POST /api/student/companies/:id/archive error:", err);
     res.status(500).json({ success: false, message: "เก็บเข้าประวัติไม่สำเร็จ: " + err.message });
+  }
+});
+
+// นิสิตเลือกบริษัทที่ "ยื่นจริง" (ต้องอนุมัติ Checklist แล้ว) → ปิดคำขอบริษัทอื่นทั้งหมด (เก็บเข้าประวัติ)
+// เหลือบริษัทเดียว → ขั้นตอนหนังสือขอความอนุเคราะห์/แบบตอบรับ/ส่งตัว ทำงานแบบเดิม
+router.post("/companies/:id/choose", async (req: Request, res: Response) => {
+  try {
+    const student = await getStudentByUserId(req.session.user!.id);
+    if (!student) {
+      return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
+    }
+    if (student.isDropped) {
+      return res.status(403).json({ success: false, message: "บัญชีอยู่ในสถานะดรอป ไม่สามารถเลือกบริษัทได้" });
+    }
+    if (student.notInterning) {
+      return res.status(403).json({ success: false, message: NOT_INTERNING_SUBMIT_BLOCK_MESSAGE });
+    }
+    const companyId = parseInt(req.params.id as string, 10);
+    const chosen = (student.companies || []).find((c) => c.id === companyId);
+    if (!chosen) {
+      return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้" });
+    }
+    if (chosen.checklistStatus !== "APPROVED") {
+      return res.status(400).json({
+        success: false,
+        message: "เลือกยื่นจริงได้เฉพาะบริษัทที่อาจารย์ที่ปรึกษาอนุมัติ Checklist แล้ว",
+      });
+    }
+
+    const state = loadSuperAdminState();
+    const wfKey = String(student.id);
+    if (state.docWorkflowMap[wfKey]?.requestLetterIssued) {
+      return res.status(400).json({
+        success: false,
+        message: "ออกหนังสือขอความอนุเคราะห์แล้ว จึงเปลี่ยนบริษัทที่ยื่นจริงไม่ได้",
+      });
+    }
+
+    // อ่านข้อมูลบริษัทที่เลือกก่อนปิดบริษัทอื่น (การปิดจะล้าง Placement ถ้าเป็นของบริษัทนั้น)
+    const info = companyInfoFor(state.companyInfoById, chosen, student.placement);
+    const samePlacement = Boolean(student.placement && placementIsFor(student.placement, chosen));
+
+    // ปิดคำขอบริษัทอื่นทั้งหมด (รอผล/อนุมัติ/ไม่อนุมัติ) → ประวัติการยื่นบริษัท
+    const others = (student.companies || []).filter((c) => c.id !== chosen.id);
+    for (const other of others) {
+      await archiveChecklistCompany(
+        state,
+        student,
+        other.id,
+        other.checklistStatus === "REJECTED" ? "ADVISOR_REJECTED" : "CANCELLED",
+        `นิสิตเลือกยื่นจริงกับ "${chosen.name}" จึงปิดคำขอนี้`
+      );
+    }
+
+    // Placement + คิวเอกสาร = บริษัทที่เลือก
+    const placementData = {
+      companyId: chosen.id,
+      companyNameTh: chosen.name,
+      position: info?.position || student.placement?.position || null,
+      contactPersonName: info?.contactPersonName || null,
+      contactPersonPosition: info?.contactPersonPosition || null,
+      companyAddress: info?.companyAddress || null,
+      province: info?.province || null,
+      companyPhone1: info?.companyPhone1 || null,
+      companyPhone2: info?.companyPhone2 || null,
+      companyEmail: info?.companyEmail || null,
+      latitude: info?.latitude ?? null,
+      longitude: info?.longitude ?? null,
+    };
+    if (student.placement) {
+      await prisma.internshipPlacement.update({
+        where: { id: student.placement.id },
+        // เปลี่ยนเป็นบริษัทอื่น → สถานที่ฝึกต้องให้อาจารย์ประจำวิชาพิจารณาใหม่
+        data: samePlacement ? placementData : { ...placementData, status: "PENDING", note: null, reviewedById: null, reviewedAt: null },
+      });
+    } else {
+      await prisma.internshipPlacement.create({ data: { studentId: student.id, ...placementData, status: "PENDING" } });
+    }
+    const wf = state.docWorkflowMap[wfKey];
+    if (wf) wf.companyName = chosen.name;
+    else resetDocWorkflowFor(state, student, chosen.name);
+
+    state.companyChoiceByStudent = state.companyChoiceByStudent || {};
+    state.companyChoiceByStudent[wfKey] = { companyId: chosen.id, chosenAt: new Date().toISOString() };
+    saveSuperAdminState(state);
+
+    if (others.length > 0) {
+      await notifyAdvisorsOfStudents([student.id], (s) => ({
+        type: "CHECKLIST_COMPANY_CHOSEN",
+        category: "approval",
+        priority: "LOW",
+        title: `${s.nameTh} เลือกยื่นจริงกับ ${chosen.name}`,
+        message: `ปิดคำขอ Checklist บริษัทอื่น ${others.length} แห่ง`,
+        link: `/advisor-checklist-review?studentId=${s.id}&companyId=${chosen.id}`,
+        entityType: "Company",
+        entityId: chosen.id,
+      }));
+    }
+
+    res.json({
+      success: true,
+      message: `เลือก "${chosen.name}" เป็นบริษัทที่ยื่นจริงแล้ว${others.length ? ` (ปิดคำขอบริษัทอื่น ${others.length} แห่ง)` : ""}`,
+    });
+  } catch (err: any) {
+    console.error("POST /api/student/companies/:id/choose error:", err);
+    res.status(500).json({ success: false, message: "เลือกบริษัทไม่สำเร็จ: " + err.message });
   }
 });
 
@@ -1374,28 +1608,16 @@ router.post("/companies", async (req: Request, res: Response) => {
       });
     }
 
-    // [นโยบายใหม่ ข้อ 4] บังคับให้นิสิตยื่นขอฝึกงานได้ทีละ 1 แห่ง
-    // หากบริษัทเดิมไม่ผ่าน (REJECTED) จะถูกย้ายเข้า Archive อัตโนมัติแล้วปลดล็อกให้ยื่นแห่งใหม่ได้
+    // ยื่น Checklist ได้หลายบริษัทพร้อมกัน (ไม่เกิน MAX_ACTIVE_CHECKLIST_COMPANIES) แต่ยื่นจริงได้ 1 บริษัท
+    // ยื่นเพิ่มไม่ได้เมื่อเลือกบริษัทที่ยื่นจริงแล้ว หรือออกหนังสือขอความอนุเคราะห์แล้ว (src/utils/multiCompany.ts)
+    // หากบริษัทเดิมไม่ผ่าน (REJECTED) จะถูกย้ายเข้า Archive อัตโนมัติ
     const existingCompanies = await prisma.company.findMany({
       where: { studentId: student.id },
     });
 
-    const activePendingOrApproved = existingCompanies.filter(
-      (c) => c.checklistStatus === "PENDING" || c.checklistStatus === "APPROVED"
-    );
-
-    if (activePendingOrApproved.length >= 1) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "นโยบายคณะ ICT: บังคับให้นิสิตยื่นขอฝึกงานได้ทีละ 1 แห่งเท่านั้น (หากอาจารย์ที่ปรึกษาไม่อนุมัติ หรือบริษัทปฏิเสธ ระบบจึงจะปลดล็อกให้ยื่นบริษัทแห่งใหม่ได้)",
-      });
-    }
-
-    // หากมีบริษัทที่ถูก REJECTED ค้างอยู่ ให้ย้ายเข้า Archive แบบย่อและเคลียร์เพื่อให้ยื่นบริษัทใหม่ได้
-    const rejectedCompanies = existingCompanies.filter((c) => c.checklistStatus === "REJECTED");
-    for (const rej of rejectedCompanies) {
-      await archiveRejectedChecklistCompany(state, student, rej.id);
+    const blockReason = addCompanyBlockReason(state, student, existingCompanies);
+    if (blockReason) {
+      return res.status(400).json({ success: false, message: blockReason });
     }
 
     const {
@@ -1418,6 +1640,23 @@ router.post("/companies", async (req: Request, res: Response) => {
 
     const cleanName = name.trim();
     const norm = cleanName.replace(/\s+/g, "").toLowerCase();
+    // ยื่นบริษัทเดียวกันซ้ำไม่ได้ (บริษัทที่ยังรอผล/อนุมัติอยู่)
+    const duplicate = activeChecklistCompanies(existingCompanies).find(
+      (c) => c.name.replace(/\s+/g, "").toLowerCase() === norm
+    );
+    if (duplicate) {
+      return res.status(400).json({
+        success: false,
+        message: `คุณยื่น Checklist บริษัท "${duplicate.name}" อยู่แล้ว — แก้ไขข้อมูลจากรายการบริษัทเดิมแทน`,
+      });
+    }
+
+    // หากมีบริษัทที่ถูก REJECTED ค้างอยู่ ให้ย้ายเข้า Archive แบบย่อและเคลียร์เพื่อให้ยื่นบริษัทใหม่ได้
+    // (ทำหลังตรวจข้อมูลครบแล้ว — ถ้าตอบ 400 ก่อนหน้านี้ จะไม่ลบบริษัทโดยไม่ได้บันทึกประวัติ)
+    const rejectedCompanies = existingCompanies.filter((c) => c.checklistStatus === "REJECTED");
+    for (const rej of rejectedCompanies) {
+      await archiveRejectedChecklistCompany(state, student, rej.id);
+    }
     const matchedMaster = state.companyMasterData.find(
       (c) => c.nameTh.replace(/\s+/g, "").toLowerCase() === norm
     );
@@ -1451,7 +1690,12 @@ router.post("/companies", async (req: Request, res: Response) => {
     const finalEmail = companyEmail || matchedMaster?.hrEmail || "-";
     const finalPosition = position || "Software Developer";
 
-    if (student.placement) {
+    // Placement / คิวเอกสาร = บริษัทที่กำลังโฟกัส: มีบริษัทอื่นที่ยังรอผล/อนุมัติอยู่ → คงไว้เป็นบริษัทเดิม
+    // (นิสิตกด "เลือกบริษัทนี้ยื่นจริง" แล้วจึงย้ายไปบริษัทที่เลือก — POST /companies/:id/choose)
+    const hasOtherActive = activeChecklistCompanies(existingCompanies).length > 0;
+    if (hasOtherActive) {
+      // ไม่แตะ Placement / คิวเอกสารของบริษัทเดิม
+    } else if (student.placement) {
       await prisma.internshipPlacement.update({
         where: { id: student.placement.id },
         data: {
@@ -1488,25 +1732,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     }
 
     // รีเซ็ตคิวงานเอกสารให้พร้อมสำหรับบริษัทใหม่
-    const wfKey = String(student.id);
-    state.docWorkflowMap[wfKey] = {
-      studentId: student.id,
-      studentCode: student.studentCode,
-      companyName: finalCompName,
-      interviewDate: "2026-02-15",
-      requestLetterIssued: false,
-      requestLetterDocNo: "",
-      requestLetterDate: "",
-      companyResponseStatus: "NOT_SENT",
-      companyResponseFileName: "",
-      companyResponseFileUrl: "",
-      companyResponseUploadedAt: "",
-      companyResponseSubmittedByStudent: false,
-      companyResponseOcr: undefined,
-      advisorAcceptanceStatus: "NONE",
-      dispatchLetterIssued: false,
-      isLocked: false,
-    };
+    if (!hasOtherActive) resetDocWorkflowFor(state, student, finalCompName);
     saveSuperAdminState(state);
 
     // สร้างบริษัทใหม่
@@ -1525,6 +1751,28 @@ router.post("/companies", async (req: Request, res: Response) => {
         },
       },
     });
+
+    // ข้อมูลบริษัท/ผู้ติดต่อของบริษัทนี้ (แยกต่อบริษัท) + ผูก Placement กับบริษัทล่าสุดที่ยื่น
+    const infoState = loadSuperAdminState();
+    infoState.companyInfoById = infoState.companyInfoById || {};
+    infoState.companyInfoById[String(company.id)] = {
+      position: finalPosition,
+      contactPersonName: finalContact,
+      contactPersonPosition: finalContactPos,
+      companyAddress: finalAddress,
+      province: finalProvince,
+      companyPhone1: finalPhone,
+      companyPhone2: finalPhone2,
+      companyEmail: finalEmail,
+      ...cleanCoords(latitude, longitude),
+    };
+    saveSuperAdminState(infoState);
+    if (!hasOtherActive) {
+      await prisma.internshipPlacement.update({
+        where: { studentId: student.id },
+        data: { companyId: company.id },
+      });
+    }
 
     // ถ้ามีคำตอบ checklist ส่งมาด้วย ให้บันทึกคำตอบ
     if (Array.isArray(answers) && answers.length > 0) {
@@ -1640,14 +1888,22 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       if (!infoData.position || !infoData.companyAddress || !infoData.province) {
         return res.status(400).json({ success: false, message: "กรุณากรอกตำแหน่ง ที่อยู่ และจังหวัดให้ครบ" });
       }
-      if (student.placement) {
+      const prevInfo = companyInfoFor(editState.companyInfoById, company, student.placement);
+      editState.companyInfoById = editState.companyInfoById || {};
+      editState.companyInfoById[unlockKey] = {
+        ...infoData,
+        latitude: infoData.latitude !== undefined ? infoData.latitude : prevInfo?.latitude ?? null,
+        longitude: infoData.longitude !== undefined ? infoData.longitude : prevInfo?.longitude ?? null,
+      };
+      // Placement เก็บข้อมูลบริษัทที่กำลังโฟกัส → อัปเดตเฉพาะเมื่อเป็นบริษัทนี้
+      if (student.placement && placementIsFor(student.placement, company)) {
         await prisma.internshipPlacement.update({
           where: { id: student.placement.id },
-          data: { ...infoData, companyNameTh: company.name },
+          data: { ...infoData, companyNameTh: company.name, companyId: company.id },
         });
-      } else {
+      } else if (!student.placement) {
         await prisma.internshipPlacement.create({
-          data: { studentId: student.id, ...infoData, companyNameTh: company.name, status: "PENDING" },
+          data: { studentId: student.id, ...infoData, companyNameTh: company.name, companyId: company.id, status: "PENDING" },
         });
       }
       delete editState.companyInfoEditUnlocks![unlockKey];
@@ -1672,8 +1928,32 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       });
     }
 
-    // อัปเดตข้อมูลสถานที่ฝึกงาน (InternshipPlacement) ถ้ามีส่งมา
+    // ข้อมูลบริษัท/ผู้ติดต่อของบริษัทนี้ (แยกต่อบริษัท — src/utils/multiCompany.ts)
+    const placementForThis = !student.placement || placementIsFor(student.placement, company);
     if (position || companyAddress || contactPersonName || province || companyPhone1) {
+      const infoState = loadSuperAdminState();
+      const prev = companyInfoFor(infoState.companyInfoById, company, student.placement);
+      const sent = cleanCompanyInfo(req.body);
+      const keep = (k: keyof CompanyInfo) => ((sent as any)[k] ? (sent as any)[k] : (prev as any)?.[k] ?? "");
+      const coordsSent = latitude !== undefined || longitude !== undefined;
+      infoState.companyInfoById = infoState.companyInfoById || {};
+      infoState.companyInfoById[String(company.id)] = {
+        position: keep("position"),
+        contactPersonName: keep("contactPersonName"),
+        contactPersonPosition: keep("contactPersonPosition"),
+        companyAddress: keep("companyAddress"),
+        province: keep("province"),
+        companyPhone1: keep("companyPhone1"),
+        companyPhone2: keep("companyPhone2"),
+        companyEmail: keep("companyEmail"),
+        latitude: coordsSent ? sent.latitude : prev?.latitude ?? null,
+        longitude: coordsSent ? sent.longitude : prev?.longitude ?? null,
+      };
+      saveSuperAdminState(infoState);
+    }
+
+    // อัปเดตข้อมูลสถานที่ฝึกงาน (InternshipPlacement) ถ้ามีส่งมา — เฉพาะเมื่อ Placement เป็นของบริษัทนี้
+    if (placementForThis && (position || companyAddress || contactPersonName || province || companyPhone1)) {
       const placementData: any = {};
       if (name && name.trim()) placementData.companyNameTh = name.trim();
       if (position) placementData.position = position;
@@ -1685,6 +1965,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       if (companyPhone2) placementData.companyPhone2 = companyPhone2;
       if (companyEmail) placementData.companyEmail = companyEmail;
       Object.assign(placementData, parseCoords(latitude, longitude));
+      placementData.companyId = company.id;
 
       if (student.placement) {
         await prisma.internshipPlacement.update({
@@ -1695,6 +1976,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
         await prisma.internshipPlacement.create({
           data: {
             studentId: student.id,
+            companyId: company.id,
             companyNameTh: name?.trim() || "สถานประกอบการ",
             position: position || "Software Developer",
             contactPersonName: contactPersonName || "ฝ่ายทรัพยากรบุคคล (HR)",
@@ -1775,6 +2057,11 @@ router.get("/submissions", async (req: Request, res: Response) => {
       return res.json({ success: true, approvedCompanies: [] });
     }
 
+    // ยื่น Checklist หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นสถานะการยื่น
+    if (needsCompanyChoice(student.companies)) {
+      return res.json({ success: true, approvedCompanies: [], awaitingCompanyChoice: true });
+    }
+
     // ดึงเฉพาะบริษัทที่อาจารย์อนุมัติ Checklist ผ่านแล้ว
     const approvedCompanies = await prisma.company.findMany({
       where: {
@@ -1810,6 +2097,13 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
 
     if (!company) {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้" });
+    }
+
+    if (needsCompanyChoice(student.companies)) {
+      return res.status(400).json({
+        success: false,
+        message: "กรุณาเลือกบริษัทที่ยื่นจริงก่อน (แท็บ Checklist สถานประกอบการ)",
+      });
     }
 
     // สถานะการยื่นอัปเดตได้เฉพาะบริษัทที่อาจารย์อนุมัติ Checklist แล้ว (ตรงกับรายการที่ GET /submissions ส่งให้)

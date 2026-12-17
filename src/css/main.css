@@ -1971,6 +1971,17 @@ body.trn-modal-open { overflow: hidden; }
 .ckl-btn-text:hover { background: #F1F5F9; }
 .ckl-btn-outline { color: #1E293B; background: #ffffff; border: 1px solid #CBD5E1; }
 .ckl-btn-outline:hover { border-color: #2563EB; color: #2563EB; }
+.ckl-btn-choose { color: #ffffff; background: #16A34A; border: 1px solid #16A34A; }
+.ckl-btn-choose:hover { background: #15803D; }
+
+/* ยื่น Checklist หลายบริษัท: dropdown เลือกบริษัท + คำแนะนำให้เลือกบริษัทที่ยื่นจริง */
+.ckl-picker { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 24px; border-bottom: 1px solid #E2E8F0; background: #F8FAFC; }
+.ckl-picker-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #1E1B4B; }
+.ckl-picker-label .material-icons { font-size: 18px; color: #4338CA; }
+.ckl-picker-select { flex: 1 1 280px; max-width: 520px; height: 38px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; background: #ffffff; font-family: inherit; font-size: 13.5px; color: #0F172A; cursor: pointer; }
+.ckl-picker-select:focus { outline: 2px solid #C7D2FE; border-color: #4338CA; }
+.ckl-choice-note { display: flex; align-items: flex-start; gap: 8px; margin: 14px 24px 0; padding: 10px 14px; border-radius: 10px; background: #EEF2FF; border: 1px solid #C7D2FE; color: #3730A3; font-size: 12.5px; line-height: 1.55; }
+.ckl-choice-note .material-icons { font-size: 18px; flex-shrink: 0; }
 
 .ckl-empty { padding: 40px 24px; text-align: center; }
 .ckl-empty-icon { display: inline-flex; width: 56px; height: 56px; border-radius: 50%; background: #EFF6FF; color: #2563EB; align-items: center; justify-content: center; margin-bottom: 10px; }

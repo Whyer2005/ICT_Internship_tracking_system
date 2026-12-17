@@ -102,6 +102,7 @@ import {
   notInterningBlockedReason,
   systemStatusText,
 } from "../utils/notInterning";
+import { needsCompanyChoice } from "../utils/multiCompany";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -2966,7 +2967,9 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         : null;
       const inMasterData = Boolean(masterRec && masterRec.status !== "PENDING_REVIEW");
       const position = s.placement?.position || "นิสิตฝึกงาน / สหกิจศึกษา";
-      const checklistStatus = activeCompany?.checklistStatus || "NONE";
+      // ยื่น Checklist หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังออกหนังสือไม่ได้ (src/utils/multiCompany.ts)
+      const awaitingCompanyChoice = needsCompanyChoice(s.companies);
+      const checklistStatus = awaitingCompanyChoice ? "AWAITING_CHOICE" : activeCompany?.checklistStatus || "NONE";
       const wfKey = String(s.id);
       const wf = state.docWorkflowMap[wfKey] || {
         studentId: s.id,
@@ -4308,6 +4311,12 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
 
     // ตรวจสอบว่านิสิตทุกคนต้องผ่านการอนุมัติ Checklist จากอาจารย์ที่ปรึกษาก่อน (SCRUM-71)
     for (const s of students) {
+      if (needsCompanyChoice(s.companies)) {
+        return res.status(400).json({
+          success: false,
+          message: `นิสิต ${s.nameTh} (${s.studentCode}) ยื่น Checklist หลายบริษัทและยังไม่ได้เลือกบริษัทที่ยื่นจริง`,
+        });
+      }
       const activeComp = s.companies?.find((c) => c.checklistStatus === "APPROVED");
       if (!activeComp && !s.placement?.companyNameTh) {
         return res.status(400).json({

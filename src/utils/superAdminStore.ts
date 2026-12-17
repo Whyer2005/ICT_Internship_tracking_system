@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import type { AcceptanceOcrResult } from "./acceptanceOcr";
 import type { IssueReport } from "./issueReports";
+import type { CompanyChoice, CompanyInfo } from "./multiCompany";
 
 export interface MajorUnlockRule {
   code: string;
@@ -219,7 +220,8 @@ export interface ArchivedCompanyAttempt {
   contactPersonName?: string;
   phone?: string;
   email?: string;
-  reason: "ADVISOR_REJECTED" | "COMPANY_REJECTED";
+  /** CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น จึงปิดคำขอนี้ (src/utils/multiCompany.ts) */
+  reason: "ADVISOR_REJECTED" | "COMPANY_REJECTED" | "CANCELLED";
   note: string;
   fileName?: string;
   fileUrl?: string;
@@ -308,6 +310,10 @@ export interface SuperAdminState {
   /** ฉบับหนังสือราชการที่ออกแล้ว (key = batchId) */
   letterBatches?: Record<string, LetterBatch>;
   companyInfoEditUnlocks?: Record<string, CompanyInfoEditUnlock>; // key = companyId
+  /** ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัทที่ยื่น Checklist (key = companyId) — src/utils/multiCompany.ts */
+  companyInfoById?: Record<string, CompanyInfo>;
+  /** บริษัทที่นิสิตเลือกยื่นจริง (key = studentId) */
+  companyChoiceByStudent?: Record<string, CompanyChoice>;
   /** เรื่องที่นิสิตแจ้งปัญหาการใช้งานระบบ (ใหม่สุดอยู่หน้า) — ดู src/utils/issueReports.ts */
   issueReports?: IssueReport[];
   /**
@@ -596,6 +602,8 @@ export function loadSuperAdminState(): SuperAdminState {
         : DEFAULT_STATE.archivedApplications,
       studentRoundsMap: parsed.studentRoundsMap || {},
       companyInfoEditUnlocks: parsed.companyInfoEditUnlocks || {},
+      companyInfoById: parsed.companyInfoById || {},
+      companyChoiceByStudent: parsed.companyChoiceByStudent || {},
       // ต้องโหลดกลับด้วย ไม่งั้นการบันทึก state ครั้งถัดไป (ส่วนอื่น) จะลบทิ้งทั้งหมด
       letterBatches: parsed.letterBatches || {},
       issueReports: Array.isArray(parsed.issueReports) ? parsed.issueReports : [],

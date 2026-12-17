@@ -46,6 +46,7 @@ import {
   trainingHoursText,
   hoursSummaryOf,
 } from "../utils/trainingHours";
+import { needsCompanyChoice, withCompanyInfo } from "../utils/multiCompany";
 
 const router = express.Router();
 
@@ -927,7 +928,9 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
         lineId: student.lineId,
       },
       sections,
-      companies: student.companies,
+      // info = ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัท (นิสิตยื่น Checklist ได้หลายบริษัท — src/utils/multiCompany.ts)
+      companies: withCompanyInfo(student.companies, state.companyInfoById, student.placement),
+      needsCompanyChoice: needsCompanyChoice(student.companies),
       acceptanceWorkflow,
       archivedApplications: studentArchives,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้นิสิตแก้ไขข้อมูลบริษัท/ผู้ติดต่อ (หลังอนุมัติ Checklist)

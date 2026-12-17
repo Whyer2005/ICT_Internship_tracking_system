@@ -104,7 +104,7 @@ const PAGE_BODY_HTML = `
           </div>
           <div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <h1 class="text-xl font-bold" style="margin:0;">ตรวจประเมินแบบสำรวจสถานประกอบการ (Checklist 3 บริษัท)</h1>
+              <h1 class="text-xl font-bold" style="margin:0;">ตรวจประเมินแบบสำรวจสถานประกอบการ (Checklist)</h1>
               <span style="background:rgba(255,255,255,0.18); border:1px solid rgba(255,255,255,0.28); font-size:11px; font-weight:700; padding:2px 10px; border-radius:999px;">[REQ-05 &amp; REQ-06]</span>
             </div>
             <p id="student-info-subtitle" class="text-indigo-100 text-xs mt-1" style="margin-bottom:0;">กำลังโหลดข้อมูลนิสิต...</p>

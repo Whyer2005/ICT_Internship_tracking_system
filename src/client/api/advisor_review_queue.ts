@@ -3,7 +3,7 @@
 // - CV รอคอมเมนต์: เปิดแถวแล้วดู CV + คอมเมนต์ได้ทันที (POST/DELETE /api/admin/students/:id/cv-comments — ตัวเดียวกับหน้ารายละเอียดนิสิต)
 // - แบบตอบรับรอตรวจ: เปิดแถวแล้วกด "ตรวจแบบตอบรับ" → หน้าต่างตรวจเดิม (window.IctAcceptanceReview)
 //   อนุมัติแล้วเปลี่ยนเป็นไม่อนุมัติได้จนกว่าเจ้าหน้าที่จะยืนยัน
-// - Checklist รอตรวจ: แถวแสดงสรุป แล้วเปิดหน้าตรวจฉบับเต็มเหมือนเดิม (มีหลายข้อและคอมเมนต์รายข้อ)
+// - Checklist รอตรวจ: แถวแสดงสรุป · ปุ่ม "ตรวจบริษัทนี้" เปิด Lightbox ตรวจทีละบริษัท (หรือเปิดหน้าตรวจฉบับเต็ม)
 // รายการที่ตรวจในรอบนี้ยังค้างอยู่ในแท็บเดิมจนกว่าจะโหลดใหม่ (เผื่อกดผิด)
 // ห่อด้วย IIFE เพราะสคริปต์ฝั่ง client ใช้ global scope ร่วมกับ advisor_dashboard.js
 (function () {
@@ -194,13 +194,21 @@
 
   function checklistBody(item: any): string {
     const sid = item.student.id;
-    const rows = (item.companies || []).map((c: any) => `
+    const list = item.companies || [];
+    const multi = list.length > 1;
+    // นิสิตยื่น Checklist ได้หลายบริษัท → ตรวจแยกทีละบริษัท (ลิงก์ระบุ companyId)
+    const rows = list.map((c: any) => `
       <dt>${esc(c.name)}</dt>
-      <dd>${esc(CKL_STATUS[c.status] || c.status)} · ยื่นเมื่อ ${esc(fmtDate(c.submittedAt))}${c.reviewedAt ? ` · ตรวจเมื่อ ${esc(fmtDate(c.reviewedAt))}` : ''}${c.note ? `<div style="font-weight:400; color:#64748B;">หมายเหตุ: ${esc(c.note)}</div>` : ''}</dd>`).join('');
+      <dd style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <span>${esc(CKL_STATUS[c.status] || c.status)} · ยื่นเมื่อ ${esc(fmtDate(c.submittedAt))}${c.reviewedAt ? ` · ตรวจเมื่อ ${esc(fmtDate(c.reviewedAt))}` : ''}${c.note ? `<span style="display:block; font-weight:400; color:#64748B;">หมายเหตุ: ${esc(c.note)}</span>` : ''}</span>
+        <button type="button" class="rq-btn rq-btn--ghost" onclick="advQueueOpenChecklist(${sid}, ${c.id})"><span class="material-icons" aria-hidden="true">fact_check</span>${c.status === 'PENDING' ? 'ตรวจบริษัทนี้' : 'เปิดดู/แก้ผล'}</button>
+      </dd>`).join('');
+    const firstId = list[0] ? list[0].id : '';
     return `
+      ${multi ? `<div class="rq-note">นิสิตยื่น Checklist ${list.length} บริษัท — ประเมินแยกทีละบริษัท (นิสิตจะเลือกยื่นจริง 1 แห่งจากบริษัทที่ผ่าน)</div>` : ''}
       <dl class="rq-detail">${rows}</dl>
       <div class="rq-body-actions">
-        <a class="rq-btn rq-btn--primary" href="/advisor-checklist-review?studentId=${sid}&from=queue"><span class="material-icons" aria-hidden="true">fact_check</span>${item.tab === 'pending' ? 'เปิดหน้าตรวจฉบับเต็ม' : 'เปิดหน้าตรวจ (แก้ผล)'}</a>
+        <a class="rq-btn rq-btn--primary" href="/advisor-checklist-review?studentId=${sid}${firstId ? `&companyId=${firstId}` : ''}&from=queue"><span class="material-icons" aria-hidden="true">fact_check</span>${item.tab === 'pending' ? 'เปิดหน้าตรวจฉบับเต็ม' : 'เปิดหน้าตรวจ (แก้ผล)'}</a>
       </div>`;
   }
 
@@ -390,6 +398,250 @@
     });
   }
 
+  // ---------- Lightbox ตรวจ Checklist ทีละบริษัท ----------
+  // ซ้าย = คำตอบ Checklist · ขวาบน = ข้อมูลสถานประกอบการ/ผู้ติดต่อ · ขวาล่าง = ผลรีวิว + คอมเมนต์
+  // API: GET /api/advisor/students/:id/checklist · PUT /api/advisor/companies/:id/checklist-review
+  const CKL_REVIEW_TONE: Record<string, { bg: string; fg: string }> = {
+    PENDING: { bg: '#FEF9C3', fg: '#854D0E' },
+    APPROVED: { bg: '#DCFCE7', fg: '#166534' },
+    REJECTED: { bg: '#FEE2E2', fg: '#991B1B' },
+  };
+
+  function cklModalEl(): HTMLElement {
+    let el = document.getElementById('adv-ckl-modal');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'adv-ckl-modal';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.style.cssText = 'position:fixed; inset:0; z-index:9999; display:none; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,0.55);';
+      el.addEventListener('click', (e) => { if (e.target === el) advQueueCloseChecklist(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && el && el.style.display === 'flex') advQueueCloseChecklist(); });
+      // ขนาดเท่าจอจริง (กำหนดเป็น px) → ปรับตามเมื่อย่อ/ขยายหน้าต่าง
+      window.addEventListener('resize', () => {
+        if (el && el.style.display === 'flex') {
+          el.style.width = `${window.innerWidth}px`;
+          el.style.height = `${window.innerHeight}px`;
+        }
+      });
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function advQueueCloseChecklist() {
+    const el = document.getElementById('adv-ckl-modal');
+    if (el) { el.style.display = 'none'; el.innerHTML = ''; }
+    document.body.style.overflow = '';
+  }
+
+  function cklInfoField(label: string, value: any, full = false) {
+    const v = value != null && String(value).trim() && String(value).trim() !== '-' ? esc(String(value)) : '<span style="color:#94A3B8;">-</span>';
+    return `<div${full ? ' style="grid-column:1 / -1;"' : ''}>
+      <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:3px;">${label}</div>
+      <div style="padding:6px 10px; font-size:14px; color:#0F172A; background:#fff; border:1px solid #E2E8F0; border-radius:8px; min-height:30px; word-break:break-word;">${v}</div>
+    </div>`;
+  }
+
+  function cklMapUrl(p: any, name: string) {
+    const lat = Number(p.latitude), lng = Number(p.longitude);
+    if (p.latitude != null && p.longitude != null && Number.isFinite(lat) && Number.isFinite(lng)) {
+      return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+    }
+    const q = [name, p.companyAddress].filter((x) => x && String(x).trim() && x !== '-').join(' ');
+    return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : '';
+  }
+
+  function cklInfoHtml(comp: any, placement: any) {
+    const p = comp.info || (placement && (!placement.companyNameTh || placement.companyNameTh.trim() === String(comp.name || '').trim()) ? placement : null);
+    if (!p) {
+      return '<div style="padding:12px 14px; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; font-size:14px; color:#64748B;">ยังไม่มีข้อมูลสถานประกอบการ/ผู้ติดต่อสำหรับบริษัทนี้</div>';
+    }
+    const mapUrl = cklMapUrl(p, comp.name);
+    return `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
+        ${cklInfoField('ตำแหน่งที่เข้าฝึกงาน', p.position)}
+        ${cklInfoField('จังหวัดที่ตั้งสถานประกอบการ', p.province)}
+        ${cklInfoField('ชื่อบุคคลที่ให้ทำหนังสือขอความอนุเคราะห์ (เรียน...)', p.contactPersonName)}
+        ${cklInfoField('ตำแหน่งบุคคลที่ให้ทำหนังสือขอความอนุเคราะห์', p.contactPersonPosition)}
+        <div style="grid-column:1 / -1;">
+          <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:3px;">ที่อยู่สถานประกอบการ / แหล่งฝึกงาน</div>
+          <div style="display:flex; gap:8px; align-items:stretch;">
+            <div style="flex:1; padding:6px 10px; font-size:14px; color:#0F172A; background:#fff; border:1px solid #E2E8F0; border-radius:8px; min-height:30px; word-break:break-word;">${p.companyAddress && String(p.companyAddress).trim() ? esc(p.companyAddress) : '<span style="color:#94A3B8;">-</span>'}</div>
+            ${mapUrl ? `<a href="${esc(mapUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:4px; padding:0 12px; background:#1D4ED8; color:#fff; border-radius:8px; font-size:13.5px; font-weight:700; text-decoration:none; white-space:nowrap;"><span class="material-icons" style="font-size:18px;">location_on</span>ดูแผนที่</a>` : ''}
+          </div>
+        </div>
+        ${cklInfoField('เบอร์โทรติดต่อสถานประกอบการ', p.companyPhone1)}
+        ${cklInfoField('เบอร์โทรติดต่อ (สำรอง)', p.companyPhone2)}
+        ${cklInfoField('Email สถานประกอบการ', p.companyEmail, true)}
+      </div>`;
+  }
+
+  function cklSectionsHtml(comp: any, sections: any[]) {
+    const answers: Record<string, any> = {};
+    (comp.answers || []).forEach((a: any) => { answers[a.checklistItemId] = a; });
+    return (sections || []).map((sec: any) => `
+      <div style="margin-bottom:18px;">
+        <div style="display:flex; align-items:center; gap:6px; font-size:15px; font-weight:800; color:#1E1B4B; margin-bottom:8px;">
+          <span style="width:4px; height:16px; background:#2563EB; border-radius:2px;"></span>${esc(sec.title)}
+        </div>
+        <table style="width:100%; border-collapse:collapse; font-size:13.5px;">
+          <thead><tr style="background:#F1F5F9; color:#334155;">
+            <th style="text-align:left; padding:7px 10px; border:1px solid #E2E8F0;">รายละเอียดที่ต้องพิจารณา</th>
+            <th style="width:70px; padding:7px 6px; border:1px solid #E2E8F0;">Checklist</th>
+            <th style="width:34%; padding:7px 10px; border:1px solid #E2E8F0;">รายละเอียดเพิ่ม</th>
+          </tr></thead>
+          <tbody>${(sec.items || []).map((item: any) => {
+            const a = answers[item.id] || {};
+            const checked = a.checked === true || a.checked === 'true';
+            return `<tr>
+              <td style="padding:7px 10px; border:1px solid #E2E8F0; color:#0F172A;">${esc(item.description)}</td>
+              <td style="padding:7px 6px; border:1px solid #E2E8F0; text-align:center;">
+                <span class="material-icons" style="font-size:21px; color:${checked ? '#16A34A' : '#CBD5E1'};">${checked ? 'check_box' : 'check_box_outline_blank'}</span>
+              </td>
+              <td style="padding:7px 10px; border:1px solid #E2E8F0; color:#334155;">${a.detail && String(a.detail).trim() ? esc(a.detail) : '<span style="color:#94A3B8;">-</span>'}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>`).join('');
+  }
+
+  function cklReviewHtml(comp: any, canReview: boolean, letterLock: string) {
+    const st = comp.checklistStatus || 'PENDING';
+    const tone = CKL_REVIEW_TONE[st] || CKL_REVIEW_TONE.PENDING;
+    if (!canReview || letterLock) {
+      const label = st === 'APPROVED' ? 'อาจารย์รีวิวแล้ว (ผ่าน)' : st === 'REJECTED' ? 'ไม่ผ่าน/ทำ check list เพิ่ม' : 'รอผลการตรวจ';
+      return `
+        ${letterLock ? `<div style="padding:10px 12px; border-radius:10px; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:13.5px; margin-bottom:12px;">${esc(letterLock)}</div>` : ''}
+        ${!canReview ? '<div style="padding:10px 12px; border-radius:10px; background:#F8FAFC; border:1px solid #E2E8F0; color:#475569; font-size:13.5px; margin-bottom:12px;">ดูข้อมูลอย่างเดียว — ประเมินได้เฉพาะอาจารย์ที่ปรึกษาของนิสิต</div>' : ''}
+        <div style="font-size:14px; font-weight:700; color:#334155; margin-bottom:6px;">สถานะผลรีวิว</div>
+        <div style="display:inline-block; padding:8px 14px; border-radius:10px; background:${tone.bg}; color:${tone.fg}; font-weight:700; font-size:14.5px;">${label}</div>
+        <div style="font-size:14px; font-weight:700; color:#334155; margin:12px 0 6px;">คอมเมนต์ /หมายเหตุปัญหา</div>
+        <div style="padding:10px 12px; background:#F1F5F9; border:1px solid #E2E8F0; border-radius:10px; font-size:14px; color:#334155; min-height:40px;">${comp.checklistNote ? esc(comp.checklistNote) : '<span style="color:#94A3B8;">ไม่มีหมายเหตุ</span>'}</div>`;
+    }
+    return `
+      <label for="adv-ckl-status" style="display:block; font-size:14px; font-weight:700; color:#334155; margin-bottom:6px;">สถานะผลรีวิว</label>
+      <select id="adv-ckl-status" onchange="advQueueChecklistTone(this)" style="width:100%; height:48px; padding:0 14px; border:1px solid #CBD5E1; border-radius:10px; font-family:inherit; font-size:15px; font-weight:700; cursor:pointer; background:${tone.bg}; color:${tone.fg};">
+        <option value="PENDING"${st === 'PENDING' ? ' selected' : ''}>รอผล</option>
+        <option value="APPROVED"${st === 'APPROVED' ? ' selected' : ''}>อาจารย์รีวิวแล้ว</option>
+        <option value="REJECTED"${st === 'REJECTED' ? ' selected' : ''}>ไม่ผ่าน/ทำ check list เพิ่ม</option>
+      </select>
+      <label for="adv-ckl-note" style="display:block; font-size:14px; font-weight:700; color:#334155; margin:10px 0 6px;">คอมเมนต์ /หมายเหตุปัญหา</label>
+      <textarea id="adv-ckl-note" rows="3" placeholder="หมายเหตุ" style="width:100%; padding:10px 12px; border:1px solid #CBD5E1; border-radius:10px; background:#F8FAFC; font-family:inherit; font-size:14px; resize:vertical; box-sizing:border-box;">${esc(comp.checklistNote || '')}</textarea>
+      <div style="display:flex; justify-content:center; margin-top:12px;">
+        <button type="button" id="adv-ckl-save" onclick="advQueueSaveChecklist(${comp.id})" style="display:inline-flex; align-items:center; gap:8px; padding:9px 32px; border:0; border-radius:12px; background:#00C853; color:#fff; font-family:inherit; font-size:16px; font-weight:800; cursor:pointer; box-shadow:0 4px 12px rgba(0,200,83,0.25);">
+          <span class="material-icons">check_circle</span>ยืนยันและบันทึก
+        </button>
+      </div>`;
+  }
+
+  async function advQueueOpenChecklist(studentId: number, companyId: number) {
+    const el = cklModalEl();
+    document.body.style.overflow = 'hidden';
+    // หน้าเว็บย่อทั้งหน้าด้วย html { zoom: 0.8 } (modern-ict.css) → ชดเชยให้ Lightbox แสดงขนาดจริง เต็มจอ
+    const pageZoom = parseFloat(getComputedStyle(document.documentElement).zoom || '1') || 1;
+    (el.style as any).zoom = String(1 / pageZoom);
+    // inset:0 ของ fixed ภายใต้ zoom คลาดเคลื่อน → กำหนดขนาดเท่าจอจริงด้วย px
+    el.style.inset = 'auto';
+    el.style.top = '0';
+    el.style.left = '0';
+    el.style.width = `${window.innerWidth}px`;
+    el.style.height = `${window.innerHeight}px`;
+    el.style.display = 'flex';
+    el.innerHTML = '<div style="background:#fff; border-radius:16px; padding:28px 36px; font-size:15px; color:#475569;">กำลังโหลด Checklist...</div>';
+    try {
+      const res = await fetch(`/api/advisor/students/${studentId}/checklist`);
+      const body = await res.json().catch(() => ({ success: false }));
+      if (!body.success) throw new Error(body.message || 'โหลด Checklist ไม่สำเร็จ');
+      const comp = (body.companies || []).find((c: any) => c.id === companyId);
+      if (!comp) throw new Error('ไม่พบบริษัทนี้ (นิสิตอาจปิดคำขอไปแล้ว) — กดโหลดใหม่');
+      const wf = body.acceptanceWorkflow;
+      const letterLock = comp.checklistStatus === 'APPROVED' && wf && wf.requestLetterIssued
+        ? `ออกหนังสือขอความอนุเคราะห์แล้ว (เลขที่ ${wf.requestLetterDocNo || '-'}) จึงเปลี่ยนผล Checklist ไม่ได้ — ถ้าต้องแก้ ติดต่อเจ้าหน้าที่ให้ยกเลิกหนังสือก่อน`
+        : '';
+      const st = body.student || {};
+      const total = (body.companies || []).length;
+      el.innerHTML = `
+        <div style="width:min(1680px, 100%); height:100%; display:flex; flex-direction:column; background:#F8FAFC; border-radius:18px; overflow:hidden; box-shadow:0 24px 60px rgba(15,23,42,0.35);">
+          <div style="display:flex; align-items:center; gap:12px; padding:14px 20px; background:linear-gradient(90deg,#1E3A8A,#2563EB); color:#fff;">
+            <span class="material-icons">fact_check</span>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:17px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(comp.name)}</div>
+              <div style="font-size:13px; opacity:0.9;">${esc(st.studentCode || '')} ${esc(st.nameTh || '')}${total > 1 ? ` · ยื่น Checklist ${total} บริษัท (ประเมินแยกทีละบริษัท)` : ''}</div>
+            </div>
+            <a href="/advisor-checklist-review?studentId=${studentId}&companyId=${companyId}&from=queue" style="color:#fff; font-size:13.5px; font-weight:700; text-decoration:none; padding:6px 10px; border:1px solid rgba(255,255,255,0.5); border-radius:8px; white-space:nowrap;">เปิดหน้าตรวจฉบับเต็ม</a>
+            <button type="button" onclick="advQueueCloseChecklist()" aria-label="ปิด" style="background:rgba(255,255,255,0.15); border:0; color:#fff; width:34px; height:34px; border-radius:50%; cursor:pointer;"><span class="material-icons">close</span></button>
+          </div>
+          <div class="adv-ckl-grid" style="flex:1; min-height:0; display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:16px; padding:16px; overflow:hidden;">
+            <div style="background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:16px; overflow:auto; min-height:0;">
+              ${cklSectionsHtml(comp, body.sections) || '<div style="color:#94A3B8; font-size:14px;">ไม่มีข้อคำถาม Checklist</div>'}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:16px; min-height:0; overflow:auto;">
+              <div style="background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:14px 16px;">
+                <div style="display:flex; align-items:center; gap:6px; font-size:14.5px; font-weight:800; color:#1E1B4B; margin-bottom:12px;">
+                  <span class="material-icons" style="color:#4338CA; font-size:21px;">apartment</span>ข้อมูลสถานประกอบการและตำแหน่งงานสำหรับออกหนังสือขอความอนุเคราะห์ (+แบบตอบรับ)
+                </div>
+                ${cklInfoHtml(comp, body.placement)}
+              </div>
+              <div style="background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:16px; margin-top:auto;">
+                ${cklReviewHtml(comp, Boolean(body.canReview), letterLock)}
+              </div>
+            </div>
+          </div>
+        </div>
+        <style>@media (max-width: 900px) { #adv-ckl-modal .adv-ckl-grid { grid-template-columns: 1fr !important; overflow:auto !important; } }</style>`;
+    } catch (err: any) {
+      el.innerHTML = `<div style="background:#fff; border-radius:16px; padding:24px 28px; max-width:420px; text-align:center;">
+        <div style="font-size:15px; color:#B91C1C; margin-bottom:14px;">${esc(err?.message || 'โหลด Checklist ไม่สำเร็จ')}</div>
+        <button type="button" onclick="advQueueCloseChecklist()" class="rq-btn rq-btn--ghost">ปิด</button>
+      </div>`;
+    }
+  }
+
+  function advQueueChecklistTone(sel: HTMLSelectElement) {
+    const tone = CKL_REVIEW_TONE[sel.value] || CKL_REVIEW_TONE.PENDING;
+    sel.style.background = tone.bg;
+    sel.style.color = tone.fg;
+  }
+
+  async function advQueueSaveChecklist(companyId: number) {
+    const sel = document.getElementById('adv-ckl-status') as HTMLSelectElement | null;
+    const noteEl = document.getElementById('adv-ckl-note') as HTMLTextAreaElement | null;
+    const btn = document.getElementById('adv-ckl-save') as HTMLButtonElement | null;
+    if (!sel) return;
+    const status = sel.value;
+    const note = noteEl ? noteEl.value.trim() : '';
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`/api/advisor/companies/${companyId}/checklist-review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, note }),
+      });
+      const body = await res.json().catch(() => ({ success: false }));
+      if (!body.success) {
+        alert('⚠️ ' + (body.message || 'บันทึกผลไม่สำเร็จ'));
+        return;
+      }
+      // อัปเดตแถวในคิว (รายการยังค้างในแท็บเดิมจนกว่าจะโหลดใหม่)
+      data.checklist.forEach((item) => (item.companies || []).forEach((c: any) => {
+        if (c.id === companyId) { c.status = status; c.note = note; c.reviewedAt = new Date().toISOString(); }
+      }));
+      advQueueCloseChecklist();
+      renderAdvisorQueue();
+      alert('✅ บันทึกผลการตรวจ Checklist เรียบร้อยแล้ว');
+    } catch (err) {
+      console.error('advQueueSaveChecklist error:', err);
+      alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  w.advQueueOpenChecklist = advQueueOpenChecklist;
+  w.advQueueCloseChecklist = advQueueCloseChecklist;
+  w.advQueueChecklistTone = advQueueChecklistTone;
+  w.advQueueSaveChecklist = advQueueSaveChecklist;
   w.loadAdvisorQueue = loadAdvisorQueue;
   w.renderAdvisorQueue = renderAdvisorQueue;
   w.advQueueSendCvComment = advQueueSendCvComment;

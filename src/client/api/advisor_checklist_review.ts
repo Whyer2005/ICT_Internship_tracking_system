@@ -130,6 +130,10 @@ async function loadStudentChecklistData() {
       }
       container.appendChild(emptyCard);
     } else {
+      // นิสิตยื่น Checklist หลายบริษัท → แถบเลือกบริษัท แสดง/ประเมินทีละบริษัท (สลับในหน้าเดิม)
+      const multiTabs = companies.length > 1 ? renderAdvisorCompanyTabs(companies, data.needsCompanyChoice) : null;
+      if (multiTabs) container.appendChild(multiTabs);
+
       // Render บริษัทรอบปัจจุบัน
       companies.forEach((comp, idx) => {
         editUnlockedCompanyIds = Array.isArray(data.editUnlockedCompanyIds) ? data.editUnlockedCompanyIds : [];
@@ -151,7 +155,12 @@ async function loadStudentChecklistData() {
 
     // ถ้ามี companyId ส่งมาเจาะจง ให้เลื่อนจอไปยังการ์ดของบริษัทนั้นทันที
     const targetCompId = params.get('companyId');
-    if (targetCompId) {
+    if (companies && companies.length > 1) {
+      // หลายบริษัท: แสดงบริษัทที่ระบุ / ไม่ระบุ → บริษัทแรกที่รอตรวจ
+      const firstPending = companies.find((c) => c.checklistStatus === 'PENDING') || companies[0];
+      const wanted = companies.find((c) => String(c.id) === String(targetCompId)) || firstPending;
+      window.showAdvisorCompany(wanted.id, false);
+    } else if (targetCompId) {
       setTimeout(() => {
         const targetEl = document.getElementById(`company-card-${targetCompId}`);
         if (targetEl) {
@@ -172,9 +181,11 @@ async function loadStudentChecklistData() {
 
 // ข้อมูลสถานประกอบการที่นิสิตกรอกใน Checklist (แสดงแบบอ่านอย่างเดียว ให้ตรงกับหน้าของนิสิต)
 function renderCompanyInfoBlock(comp) {
-  const p = currentPlacement;
-  // แสดงเฉพาะเมื่อข้อมูลเป็นของบริษัทนี้ (ชื่อตรงกัน หรือยังไม่ได้ผูกชื่อ)
-  if (!p || (p.companyNameTh && comp.name && p.companyNameTh.trim() !== comp.name.trim())) {
+  // นิสิตยื่น Checklist ได้หลายบริษัท → ข้อมูลบริษัท/ผู้ติดต่อแยกต่อบริษัท (comp.info จาก server)
+  // ข้อมูลเก่าที่ไม่มี info: ใช้ placement เฉพาะเมื่อชื่อบริษัทตรงกัน
+  const plc = currentPlacement;
+  const p = comp.info || (plc && (!plc.companyNameTh || (comp.name && plc.companyNameTh.trim() === comp.name.trim())) ? plc : null);
+  if (!p) {
     return `
       <div class="px-6 py-3">
         <div style="padding:12px 16px; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:10px; font-size:13px; color:#64748B;">
@@ -508,6 +519,15 @@ window.saveCompanyChecklistReview = async function(companyId) {
     if (data.success) {
       alert('✅ บันทึกผลการตรวจ Checklist เรียบร้อยแล้ว');
       
+      // อัปเดตสถานะในแถบเลือกบริษัท (กรณีนิสิตยื่นหลายบริษัท)
+      const tabPill = document.getElementById(`adv-ctab-status-${companyId}`);
+      if (tabPill) {
+        const st = ADV_CTAB_STATUS[status] || ADV_CTAB_STATUS.PENDING;
+        tabPill.textContent = st.text;
+        tabPill.style.background = st.bg;
+        tabPill.style.color = st.fg;
+      }
+
       // อัปเดต badge บนหัว Accordion
       const badge = document.getElementById(`badge-company-${companyId}`);
       if (badge) {
@@ -691,7 +711,7 @@ function renderArchivedApplicationsSection(archives) {
               <span style="font-weight:800; color:#1E1B4B; font-size:14px;">รอบที่ ${idx + 1}: ${escapeHtmlText(a.companyName)}</span>
               <span style="font-size:12.5px; color:#475569; margin-left:8px;">ตำแหน่ง: ${escapeHtmlText(a.position || 'นิสิตฝึกงาน')}</span>
               <span style="background:#FEE2E2; color:#991B1B; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:8px;">
-                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
+                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : a.reason === 'CANCELLED' ? '✗ นิสิตปิดคำขอ (เลือกยื่นบริษัทอื่น)' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
               </span>
               <div style="font-size:12px; color:#64748B; margin-top:3px;">
                 หมายเหตุ: ${escapeHtmlText(a.note || '-')}
@@ -736,4 +756,60 @@ window.toggleArchivedChecklistAnswers = function(idx) {
   if (el) {
     el.style.display = el.style.display === 'none' ? 'block' : 'none';
   }
+};
+
+
+// =====================================================================
+// นิสิตยื่น Checklist ได้หลายบริษัท (src/utils/multiCompany.ts) — แถบเลือกบริษัท ประเมินแยกทีละบริษัท
+// =====================================================================
+const ADV_CTAB_STATUS = {
+  APPROVED: { text: 'ผ่าน', bg: '#DCFCE7', fg: '#166534' },
+  REJECTED: { text: 'ไม่ผ่าน', bg: '#FEE2E2', fg: '#991B1B' },
+  PENDING: { text: 'รอตรวจ', bg: '#FEF3C7', fg: '#92400E' },
+};
+
+function renderAdvisorCompanyTabs(companies, needsChoice) {
+  const box = document.createElement('div');
+  box.id = 'adv-company-tabs';
+  box.style.cssText = 'background:#FFFFFF; border:1px solid #E2E8F0; border-radius:16px; padding:14px 18px; margin-bottom:16px;';
+  const tabs = companies.map((c) => {
+    const st = ADV_CTAB_STATUS[c.checklistStatus] || ADV_CTAB_STATUS.PENDING;
+    return `
+      <button type="button" data-company-id="${c.id}" onclick="window.showAdvisorCompany(${c.id}, true)"
+        class="adv-ctab" style="display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:10px; border:1.5px solid #E2E8F0; background:#FFFFFF; color:#1E1B4B; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer;">
+        <span class="material-icons" style="font-size:18px; color:#94A3B8;">business</span>
+        <span style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtmlText(c.name)}</span>
+        <span id="adv-ctab-status-${c.id}" style="background:${st.bg}; color:${st.fg}; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">${st.text}</span>
+      </button>`;
+  }).join('');
+  box.innerHTML = `
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+      <span class="material-icons" style="color:#4338CA; font-size:20px;">apartment</span>
+      <span style="font-size:14px; font-weight:800; color:#1E1B4B;">นิสิตยื่น Checklist ${companies.length} บริษัท</span>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">${tabs}</div>
+    <p style="margin:10px 0 0; font-size:12px; color:#64748B; display:flex; gap:6px; align-items:flex-start;">
+      <span class="material-icons" style="font-size:16px;">info</span>
+      <span>ประเมินแยกทีละบริษัท — ${needsChoice ? 'นิสิตจะเลือกยื่นจริง 1 แห่งจากบริษัทที่ผ่าน แล้วบริษัทอื่นจะถูกปิดคำขอ' : 'บริษัทที่ไม่ผ่านจะถูกย้ายไปประวัติเมื่อนิสิตยื่นบริษัทใหม่'}</span>
+    </p>`;
+  return box;
+}
+
+// แสดงการ์ดบริษัทเดียว (ซ่อนบริษัทอื่น) + อัปเดต URL โดยไม่โหลดหน้าใหม่
+window.showAdvisorCompany = function(companyId, scroll) {
+  document.querySelectorAll('.company-card[id^="company-card-"]').forEach((el) => {
+    (el as HTMLElement).style.display = el.id === `company-card-${companyId}` ? '' : 'none';
+  });
+  document.querySelectorAll('#adv-company-tabs .adv-ctab').forEach((btn) => {
+    const b = btn as HTMLElement;
+    const active = b.dataset.companyId === String(companyId);
+    b.style.borderColor = active ? '#4338CA' : '#E2E8F0';
+    b.style.background = active ? '#EEF2FF' : '#FFFFFF';
+    b.style.fontWeight = active ? '800' : '600';
+    b.setAttribute('aria-current', active ? 'true' : 'false');
+  });
+  const url = new URL(window.location.href);
+  url.searchParams.set('companyId', String(companyId));
+  history.replaceState(null, '', url.toString());
+  if (scroll) document.getElementById('adv-company-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 };

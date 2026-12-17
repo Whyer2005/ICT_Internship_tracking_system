@@ -1298,6 +1298,9 @@ let currentArchivedCompanies = [];
 let currentChecklistPlacement = null;
 let currentChecklistWindowPeriod = null; // { internStartDate, internEndDate } ของรอบออกฝึกที่ผูกไว้
 let currentStudentAdvisor = null;
+// ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท (src/utils/multiCompany.ts)
+let currentCompanyMeta = { needsChoice: false, chosenId: null, canAdd: true, blockReason: '', max: 5 };
+let cklSelectedCompanyId = null; // บริษัทที่เลือกดูใน dropdown (null = ค่าเริ่มต้น)
 
 async function loadCompanies() {
   try {
@@ -1309,8 +1312,16 @@ async function loadCompanies() {
       currentArchivedCompanies = Array.isArray(data.archivedCompanies) ? data.archivedCompanies : [];
       currentChecklistPlacement = data.placement || null;
       currentChecklistWindowPeriod = data.windowPeriod || null;
+      currentCompanyMeta = {
+        needsChoice: Boolean(data.needsCompanyChoice),
+        chosenId: data.chosenCompanyId || null,
+        canAdd: data.canAddCompany !== false,
+        blockReason: data.addCompanyBlockReason || '',
+        max: data.maxActiveCompanies || 5,
+      };
     }
     renderChecklistCards();
+    syncChecklistAddButton();
   } catch (err) {
     console.error('Load companies error:', err);
     renderChecklistCards();
@@ -1464,7 +1475,7 @@ function renderChecklistCurrentCard() {
   const box = document.getElementById('ckl-current-card');
   if (!box) return;
   const list = currentCompaniesData || [];
-  const c = list.length ? list[list.length - 1] : null;
+  const c = cklShownCompany();
 
   if (!c) {
     box.innerHTML = `
@@ -1476,9 +1487,17 @@ function renderChecklistCurrentCard() {
     return;
   }
 
-  // ข้อมูลบริษัท/ผู้ติดต่อเก็บใน placement (ใช้เมื่อชื่อบริษัทตรงกันหรือยังไม่ได้ตั้งชื่อ)
+  // ข้อมูลบริษัท/ผู้ติดต่อแยกต่อบริษัท (c.info จาก server) · ข้อมูลเก่า: placement เมื่อชื่อบริษัทตรงกัน
   const p = currentChecklistPlacement;
-  const info = p && (!p.companyNameTh || p.companyNameTh === c.name) ? p : {};
+  const info = c.info || (p && (!p.companyNameTh || p.companyNameTh === c.name) ? p : {});
+  const isChosen = currentCompanyMeta.chosenId === c.id;
+  const canChoose = currentCompanyMeta.needsChoice && c.checklistStatus === 'APPROVED';
+  const activeCount = list.filter((x) => x.checklistStatus !== 'REJECTED').length;
+  const tagText = isChosen
+    ? 'บริษัทที่เลือกยื่นจริง'
+    : currentCompanyMeta.needsChoice
+    ? `ยื่น Checklist ${activeCount} บริษัท · รอเลือกบริษัทที่ยื่นจริง`
+    : 'บริษัทปัจจุบันที่กำลังยื่น';
   const advisorName = currentStudentAdvisor?.name || '';
   const statusKey = CKL_STATUS[c.checklistStatus] ? c.checklistStatus : 'PENDING';
   const isPending = statusKey === 'PENDING';
@@ -1505,11 +1524,17 @@ function renderChecklistCurrentCard() {
     : '<p class="ckl-empty-inline">ยังไม่มีความเห็นจากอาจารย์ที่ปรึกษา</p>';
 
   box.innerHTML = `
+    ${cklCompanyPickerHtml(list, c)}
+    ${currentCompanyMeta.needsChoice ? `
+    <div class="ckl-choice-note">
+      <span class="material-icons" aria-hidden="true">how_to_reg</span>
+      <span>คุณยื่น Checklist ไว้ ${activeCount} บริษัท — เมื่ออาจารย์ที่ปรึกษาอนุมัติแล้ว ให้กด <strong>"เลือกบริษัทนี้ยื่นจริง"</strong> 1 แห่งเพื่อไปขั้นขอหนังสือขอความอนุเคราะห์ (บริษัทอื่นจะถูกปิดคำขอและย้ายไปประวัติ)</span>
+    </div>` : ''}
     <div class="ckl-head">
       ${cklLogo(c.name)}
       <div class="ckl-head-main">
         <div class="ckl-head-tags">
-          <span class="ckl-tag">บริษัทปัจจุบันที่กำลังยื่น</span>
+          <span class="ckl-tag">${tagText}</span>
         </div>
         <h3 class="ckl-company">${cklText(c.name)}</h3>
         <p class="ckl-meta">${meta}</p>
@@ -1555,8 +1580,9 @@ function renderChecklistCurrentCard() {
     <div class="ckl-foot">
       <p class="ckl-foot-info"><span class="material-icons">info</span>หากต้องการแก้ไขข้อมูล กรุณาดำเนินการก่อนอาจารย์ที่ปรึกษาลงความอนุมัติ</p>
       <div class="ckl-foot-actions">
-        <a class="ckl-btn ckl-btn-text" href="/checklist">ดูรายละเอียดคำขอ</a>
-        ${isPending ? '<a class="ckl-btn ckl-btn-outline" href="/checklist"><span class="material-icons">edit_square</span>แก้ไขข้อมูล</a>' : ''}
+        <a class="ckl-btn ckl-btn-text" href="/checklist?companyId=${c.id}">ดูรายละเอียดคำขอ</a>
+        ${isPending ? `<a class="ckl-btn ckl-btn-outline" href="/checklist?companyId=${c.id}"><span class="material-icons">edit_square</span>แก้ไขข้อมูล</a>` : ''}
+        ${canChoose ? `<button type="button" class="ckl-btn ckl-btn-choose" onclick="chooseChecklistCompany(${c.id})"><span class="material-icons">task_alt</span>เลือกบริษัทนี้ยื่นจริง</button>` : ''}
       </div>
     </div>`;
 }
@@ -1591,9 +1617,9 @@ function getChecklistHistoryItems() {
       ]),
     };
   });
-  // บริษัทเก่าที่ยังอยู่ในรายการ (ไม่ใช่คำขอปัจจุบัน) และไม่อนุมัติแล้ว
+  // บริษัทที่ไม่อนุมัติแต่ยังอยู่ในรายการ → ดูได้จาก dropdown เลือกบริษัทอยู่แล้ว (แสดงในประวัติเฉพาะตอนมีบริษัทเดียว)
   const list = currentCompaniesData || [];
-  list.slice(0, -1).filter((c) => c.checklistStatus === 'REJECTED').forEach((c) => {
+  (list.length > 1 ? [] : list.slice(0, -1)).filter((c) => c.checklistStatus === 'REJECTED').forEach((c) => {
     items.push({
       key: `c-${c.id}`,
       name: c.name,
@@ -1670,6 +1696,77 @@ window.toggleChecklistHistoryRow = function (key) {
 function renderChecklistCards() {
   renderChecklistCurrentCard();
   renderChecklistHistoryCard();
+}
+
+// บริษัทที่แสดงในการ์ด: ที่เลือกใน dropdown → บริษัทที่เลือกยื่นจริง → ล่าสุดที่ยังไม่ถูกปฏิเสธ → ล่าสุด
+function cklShownCompany() {
+  const list = currentCompaniesData || [];
+  if (!list.length) return null;
+  const active = list.filter((c) => c.checklistStatus !== 'REJECTED');
+  return list.find((c) => c.id === cklSelectedCompanyId)
+    || list.find((c) => c.id === currentCompanyMeta.chosenId)
+    || active[active.length - 1]
+    || list[list.length - 1];
+}
+
+// dropdown เลือกบริษัทที่ยื่น Checklist (แสดงเมื่อมีมากกว่า 1 บริษัท)
+function cklCompanyPickerHtml(list, shown) {
+  if (list.length < 2) return '';
+  const opts = list.map((c) => {
+    const st = CKL_STATUS[c.checklistStatus] || CKL_STATUS.PENDING;
+    const mark = currentCompanyMeta.chosenId === c.id ? ' ★ ยื่นจริง' : '';
+    return `<option value="${c.id}"${c.id === shown.id ? ' selected' : ''}>${escapeStudentHtml(c.name)} — ${st.text}${mark}</option>`;
+  }).join('');
+  return `
+    <div class="ckl-picker">
+      <label class="ckl-picker-label" for="ckl-company-select"><span class="material-icons" aria-hidden="true">apartment</span>บริษัทที่ยื่น Checklist (${list.length} แห่ง)</label>
+      <select id="ckl-company-select" class="ckl-picker-select" onchange="selectChecklistCompany(this.value)">${opts}</select>
+    </div>`;
+}
+
+window.selectChecklistCompany = function (id) {
+  cklSelectedCompanyId = Number(id) || null;
+  cklTimelineExpanded = false;
+  renderChecklistCurrentCard();
+};
+
+window.chooseChecklistCompany = async function (id) {
+  const comp = (currentCompaniesData || []).find((c) => c.id === id);
+  if (!comp) return;
+  const others = (currentCompaniesData || []).filter((c) => c.id !== id);
+  const msg = `ยืนยันเลือก "${comp.name}" เป็นบริษัทที่ยื่นจริง?\n\n`
+    + (others.length ? `คำขอ Checklist ของบริษัทอื่น ${others.length} แห่งจะถูกปิดและย้ายไปประวัติ (ย้อนกลับไม่ได้)\n` : '')
+    + 'จากนั้นเจ้าหน้าที่จะออกหนังสือขอความอนุเคราะห์ให้บริษัทนี้';
+  if (!confirm(msg)) return;
+  try {
+    const res = await fetch(`/api/student/companies/${id}/choose`, { method: 'POST' });
+    const data = await res.json();
+    if (!data.success) {
+      alert('⚠️ ' + (data.message || 'เลือกบริษัทไม่สำเร็จ'));
+      return;
+    }
+    alert('✅ ' + data.message);
+    window.location.reload();
+  } catch (err) {
+    console.error('choose company error:', err);
+    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  }
+};
+
+// ปุ่ม "เพิ่มข้อมูล" ของการ์ดสถานประกอบการ: มีบริษัทแล้ว → ยื่นบริษัทเพิ่ม (/checklist?new=1) หรือแจ้งเหตุผลที่ยื่นเพิ่มไม่ได้
+function syncChecklistAddButton() {
+  const btn = document.getElementById('ckl-add-btn');
+  if (!btn) return;
+  const hasCompanies = (currentCompaniesData || []).length > 0;
+  btn.setAttribute('href', hasCompanies && currentCompanyMeta.canAdd ? '/checklist?new=1' : '/checklist');
+  btn.title = hasCompanies
+    ? currentCompanyMeta.canAdd
+      ? `ยื่น Checklist บริษัทเพิ่ม (พร้อมกันได้ไม่เกิน ${currentCompanyMeta.max} บริษัท)`
+      : currentCompanyMeta.blockReason
+    : '';
+  btn.onclick = hasCompanies && !currentCompanyMeta.canAdd
+    ? (e) => { e.preventDefault(); alert('⚠️ ' + (currentCompanyMeta.blockReason || 'ยังยื่น Checklist บริษัทเพิ่มไม่ได้')); }
+    : null;
 }
 
 // 5. โหลดสถานะการยื่น (เฉพาะบริษัทที่ผ่านการอนุมัติ Checklist) + อัปโหลดแบบตอบรับจากบริษัท
@@ -2806,7 +2903,8 @@ function checkPlacementUnlock() {
   const isChecklistUnlocked = isCvApproved;
 
   // สถานะ Checklist / การยื่น (ส่งต่อให้ sidebar)
-  const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED');
+  // ยื่นหลายบริษัทแต่ยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นถัดไป
+  const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED') && !currentCompanyMeta.needsChoice;
   const isInterviewPassed = currentSubmissionsData.some(
     comp => getSubmissionStatus(comp) === 'INTERVIEW_PASSED'
   );
