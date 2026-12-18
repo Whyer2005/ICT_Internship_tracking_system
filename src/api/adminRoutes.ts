@@ -55,6 +55,7 @@ import { withCompanyFilterFields } from "../utils/companyMasterFilters";
 import { curriculumCheckDetail } from "../utils/curriculumCheckDb";
 import { curriculumSummary } from "../utils/curriculumCheck";
 import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
+import { profileEditSummary } from "../utils/profileEditHistory";
 import {
   BASE_HOURS_CHANGE_LABEL,
   BASE_HOURS_SOURCE,
@@ -751,6 +752,9 @@ router.get("/students", async (req: Request, res: Response) => {
         isMatchedWithChecklist,
         hasChecklistApproved: (s.companies || []).some((c: any) => c.checklistStatus === "APPROVED"),
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
+        // "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — ป้ายม่วง "เปิดแก้ข้อมูลอยู่ (ครั้งที่ N)" + คำเตือนตอนกดเปิดให้แก้
+        profileEditCount: profileEditSummary(superAdminState.profileEditHistory?.[String(s.id)]).count,
+        profileEditLastAt: profileEditSummary(superAdminState.profileEditHistory?.[String(s.id)]).lastAt,
         // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน — ป้ายแดง "ติดวิชา N" + ตัวกรองหมวด UP23
         curriculum: curriculumSummary(s.curriculumChecks.find((c) => c.round === (studentRoundState.currentRound || 1)) || null),
         // ชั้นปีปัจจุบัน + ช่วงการฝึก (SCRUM-169): ป้ายข้างชื่อ + ตัวกรอง "ช่วงการฝึก"
@@ -1184,6 +1188,8 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       coop: coopSummaryForProfile(student.coopApplications),
       // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน + ประวัติรอบก่อน — ดูอย่างเดียว (SCRUM-159 / 160)
       curriculumCheck: await curriculumCheckDetail(student, state),
+      // ประวัติการแก้ข้อมูลที่ล็อกตาม REG (SCRUM-166) — เก่า → ใหม่ · ใหม่สุดอยู่ท้าย
+      profileEditHistory: state.profileEditHistory?.[String(student.id)] || [],
     });
   } catch (err) {
     console.error("GET /api/admin/students/:id error:", err);

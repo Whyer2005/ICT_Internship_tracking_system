@@ -168,6 +168,15 @@ async function loadProfile() {
       if (data.student) {
         const s = data.student;
         currentStudentAdvisor = s.advisor || null;
+        // "แก้ไขข้อมูลที่ล็อกแล้ว x ครั้ง" (SCRUM-166)
+        const editCountEl = document.getElementById('prof-edit-count');
+        const editInfo = data.profileEdit || { count: 0, lastAt: null };
+        if (editCountEl) {
+          editCountEl.style.display = editInfo.count > 0 ? '' : 'none';
+          editCountEl.textContent = editInfo.count > 0
+            ? `แก้ไขข้อมูลที่ล็อกตาม REG แล้ว ${editInfo.count} ครั้ง${editInfo.lastAt ? ` · ล่าสุด ${new Date(editInfo.lastAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
+            : '';
+        }
         showAssignedAdvisor(s.advisor);
 
         document.getElementById('prof-nameTh').value = s.nameTh || '';

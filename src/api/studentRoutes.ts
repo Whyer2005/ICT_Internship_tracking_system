@@ -4,6 +4,7 @@ import path from "path";
 import { Prisma } from "@prisma/client";
 import { findMasterCompanyBranch } from "../utils/companyBranch";
 import { studentTrainingDeadline } from "../utils/trainingDeadlineDb";
+import { appendProfileEdit, profileEditChanges, profileEditSummary } from "../utils/profileEditHistory";
 import prisma from "../db";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
@@ -352,6 +353,8 @@ router.get("/profile", async (req: Request, res: Response) => {
       advisorEmail: student?.advisor?.user?.email || null,
       // admin เปิดให้แก้ ชื่อ-สกุล / GPAX (ล็อกกลับหลังนิสิตบันทึกยืนยัน 1 ครั้ง)
       profileEditUnlocked: Boolean(student && loadSuperAdminState().profileEditUnlocks?.[String(student.id)]),
+      // "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — นับการแก้ข้อมูลที่ล็อกที่บันทึกจริง
+      profileEdit: profileEditSummary(student ? loadSuperAdminState().profileEditHistory?.[String(student.id)] : null),
       // ข้อมูลสำคัญ (รหัส / ชื่อไทย / ชั้นปี) ยังไม่ครบ → นิสิตกรอก/แก้เองได้ (src/utils/profileLock.ts)
       profileKeyEditable: isProfileKeyEditable(student),
       profileMissingFields: missingProfileKeyFields(student).map((f) => PROFILE_KEY_FIELD_LABEL[f]),
@@ -521,7 +524,16 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
 
       if (editUnlocked) {
         const state = loadSuperAdminState();
+        const unlockInfo = state.profileEditUnlocks?.[unlockKey];
         if (state.profileEditUnlocks) delete state.profileEditUnlocks[unlockKey];
+        // ประวัติ "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — เก็บเฉพาะเมื่อมีอะไรเปลี่ยนจริง
+        if (!state.profileEditHistory) state.profileEditHistory = {};
+        appendProfileEdit(state.profileEditHistory, existingStudent.id, {
+          editedAt: new Date().toISOString(),
+          unlockedAt: unlockInfo?.unlockedAt,
+          unlockedBy: unlockInfo?.unlockedBy,
+          changes: profileEditChanges(existingStudent, student),
+        });
         saveSuperAdminState(state);
 
         const nameChanged = existingStudent.nameTh !== student.nameTh || existingStudent.nameEn !== student.nameEn;

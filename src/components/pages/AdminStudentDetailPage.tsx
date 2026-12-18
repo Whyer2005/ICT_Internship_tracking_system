@@ -145,6 +145,8 @@ ${trainingRulesDataScript()}
                       <label>ตรวจสอบโครงสร้างหลักสูตร (UP23)</label>
                       <div id="d-up23-body" style="font-size:13px; color:#64748B;">กำลังโหลด…</div>
                     </div>
+                    <!-- "แก้ไขข้อมูลที่ล็อกแล้ว x ครั้ง" (SCRUM-166) — แสดงเฉพาะนิสิตที่เคยแก้ · เติมโดย admin_student_detail.js -->
+                    <div class="student-profile-field student-profile-field-full" id="d-profile-edit" style="display:none;"></div>
                     <div class="student-profile-field student-profile-field-full">
                       <label for="student-detail-email">Email (@up.ac.th) <span class="student-profile-reg-badge">🔒 REG</span></label>
                       <input class="input-field" id="student-detail-email" readonly />

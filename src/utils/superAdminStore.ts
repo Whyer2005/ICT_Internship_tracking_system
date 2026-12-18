@@ -326,6 +326,8 @@ export interface SuperAdminState {
    * นิสิตกดบันทึกยืนยันแล้ว → ลบออก (ล็อกกลับ) จนกว่า admin จะเปิดให้ใหม่
    */
   profileEditUnlocks?: Record<string, ProfileEditUnlock>;
+  /** ประวัติการแก้ข้อมูลที่ล็อกตาม REG ต่อนิสิต (เก่า → ใหม่) — "แก้ไขแล้ว x ครั้ง" (SCRUM-166 · เริ่มเก็บ 18 ธ.ค. 2569) */
+  profileEditHistory?: Record<string, ProfileEditLogEntry[]>;
   /** ประวัติการยุบรวมชื่อบริษัท (ใหม่สุดอยู่หน้า) — CR-042 */
   companyMergeLogs?: CompanyMergeLog[];
 }
@@ -335,6 +337,13 @@ export interface CourseInstructorContact {
   phone: string;
   /** อีเมลรับแบบตอบรับ — พิมพ์ในแบบตอบรับเปล่าของนิสิตสาขานั้น ("หรือ ส่งเอกสารมาที่ Email : ...") — src/utils/acceptanceForm.ts */
   email?: string;
+}
+
+export interface ProfileEditLogEntry {
+  editedAt: string;
+  unlockedAt?: string;
+  unlockedBy?: string;
+  changes: string[]; // เช่น "ชื่อ-สกุล (ไทย): นาย ก → นาย ข"
 }
 
 export interface ProfileEditUnlock {
@@ -613,6 +622,7 @@ export function loadSuperAdminState(): SuperAdminState {
       letterBatches: parsed.letterBatches || {},
       issueReports: Array.isArray(parsed.issueReports) ? parsed.issueReports : [],
       profileEditUnlocks: parsed.profileEditUnlocks || {},
+      profileEditHistory: parsed.profileEditHistory || {},
       companyMergeLogs: Array.isArray(parsed.companyMergeLogs) ? parsed.companyMergeLogs : [],
     };
   } catch (err) {

@@ -73,6 +73,7 @@ async function initStudentDetail() {
 
     renderProfile(data.student);
     renderCurriculumCheck(data.curriculumCheck);
+    renderProfileEditHistory(data.profileEditHistory);
     renderNotInterning(data);
     renderTrainings(data.trainings, data.trainingSummary);
     renderCv(data.cv, data.cvComments, data.canCommentCv);
@@ -471,6 +472,30 @@ function sdUp23CheckHtml(c) {
       </table>
     </div>`;
 }
+// "แก้ไขข้อมูลที่ล็อกแล้ว x ครั้ง" (SCRUM-166) — บรรทัดสีเทาท้าย card · กดคลี่ดูประวัติ (เก่า → ใหม่)
+function renderProfileEditHistory(list) {
+  const box = document.getElementById('d-profile-edit');
+  if (!box) return;
+  const items = Array.isArray(list) ? list : [];
+  if (!items.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
+  const rows = items.slice().reverse().map((e, i) => `
+    <div style="padding:6px 0; border-top:1px dashed #E2E8F0;">
+      <div style="font-weight:700; color:#334155;">ครั้งที่ ${items.length - i} · ${sdUp23Esc(fmt(e.editedAt))}${e.unlockedBy ? ` <span style="font-weight:500; color:#94A3B8;">(เปิดให้แก้โดย ${sdUp23Esc(e.unlockedBy)})</span>` : ''}</div>
+      ${(e.changes || []).map((c) => `<div style="color:#475569;">• ${sdUp23Esc(c)}</div>`).join('')}
+    </div>`).join('');
+  box.style.display = '';
+  box.innerHTML = `<details style="font-size:12.5px; color:#64748B;">
+      <summary style="cursor:pointer; list-style:none;"><span class="material-icons" style="font-size:15px; vertical-align:-3px;">history</span>
+        แก้ไขข้อมูลที่ล็อกแล้ว <b style="color:#334155;">${items.length} ครั้ง</b> · ล่าสุด ${sdUp23Esc(fmt(items[items.length - 1].editedAt))} <span style="color:#94A3B8;">(กดเพื่อดูประวัติ)</span></summary>
+      <div style="margin-top:4px;">${rows}</div>
+    </details>`;
+}
+
 let sdCurriculumCheck = null;
 function renderCurriculumCheck(cc) {
   sdCurriculumCheck = cc || null;

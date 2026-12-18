@@ -2030,6 +2030,23 @@
   },
   "issueReports": [
     {
+      "id": "RP-0002",
+      "studentId": 1,
+      "studentCode": "67024964",
+      "studentName": "นายกันตินันท์ เก่งกล้า",
+      "email": "67024964@up.ac.th",
+      "category": "PROFILE_DATA",
+      "title": "-",
+      "page": "Dashboard",
+      "detail": "-",
+      "urgency": "HIGH",
+      "contactByEmail": true,
+      "attachments": [],
+      "status": "RESOLVED",
+      "createdAt": "2026-12-18T08:45:53.029Z",
+      "updatedAt": "2026-12-18T08:46:10.076Z"
+    },
+    {
       "id": "RP-0001",
       "studentId": 12,
       "studentCode": "67023110",
@@ -2062,5 +2079,6 @@
       "unlockedBy": "thawin2574@gmail.com"
     }
   },
+  "profileEditHistory": {},
   "companyMergeLogs": []
 }

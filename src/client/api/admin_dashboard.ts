@@ -526,7 +526,7 @@ function renderStudentTable(students, total, page, totalPages) {
           </div>
         </td>
         <td>${s.nameTh}${programPathTagHtml(s.programPath)}${up23TagHtml(s.curriculum)}${classPhaseTagsHtml(s)}${s.profileEditUnlocked ? `
-          <div><span class="inline-flex items-center gap-1 px-1.5 py-0.5 mt-0.5 text-[10.5px] font-bold rounded bg-violet-50 text-violet-700 border border-violet-200" title="นิสิตแก้ ชื่อ-สกุล / GPAX ได้ 1 ครั้ง (ล็อกกลับเมื่อบันทึก)">✏️ เปิดแก้ข้อมูลอยู่</span></div>` : ''}</td>
+          <div><span class="inline-flex items-center gap-1 px-1.5 py-0.5 mt-0.5 text-[10.5px] font-bold rounded bg-violet-50 text-violet-700 border border-violet-200" title="นิสิตแก้ ชื่อ-สกุล / GPAX ได้ 1 ครั้ง (ล็อกกลับเมื่อบันทึก)">✏️ เปิดแก้ข้อมูลอยู่ (ครั้งที่ ${(s.profileEditCount || 0) + 1})</span></div>` : ''}</td>
         <td><span class="text-xs font-medium text-slate-700" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
         <td>
@@ -804,10 +804,15 @@ window.toggleProfileEditUnlock = async function() {
   const selected = allStudents.filter((s: any) => selectedStudentIds.has(s.id));
   const allUnlocked = selected.length === ids.length && selected.every((s: any) => s.profileEditUnlocked);
   const unlock = !allUnlocked;
+  // เคยแก้ข้อมูลที่ล็อกมาแล้ว (SCRUM-166) — เตือนก่อนเปิดให้แก้อีก
+  const editedBefore = unlock ? selected.filter((s: any) => (s.profileEditCount || 0) > 0) : [];
+  const editedNote = editedBefore.length
+    ? `\n\n⚠️ เคยแก้แล้ว:\n${editedBefore.slice(0, 10).map((s: any) => `• ${s.nameTh} — ${s.profileEditCount} ครั้ง${s.profileEditLastAt ? ` (ล่าสุด ${new Date(s.profileEditLastAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })})` : ''}`).join('\n')}${editedBefore.length > 10 ? `\n… และอีก ${editedBefore.length - 10} คน` : ''}`
+    : '';
   const question = unlock
     ? `เปิดให้นิสิต ${ids.length} คนแก้ไข "ชื่อ-สกุล (ไทย/อังกฤษ)" และ "GPAX" ได้ 1 ครั้ง?\n\nเมื่อนิสิตกดบันทึกยืนยันแล้ว ระบบจะล็อกกลับอัตโนมัติ จนกว่าจะเปิดให้อีกครั้ง`
     : `นิสิต ${ids.length} คนที่เลือกเปิดแก้ไขอยู่แล้ว ต้องการล็อกกลับ (ยกเลิกสิทธิ์แก้ไข) ใช่ไหม?`;
-  if (!confirm(question)) return;
+  if (!confirm(question + editedNote)) return;
   try {
     const res = await fetch('/api/admin/students/profile-edit-unlock', {
       method: 'POST',

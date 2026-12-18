@@ -94,6 +94,8 @@ const STUDENT_PROFILE_CONTENT_HTML = `
           <p class="student-profile-hint" id="up23-path" style="margin:4px 0 8px;">วิธีดู: เข้าสู่ระบบ REG → เมนู "ประมวลผลการศึกษา" → "ตรวจสอบโครงสร้างหลักสูตร (UP23)"</p>
           <div id="up23-body"><p class="student-profile-hint">กำลังโหลด…</p></div>
         </div>
+        <!-- "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — แสดงเฉพาะคนที่เคยแก้ข้อมูลที่ล็อก · เติมโดย status_all.js -->
+        <p class="student-profile-hint student-profile-field-full" id="prof-edit-count" style="display:none; margin:0;"></p>
       </div>
     </section>
   </div>
