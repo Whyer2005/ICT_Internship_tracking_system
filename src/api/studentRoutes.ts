@@ -2,6 +2,7 @@ import express, { Request, Response } from "express";
 import multer from "multer";
 import path from "path";
 import { Prisma } from "@prisma/client";
+import { findMasterCompanyBranch } from "../utils/companyBranch";
 import prisma from "../db";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
@@ -1783,9 +1784,8 @@ router.post("/companies", async (req: Request, res: Response) => {
     for (const rej of rejectedCompanies) {
       await archiveRejectedChecklistCompany(state, student, rej.id);
     }
-    const matchedMaster = state.companyMasterData.find(
-      (c) => c.nameTh.replace(/\s+/g, "").toLowerCase() === norm
-    );
+    // จับคู่ฐานข้อมูลกลางด้วย "ชื่อ + จังหวัด" — ชื่อเดียวกันคนละจังหวัด = อีกสาขา (บริษัทใหม่ รออาจารย์ที่ปรึกษาตรวจ) · SCRUM-164
+    const matchedMaster = findMasterCompanyBranch(state.companyMasterData, cleanName, province);
 
     if (!matchedMaster) {
       state.companyMasterData.unshift({

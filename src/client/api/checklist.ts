@@ -522,12 +522,7 @@ async function loadData() {
 
     // เติมข้อมูล Auto-suggest รายชื่อบริษัทจากฐานข้อมูลกลาง (Master Data)
     masterCompaniesList = compData.masterCompanies || [];
-    const datalistEl = document.getElementById('master-companies-datalist');
-    if (datalistEl && masterCompaniesList.length > 0) {
-      datalistEl.innerHTML = masterCompaniesList.map(mc =>
-        `<option value="${escapeHtml(mc.nameTh)}">${escapeHtml(mc.nameEn || '')} (${escapeHtml(mc.province || '')})</option>`
-      ).join('');
-    }
+    // รายชื่อแสดงใน dropdown ของช่องชื่อบริษัท (renderCompanyNameOptions) — ชื่อ + จังหวัด/ที่อยู่ แยกสาขาได้ (SCRUM-164)
 
     // แสดงประวัติ Archive (ถ้ามี)
     const archivedList = compData.archivedCompanies || [];
@@ -780,43 +775,163 @@ window.handlePositionKeydown = function(index: number, e: KeyboardEvent) {
   }
 };
 
+// =====================================================================
+// ช่องชื่อบริษัท: เลือกจากฐานข้อมูลกลาง (SCRUM-164 · ประชุม 15 ธ.ค. 2569 [P35–36])
+// - รายการแสดงชื่อ + จังหวัด · ที่อยู่ (ตัวเทา) — บริษัทชื่อเดียวกันหลายสาขาแยกกันด้วยจังหวัด
+// - เลือกแล้วเติมข้อมูลของ "สาขานั้น" (จับคู่ด้วยรหัส ไม่ใช่ชื่อ) · ฝั่ง server จับคู่ด้วยชื่อ + จังหวัด (companyBranch.ts)
+// =====================================================================
+const companyNameActiveIdx: Record<number, number> = {};
+// ค่าที่ระบบเติมให้ล่าสุดของแต่ละการ์ด — เลือกสาขาใหม่แล้วเขียนทับได้เฉพาะช่องที่ยังเป็นค่าที่ระบบเติม (ไม่ทับที่นิสิตพิมพ์เอง)
+const companyAutoFilled: Record<number, Record<string, string>> = {};
+const COMPANY_NAME_MAX_OPTIONS = 40;
+
+const companyNorm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+const masterValue = (v) => (v && v !== '-' && v !== 'รอระบุจังหวัด' && v !== 'รอตรวจสอบที่อยู่' ? String(v) : '');
+
+function fillCompanyFromMaster(index, mc) {
+  const fields = {
+    address: [`company-address-${index}`, masterValue(mc.address)],
+    province: [`company-province-${index}`, masterValue(mc.province)],
+    contact: [`company-contact-name-${index}`, masterValue(mc.hrContactName)],
+    phone: [`company-phone1-${index}`, masterValue(mc.hrPhone)],
+    email: [`company-email-${index}`, masterValue(mc.hrEmail)],
+  };
+  const prev = companyAutoFilled[index] || {};
+  const next = {};
+  Object.keys(fields).forEach((key) => {
+    const [id, value] = fields[key];
+    const input = document.getElementById(id);
+    if (!input) return;
+    const cur = input.value;
+    const replaceable = !cur || cur === 'รอตรวจสอบที่อยู่' || cur === 'รอระบุจังหวัด' || (prev[key] !== undefined && cur === prev[key]);
+    if (replaceable && value) {
+      input.value = value;
+      next[key] = value;
+    } else if (replaceable && prev[key] !== undefined && cur === prev[key]) {
+      // สาขาใหม่ไม่มีข้อมูลช่องนี้ → ล้างค่าที่ระบบเติมจากสาขาเดิม
+      input.value = '';
+    }
+  });
+  companyAutoFilled[index] = next;
+  window.updateCompanyMapBtn(index);
+}
+
 window.onCompanyNameInput = function(index) {
   const card = document.getElementById(`company-card-${index}`);
   if (!card) return;
   const nameInput = card.querySelector('.company-name-input');
   if (!nameInput) return;
   invalidateCompanyPin(index); // เปลี่ยนบริษัท → หมุดของบริษัทเดิมใช้ไม่ได้
-  const val = nameInput.value.trim().toLowerCase().replace(/\s+/g, '');
+  const val = companyNorm(nameInput.value);
   if (!val) return;
 
-  const matched = masterCompaniesList.find(mc =>
-    mc.nameTh.toLowerCase().replace(/\s+/g, '') === val ||
-    (mc.nameEn && mc.nameEn.toLowerCase().replace(/\s+/g, '') === val)
-  );
+  // พิมพ์ชื่อตรงเป๊ะ: มีสาขาเดียว = เติมให้เลย · หลายสาขา = ให้เลือกจากรายการ (ไม่เดาสาขา)
+  const matched = masterCompaniesList.filter(mc => companyNorm(mc.nameTh) === val || (mc.nameEn && companyNorm(mc.nameEn) === val));
+  if (matched.length === 1) fillCompanyFromMaster(index, matched[0]);
+};
 
-  if (matched) {
-    const addrInput = document.getElementById(`company-address-${index}`);
-    const provInput = document.getElementById(`company-province-${index}`);
-    const contactInput = document.getElementById(`company-contact-name-${index}`);
-    const phoneInput = document.getElementById(`company-phone1-${index}`);
-    const emailInput = document.getElementById(`company-email-${index}`);
+function companyMatches(query) {
+  const q = companyNorm(query);
+  if (!q) return [];
+  const scored = [];
+  masterCompaniesList.forEach((mc) => {
+    const th = companyNorm(mc.nameTh);
+    const en = companyNorm(mc.nameEn === '-' ? '' : mc.nameEn);
+    const pos = Math.min(...[th.indexOf(q), en.indexOf(q)].map((i) => (i < 0 ? 999 : i)));
+    if (pos < 999) scored.push({ mc, rank: pos === 0 ? 0 : 1 });
+  });
+  scored.sort((a, b) => a.rank - b.rank || String(a.mc.nameTh).localeCompare(String(b.mc.nameTh), 'th') || String(a.mc.province || '').localeCompare(String(b.mc.province || ''), 'th'));
+  return scored.map((s) => s.mc);
+}
 
-    if (addrInput && (!addrInput.value || addrInput.value === 'รอตรวจสอบที่อยู่')) {
-      addrInput.value = matched.address && matched.address !== '-' ? matched.address : '';
-      window.updateCompanyMapBtn(index);
+window.renderCompanyNameOptions = function(index) {
+  const input = document.getElementById(`company-name-input-${index}`);
+  const list = document.getElementById(`company-name-list-${index}`);
+  if (!input || !list || input.readOnly) return;
+  const typed = input.value.trim();
+  companyNameActiveIdx[index] = -1;
+
+  if (!typed) {
+    list.innerHTML = `<div style="padding:10px 14px; font-size:12px; color:#64748B;">พิมพ์ชื่อบริษัท (ไทยหรืออังกฤษ) เพื่อค้นหาจากฐานข้อมูลกลาง ${masterCompaniesList.length ? `(${masterCompaniesList.length} บริษัท)` : ''}</div>`;
+    list.style.display = 'block';
+    return;
+  }
+
+  const all = companyMatches(typed);
+  const shown = all.slice(0, COMPANY_NAME_MAX_OPTIONS);
+  const nameCount = {};
+  all.forEach((mc) => { const k = companyNorm(mc.nameTh); nameCount[k] = (nameCount[k] || 0) + 1; });
+  let html = shown.map((mc, i) => {
+    const prov = masterValue(mc.province);
+    const addr = masterValue(mc.address);
+    const en = mc.nameEn && mc.nameEn !== '-' ? mc.nameEn : '';
+    const branches = nameCount[companyNorm(mc.nameTh)] > 1;
+    const shortAddr = addr.length > 60 ? addr.slice(0, 60) + '…' : addr;
+    return `<div class="company-name-option" data-idx="${i}" data-id="${escapeHtml(mc.id)}" role="option"
+        onmousedown="event.preventDefault(); window.selectCompanyOption(${index}, this.dataset.id)"
+        style="padding:8px 14px; cursor:pointer; border-bottom:1px solid #F1F5F9;">
+        <div style="font-size:13px; font-weight:700; color:#1E1B4B;">${highlightMatch(mc.nameTh, typed)}${en ? ` <span style="font-weight:500; color:#64748B; font-size:12px;">${highlightMatch(en, typed)}</span>` : ''}${branches ? ' <span style="font-size:10.5px; font-weight:700; color:#B45309; background:#FEF3C7; border-radius:999px; padding:1px 7px;">หลายสาขา</span>' : ''}</div>
+        <div style="font-size:11.5px; color:#64748B; margin-top:1px;">📍 ${prov ? escapeHtml(prov) : '<i>ยังไม่ระบุจังหวัด</i>'}${shortAddr ? ` · ${escapeHtml(shortAddr)}` : ''}</div>
+      </div>`;
+  }).join('');
+  if (all.length > shown.length) {
+    html += `<div style="padding:6px 14px; font-size:11.5px; color:#94A3B8;">แสดง ${shown.length} จาก ${all.length} รายการ — พิมพ์เพิ่มเพื่อให้แคบลง</div>`;
+  }
+  const exact = all.some((mc) => companyNorm(mc.nameTh) === companyNorm(typed));
+  if (!exact) {
+    html += `<div class="company-name-option" data-idx="${shown.length}" data-new="1" role="option"
+        onmousedown="event.preventDefault(); window.closeCompanyNameList(${index})"
+        style="padding:8px 14px; cursor:pointer; color:#4338CA; font-size:12.5px; font-weight:600; border-top:1px solid #E2E8F0;">
+        ✏️ ใช้ "${escapeHtml(typed)}" เป็นบริษัทใหม่ (ยังไม่มีในฐานข้อมูลกลาง — อาจารย์ที่ปรึกษาจะตรวจชื่อให้)
+      </div>`;
+  }
+  list.innerHTML = html;
+  list.style.display = 'block';
+};
+
+window.selectCompanyOption = function(index, id) {
+  const mc = masterCompaniesList.find((m) => String(m.id) === String(id));
+  const input = document.getElementById(`company-name-input-${index}`);
+  if (!mc || !input) return;
+  input.value = mc.nameTh;
+  invalidateCompanyPin(index);
+  fillCompanyFromMaster(index, mc);
+  window.closeCompanyNameList(index);
+};
+
+window.closeCompanyNameList = function(index) {
+  const list = document.getElementById(`company-name-list-${index}`);
+  if (list) list.style.display = 'none';
+};
+
+function setActiveCompanyOption(index, next) {
+  const list = document.getElementById(`company-name-list-${index}`);
+  if (!list) return;
+  const opts = Array.from(list.querySelectorAll('.company-name-option'));
+  if (!opts.length) return;
+  const clamped = Math.max(0, Math.min(opts.length - 1, next));
+  opts.forEach((o, i) => { o.style.background = i === clamped ? '#EEF2FF' : ''; });
+  opts[clamped].scrollIntoView({ block: 'nearest' });
+  companyNameActiveIdx[index] = clamped;
+}
+
+window.handleCompanyNameKeydown = function(index, e) {
+  const list = document.getElementById(`company-name-list-${index}`);
+  const isOpen = list && list.style.display !== 'none';
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!isOpen) window.renderCompanyNameOptions(index);
+    const cur = companyNameActiveIdx[index] ?? -1;
+    setActiveCompanyOption(index, e.key === 'ArrowDown' ? cur + 1 : cur - 1);
+  } else if (e.key === 'Enter') {
+    if (isOpen) {
+      e.preventDefault();
+      const opt = list.querySelectorAll('.company-name-option')[companyNameActiveIdx[index] ?? -1];
+      if (opt && opt.dataset.id) window.selectCompanyOption(index, opt.dataset.id);
+      else window.closeCompanyNameList(index);
     }
-    if (provInput && (!provInput.value || provInput.value === 'รอระบุจังหวัด')) {
-      provInput.value = matched.province && matched.province !== '-' ? matched.province : '';
-    }
-    if (contactInput && !contactInput.value) {
-      contactInput.value = matched.hrContactName && matched.hrContactName !== '-' ? matched.hrContactName : '';
-    }
-    if (phoneInput && !phoneInput.value) {
-      phoneInput.value = matched.hrPhone && matched.hrPhone !== '-' ? matched.hrPhone : '';
-    }
-    if (emailInput && !emailInput.value) {
-      emailInput.value = matched.hrEmail && matched.hrEmail !== '-' ? matched.hrEmail : '';
-    }
+  } else if (e.key === 'Escape') {
+    window.closeCompanyNameList(index);
   }
 };
 
@@ -902,7 +1017,13 @@ function renderCompanyCard(comp, index) {
     <div class="company-header cursor-pointer" onclick="toggleCompany(${index})">
       <div class="flex items-center gap-3 flex-1 flex-wrap" onclick="event.stopPropagation()">
         <span class="material-icons text-2xl">business</span>
-        <input type="text" list="master-companies-datalist" oninput="window.onCompanyNameInput(${index})" class="company-name-input" value="${escapeHtml(comp.name || plc.companyNameTh || '')}" placeholder="พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่..." ${isLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : ''} />
+        <div style="position:relative; flex:1; min-width:240px; max-width:440px;">
+          <input type="text" id="company-name-input-${index}" class="company-name-input" value="${escapeHtml(comp.name || plc.companyNameTh || '')}" placeholder="พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่..."
+            autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="company-name-list-${index}"
+            ${isLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : `onfocus="window.renderCompanyNameOptions(${index})" oninput="window.onCompanyNameInput(${index}); window.renderCompanyNameOptions(${index})" onkeydown="window.handleCompanyNameKeydown(${index}, event)" onblur="setTimeout(() => window.closeCompanyNameList(${index}), 150)"`} />
+          <div id="company-name-list-${index}" role="listbox"
+            style="display:none; position:absolute; top:calc(100% + 4px); left:0; width:min(520px, 86vw); z-index:60; max-height:320px; overflow-y:auto; background:white; border:1px solid #CBD5E1; border-radius:10px; box-shadow:0 12px 28px -6px rgba(15,23,42,0.22); text-align:left; font-weight:400;"></div>
+        </div>
         ${statusBadge}
       </div>
       <div class="flex items-center gap-3">

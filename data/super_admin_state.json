@@ -443,30 +443,11 @@
     "1": {
       "studentId": 1,
       "studentCode": "67024964",
-      "companyName": "บริษัท เมกัส ซอฟต์แวร์ จำกัด",
-      "interviewDate": "2026-02-15",
+      "companyName": "ยังไม่ยื่นบริษัท",
       "requestLetterIssued": false,
-      "requestLetterDocNo": "",
-      "requestLetterDate": "",
-      "requestLetterBatchId": "",
-      "requestLetterSignatureSnapshot": "",
       "companyResponseStatus": "NOT_SENT",
-      "companyResponseFileName": "",
-      "companyResponseFileUrl": "",
-      "companyResponseUploadedAt": "",
-      "companyResponseSubmittedByStudent": false,
-      "advisorAcceptanceStatus": "NONE",
-      "advisorAcceptanceNote": "",
-      "advisorAcceptanceReviewedAt": "",
       "dispatchLetterIssued": false,
-      "dispatchLetterDocNo": "",
-      "dispatchLetterDate": "",
-      "dispatchLetterSignatureSnapshot": "",
-      "dispatchLetterBatchId": "",
-      "isLocked": false,
-      "companyResponseNote": "",
-      "advisorAcceptanceReviewedBy": "",
-      "unlockedByAdmin": false
+      "isLocked": false
     },
     "11": {
       "studentId": 11,
@@ -1318,11 +1299,11 @@
           "coopStatusLabel": "ผ่านการคัดเลือก · ออกหนังสือส่งตัวแล้ว",
           "coopApplicationId": 6,
           "coopStatusBefore": "ACCEPTED",
-          "completedAt": "2026-12-04T08:04:33.579Z"
+          "completedAt": "2026-12-18T06:34:45.469Z"
         }
       ],
-      "isSameCompanyAsRound1": true,
-      "round1CompletedAt": "2026-12-04T08:04:33.630Z"
+      "isSameCompanyAsRound1": false,
+      "round1CompletedAt": "2026-12-18T06:34:45.520Z"
     },
     "97": {
       "studentId": 97,

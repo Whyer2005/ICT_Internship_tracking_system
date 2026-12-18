@@ -11,11 +11,15 @@ const PAGE_STYLES: string[] = [
     .company-card {
       margin-bottom: 18px;
       border-radius: 20px;
-      overflow: hidden;
+      /* ไม่ตัดขอบ: dropdown ชื่อบริษัทในหัวการ์ดต้องลอยออกนอกการ์ดได้ (การ์ดพับอยู่) — มุมโค้งย้ายไปที่หัว/เนื้อหาแทน */
+      overflow: visible;
       box-shadow: 0 10px 30px -10px rgba(30, 27, 75, 0.08);
       border: 1px solid #E2E8F0;
       background: white;
     }
+    .company-card > .company-header { border-radius: 19px 19px 0 0; }
+    .company-card:has(> .company-body[style*="display: none"]) > .company-header { border-radius: 19px; }
+    .company-card > .company-body { border-radius: 0 0 19px 19px; overflow: hidden; }
     .company-header {
       background: linear-gradient(135deg, #1E1B4B 0%, #312E81 50%, #4338CA 100%);
       color: white;
@@ -135,7 +139,6 @@ ${trainingRulesDataScript()}
     </div>
 
     <!-- Datalist สำหรับ Auto-suggest รายชื่อบริษัทจาก Master Data -->
-    <datalist id="master-companies-datalist"></datalist>
 
     <!-- Datalist สำหรับเลือกจังหวัด -->
     <datalist id="provinces-datalist">
