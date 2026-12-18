@@ -8152,6 +8152,16 @@ function checklistFormMajorsText(v: any): string {
   return !v?.majorCodes?.length ? 'แบบฟอร์มกลาง' : v.majorCodes.join(', ');
 }
 
+// สาขาที่กดเลือกในการ์ดด้านบน (SCRUM-163) — ส่วนล่างแสดงแบบฟอร์มที่สาขานี้ใช้อยู่
+// ถ้าเปลี่ยนแบบฟอร์มจาก dropdown เป็นชุดที่สาขานี้ไม่ได้ใช้ = เลิกเน้นสาขา (คำนวณตอนวาด ไม่ต้องล้างค่า)
+let selectedChecklistMajor: string | null = null;
+
+function selectedChecklistMajorRow(): any | null {
+  if (!selectedChecklistMajor || !currentChecklistVersion) return null;
+  const row = checklistCoverageRows.find((r: any) => r.code === selectedChecklistMajor);
+  return row && row.formId === currentChecklistVersion.id ? row : null;
+}
+
 function renderChecklistCoverage() {
   const el = document.getElementById('checklist-coverage');
   if (!el) return;
@@ -8159,20 +8169,60 @@ function renderChecklistCoverage() {
     el.innerHTML = '<div style="color:#94A3B8; font-size:12.5px;">ยังไม่มีข้อมูลสาขา</div>';
     return;
   }
+  const currentId = currentChecklistVersion ? currentChecklistVersion.id : null;
+  const selectedRow = selectedChecklistMajorRow();
   el.innerHTML = checklistCoverageRows.map((r: any) => {
     const missing = !r.formId;
-    const border = missing ? '#FCA5A5' : r.isDefault ? '#E2E8F0' : '#BFDBFE';
-    const bg = missing ? '#FEF2F2' : r.isDefault ? '#F8FAFC' : '#EFF6FF';
+    const isSelected = Boolean(selectedRow && selectedRow.code === r.code);
+    const usesCurrent = !missing && r.formId === currentId;
+    const border = isSelected ? '#1541D2' : missing ? '#FCA5A5' : usesCurrent ? '#93C5FD' : r.isDefault ? '#E2E8F0' : '#BFDBFE';
+    const bg = isSelected ? '#DBEAFE' : missing ? '#FEF2F2' : r.isDefault ? '#F8FAFC' : '#EFF6FF';
     const form = missing
       ? '<span style="color:#B91C1C; font-weight:700;">ไม่มีแบบฟอร์มที่เปิดใช้</span>'
-      : `<button type="button" onclick="window.switchChecklistVersion('${r.formId}')" style="background:none; border:none; padding:0; color:#1D4ED8; font-weight:700; cursor:pointer; text-align:left; font-size:12.5px;">${escapeHtmlText(r.formName)}</button>
+      : `<span style="color:#1D4ED8; font-weight:700;">${escapeHtmlText(r.formName)}</span>
          <span style="font-size:11px; color:${r.isDefault ? '#64748B' : '#1E40AF'};">${r.isDefault ? '(แบบฟอร์มกลาง)' : '(เฉพาะสาขา)'}</span>`;
-    return `<div style="border:1px solid ${border}; background:${bg}; border-radius:10px; padding:8px 10px; font-size:12.5px; line-height:1.5;">
-      <div style="font-weight:800; color:#1E293B;">${escapeHtmlText(r.code)} <span style="font-weight:500; color:#64748B;">${escapeHtmlText(r.name)}</span></div>
+    const tag = isSelected
+      ? '<span style="float:right; font-size:10.5px; font-weight:700; color:#fff; background:#1541D2; border-radius:999px; padding:1px 8px;">กำลังดู</span>'
+      : usesCurrent
+        ? '<span style="float:right; font-size:10.5px; font-weight:700; color:#1E40AF; background:#DBEAFE; border-radius:999px; padding:1px 8px;">ใช้ชุดที่เปิดอยู่</span>'
+        : '';
+    const code = escapeHtmlText(r.code);
+    return `<div role="button" tabindex="0" data-major="${code}" onclick="window.selectChecklistMajor('${code}')"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.selectChecklistMajor('${code}');}"
+        title="คลิกเพื่อดูแบบฟอร์มที่สาขา ${code} ใช้อยู่"
+        style="border:${isSelected ? '2px' : '1px'} solid ${border}; background:${bg}; border-radius:10px; padding:${isSelected ? '7px 9px' : '8px 10px'}; font-size:12.5px; line-height:1.5; cursor:pointer; transition:box-shadow 0.15s;${isSelected ? ' box-shadow:0 4px 14px rgba(21,65,210,0.18);' : ''}">
+      <div style="font-weight:800; color:#1E293B;">${tag}${code} <span style="font-weight:500; color:#64748B;">${escapeHtmlText(r.name)}</span></div>
       <div>${form}</div>
     </div>`;
-  }).join('');
+  }).join('') + '<div id="checklist-coverage-note" style="grid-column:1 / -1; display:none;"></div>';
 }
+
+/** กดการ์ดสาขา → ส่วนล่างเปลี่ยนเป็นแบบฟอร์มที่สาขานั้นใช้ (ยังไม่บันทึกงานแก้ = ถามก่อน ตาม switchChecklistVersion) */
+(window as any).selectChecklistMajor = function(code: string) {
+  const row = checklistCoverageRows.find((r: any) => r.code === code);
+  if (!row) return;
+  if (!row.formId) {
+    renderChecklistCoverage();
+    const note = document.getElementById('checklist-coverage-note');
+    if (note) {
+      note.style.display = 'block';
+      note.innerHTML = `<div style="padding:8px 12px; background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; font-size:12.5px; color:#991B1B;">สาขา <b>${escapeHtmlText(row.code)}</b> ยังไม่มีแบบฟอร์มที่เปิดใช้งาน — เปิดใช้แบบฟอร์มกลาง หรือเลือกแบบฟอร์มด้านล่างแล้วเพิ่มสาขานี้ในแบบฟอร์มนั้น</div>`;
+    }
+    return;
+  }
+  const prev = selectedChecklistMajor;
+  selectedChecklistMajor = code;
+  if (!currentChecklistVersion || currentChecklistVersion.id !== row.formId) {
+    (window as any).switchChecklistVersion(String(row.formId));
+    // ยกเลิกเพราะมีงานแก้ที่ยังไม่บันทึก → คงสาขาเดิม
+    if (!currentChecklistVersion || currentChecklistVersion.id !== row.formId) selectedChecklistMajor = prev;
+  }
+  renderChecklistCoverage();
+  renderChecklistVersionHeader();
+  const select = document.getElementById('checklist-version-select') as HTMLSelectElement | null;
+  if (select && currentChecklistVersion) select.value = String(currentChecklistVersion.id);
+  document.getElementById('checklist-version-majors')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
 let currentChecklistVersion: any = null;
 let originalChecklistSectionsSnapshot: any[] = [];
 let isChecklistDirty = false;
@@ -8422,7 +8472,20 @@ function renderChecklistVersionHeader() {
         ? v.majorCodes.map((c: string) => `<span style="display:inline-block; background:#DBEAFE; color:#1E40AF; border-radius:999px; padding:2px 9px; font-size:11.5px; font-weight:700; margin:0 4px 4px 0;">${escapeHtmlText(c)}</span>`).join('')
         : '<span style="display:inline-block; background:#F1F5F9; color:#334155; border:1px solid #CBD5E1; border-radius:999px; padding:2px 9px; font-size:11.5px; font-weight:700;">แบบฟอร์มกลาง — ใช้กับสาขาที่ยังไม่มีแบบฟอร์มเฉพาะ</span>';
       const note = v.status === 'ACTIVE' ? '' : ' <span style="color:#64748B;">(มีผลเมื่อกด "เปิดใช้งาน")</span>';
-      majorsBox.innerHTML = `<strong>ใช้กับสาขา:</strong> ${chips}${note}`;
+      // สาขาที่ใช้แบบฟอร์มนี้อยู่จริงตอนนี้ (แบบฟอร์มกลาง = สาขาที่ไม่มีแบบฟอร์มเฉพาะ)
+      const using = checklistCoverageRows.filter((r: any) => r.formId === v.id).map((r: any) => r.code);
+      const sel = selectedChecklistMajorRow();
+      const viewing = sel
+        ? `<div style="margin-bottom:6px; padding:6px 10px; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:8px; color:#1E3A8A;">
+            <span class="material-icons" style="font-size:15px; vertical-align:-3px;">visibility</span>
+            กำลังดูแบบฟอร์มที่สาขา <b>${escapeHtmlText(sel.code)}</b> ใช้อยู่${sel.isDefault ? ' (แบบฟอร์มกลาง)' : ''}
+            ${using.length > 1 ? ` · ใช้ร่วมกับ ${escapeHtmlText(using.filter((c: string) => c !== sel.code).join(', '))} — แก้ข้อแล้วมีผลกับทุกสาขาที่ใช้ชุดนี้` : ''}
+          </div>`
+        : '';
+      const usingLine = !v.majorCodes?.length && v.status === 'ACTIVE'
+        ? ` <span style="color:#64748B;">· สาขาที่ใช้อยู่ตอนนี้: ${using.length ? escapeHtmlText(using.join(', ')) : 'ไม่มี (ทุกสาขามีแบบฟอร์มเฉพาะ)'}</span>`
+        : '';
+      majorsBox.innerHTML = `${viewing}<strong>ใช้กับสาขา:</strong> ${chips}${note}${usingLine}`;
     }
 
     if (descBox) {
@@ -8484,6 +8547,7 @@ window.switchChecklistVersion = function(versionIdStr: string) {
   resetChecklistDraftBaseline();
   renderChecklistVersionHeader();
   renderChecklistSections();
+  renderChecklistCoverage(); // การ์ดสาขาด้านบน: เน้นสาขาที่ใช้แบบฟอร์มที่เปิดอยู่
 };
 
 // สร้างเส้นขีดสีน้ำเงินบอกตำแหน่งวาง (Blue Drop Indicator Line)

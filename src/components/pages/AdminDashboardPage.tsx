@@ -2788,7 +2788,7 @@ ${majorOptionsHtml("              ")}
         <div class="card-body">
           <!-- ตาราง 8 สาขา -> แบบฟอร์มที่ใช้อยู่ -->
           <div style="margin-bottom:18px;">
-            <div style="font-size:13.5px; font-weight:700; color:#1E293B; margin-bottom:8px;">สาขาไหนใช้แบบฟอร์มชุดไหน <span style="font-weight:500; font-size:12px; color:#64748B;">(คลิกชื่อแบบฟอร์มเพื่อเปิดดู)</span></div>
+            <div style="font-size:13.5px; font-weight:700; color:#1E293B; margin-bottom:8px;">สาขาไหนใช้แบบฟอร์มชุดไหน <span style="font-weight:500; font-size:12px; color:#64748B;">(คลิกที่สาขาเพื่อดูแบบฟอร์มที่สาขานั้นใช้ด้านล่าง)</span></div>
             <div id="checklist-coverage" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:8px;">
               <div style="color:#94A3B8; font-size:12.5px;">กำลังโหลด...</div>
             </div>
