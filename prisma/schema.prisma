@@ -150,6 +150,8 @@ model InternshipWindow {
   requestLetterDeadline DateTime?  @db.Date // ขอหนังสือขอความอนุเคราะห์
   interviewDeadline     DateTime?  @db.Date // สัมภาษณ์
   acceptanceDeadline    DateTime?  @db.Date // ส่งแบบตอบรับ
+  // ปิดรับชั่วโมงอบรมที่นิสิตยื่นเอง (SCRUM-167 · ประชุม 15 ธ.ค. 2569) — ล็อกจริง ต่างจาก Deadline ข้างบน · ว่าง = ไม่ล็อก
+  trainingDeadline      DateTime?  @db.Date
   internStartDate DateTime?        @db.Date // วันเริ่มฝึก (ตามแผนของรอบ ใช้ระบุช่วงฝึกในหนังสือ + โปรไฟล์นิสิต)
   internEndDate DateTime?          @db.Date // วันสิ้นสุดการฝึก (ใช้ปลดล็อก CV/ชั่วโมงอบรมอัตโนมัติ)
 

@@ -353,6 +353,51 @@ if (saveProfileBtn) {
 
 // ล็อก CV / ชั่วโมงอบรมระหว่างกำลังฝึกงาน (ออกหนังสือส่งตัว -> จบรอบ)
 let isInternshipLocked = false;
+// วันปิดรับชั่วโมงอบรมที่นิสิตยื่นเอง (SCRUM-167) — { deadline, locked, daysLeft, message } จาก GET /api/student/trainings
+let trainingDeadlineInfo = null;
+let isTrainingDeadlineLocked = false;
+
+const TRN_TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+function trainingDeadlineThai(ymdText) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymdText || '');
+  return m ? `${parseInt(m[3], 10)} ${TRN_TH_MONTHS[parseInt(m[2], 10) - 1]} ${parseInt(m[1], 10) + 543}` : (ymdText || '');
+}
+
+/** แถบวันปิดรับชั่วโมงอบรม (บนสุดของการ์ดชั่วโมงการอบรม) · ไม่ได้ตั้งวันปิด = ไม่แสดง */
+function applyTrainingDeadline(info) {
+  trainingDeadlineInfo = info || null;
+  isTrainingDeadlineLocked = Boolean(info && info.locked);
+  const addBtn = document.getElementById('trn-add-btn');
+  const body = addBtn ? addBtn.closest('section')?.querySelector('.card-body') : null;
+  let banner = document.getElementById('trn-deadline-banner');
+  if (!info || !info.deadline || !body) {
+    if (banner) banner.remove();
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'trn-deadline-banner';
+    body.prepend(banner);
+  }
+  const dateText = trainingDeadlineThai(info.deadline);
+  const left = Number(info.daysLeft);
+  let tone, icon, text;
+  if (info.locked) {
+    tone = ['#FEF2F2', '#FECACA', '#991B1B'];
+    icon = 'lock_clock';
+    text = `<b>ปิดรับการยื่นชั่วโมงอบรมแล้ว</b> (วันสุดท้าย ${dateText}) — ถ้าต้องการเพิ่มชั่วโมง ติดต่ออาจารย์ประจำวิชา`;
+  } else if (left <= 7) {
+    tone = ['#FFF7ED', '#FED7AA', '#9A3412'];
+    icon = 'alarm';
+    text = `<b>ยื่นชั่วโมงอบรมได้ถึง ${dateText}</b> ${left === 0 ? '(วันนี้วันสุดท้าย)' : `(เหลือ ${left} วัน)`} — หลังจากนั้นระบบปิดรับ`;
+  } else {
+    tone = ['#EFF6FF', '#BFDBFE', '#1E40AF'];
+    icon = 'event';
+    text = `ยื่นชั่วโมงอบรมได้ถึง <b>${dateText}</b> (อีก ${left} วัน)`;
+  }
+  banner.setAttribute('style', `display:flex; align-items:center; gap:8px; margin-bottom:12px; padding:9px 14px; border-radius:10px; font-size:13px; background:${tone[0]}; border:1px solid ${tone[1]}; color:${tone[2]};`);
+  banner.innerHTML = `<span class="material-icons" style="font-size:19px;">${icon}</span><span>${text}</span>`;
+}
 function applyInternshipLock(lock) {
   isInternshipLocked = Boolean(lock && lock.locked);
   const cvInputEl = document.getElementById('cv-upload-input') as HTMLInputElement | null;
@@ -393,6 +438,7 @@ async function loadTrainings() {
     if (data.success && data.trainings) {
       currentTrainingsData = data.trainings;
       applyInternshipLock(data.internshipLock);
+      applyTrainingDeadline(data.trainingDeadline);
       renderTrainingsPage();
     }
   } catch (err) {
@@ -500,8 +546,8 @@ function renderTrainingsPage() {
   renderTrainingSummary(all);
   const addBtn = document.getElementById('trn-add-btn');
   if (addBtn) {
-    addBtn.disabled = isInternshipLocked;
-    addBtn.title = isInternshipLocked ? 'ล็อกระหว่างฝึกงาน เพิ่มข้อมูลไม่ได้' : 'สำหรับคอร์สออนไลน์/ภายนอก พร้อมแนบ Certificate';
+    addBtn.disabled = isInternshipLocked || isTrainingDeadlineLocked;
+    addBtn.title = isTrainingDeadlineLocked ? 'ปิดรับการยื่นชั่วโมงอบรมแล้ว' : isInternshipLocked ? 'ล็อกระหว่างฝึกงาน เพิ่มข้อมูลไม่ได้' : 'สำหรับคอร์สออนไลน์/ภายนอก พร้อมแนบ Certificate';
   }
 
   const f = getTrainingFilters();
@@ -535,6 +581,8 @@ function renderTrainingsPage() {
       // แก้ไขได้: รายการที่นิสิตอัปโหลดเองและยังไม่ผ่านการตรวจ (รอตรวจ / ไม่ผ่าน) · ลบได้เฉพาะที่ยังรอตรวจ
       const lockReason = isInternshipLocked
         ? 'ล็อกระหว่างฝึกงาน แก้ไขไม่ได้'
+        : isTrainingDeadlineLocked && v.isStudentUpload && v.statusKey !== 'APPROVED'
+        ? 'ปิดรับการยื่นชั่วโมงอบรมแล้ว แก้ไขไม่ได้'
         : !v.isStudentUpload
         ? 'บันทึกโดยเจ้าหน้าที่ แก้ไขไม่ได้'
         : v.statusKey === 'APPROVED'
@@ -645,6 +693,10 @@ let trainingModalEditId = null;
 
 window.openTrainingModal = function(editId) {
   if (isInternshipLocked) return;
+  if (isTrainingDeadlineLocked) {
+    alert(trainingDeadlineInfo?.message || 'ปิดรับการยื่นชั่วโมงอบรมแล้ว — ติดต่ออาจารย์ประจำวิชา');
+    return;
+  }
   const editing = editId ? (currentTrainingsData || []).find((x) => x.id === editId) : null;
   if (editId && !editing) return;
   trainingModalEditId = editing ? editing.id : null;

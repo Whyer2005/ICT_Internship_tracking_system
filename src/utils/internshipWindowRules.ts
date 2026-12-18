@@ -157,6 +157,7 @@ export function windowDateOrderError(d: {
   requestLetterDeadline?: Date | null;
   interviewDeadline?: Date | null;
   acceptanceDeadline?: Date | null;
+  trainingDeadline?: Date | null;
   internStartDate?: Date | null;
   internEndDate?: Date | null;
 }): string | null {
@@ -168,6 +169,9 @@ export function windowDateOrderError(d: {
   if (close && start && close > start) return "วันปิดยื่นต้องไม่เกินวันเริ่มฝึก";
   if (!close && open && start && open > start) return "วันเปิดยื่นต้องไม่เกินวันเริ่มฝึก";
   if (start && end && start >= end) return "วันเริ่มฝึกต้องอยู่ก่อนวันสิ้นสุดการฝึก";
+  // ปิดรับชั่วโมงอบรม (SCRUM-167): ชั่วโมงเป็นงานช่วงเตรียมความพร้อม ต้องปิดก่อนเริ่มฝึก
+  const training = ymd(d.trainingDeadline);
+  if (training && start && training > start) return "วันปิดรับชั่วโมงอบรมต้องไม่เกินวันเริ่มฝึก";
   // Deadline รายขั้นตอน: ไล่ตามลำดับ เทียบกับช่องก่อนหน้าล่าสุดที่กรอกไว้
   const chain: Array<[string, string]> = [
     ["วันปิดยื่น (Deadline ยื่น Checklist)", close],

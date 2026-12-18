@@ -3,6 +3,7 @@ import multer from "multer";
 import path from "path";
 import { Prisma } from "@prisma/client";
 import { findMasterCompanyBranch } from "../utils/companyBranch";
+import { studentTrainingDeadline } from "../utils/trainingDeadlineDb";
 import prisma from "../db";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
@@ -290,6 +291,13 @@ async function getRound2Options(student: StudentWithRelations) {
 
 function lockedResponse(res: Response, message: string) {
   return res.status(403).json({ success: false, lockedDuringInternship: true, message });
+}
+
+/** ด่านวันปิดรับชั่วโมงอบรม (SCRUM-167): เลยวันปิด = นิสิตยื่น / แก้ / ลบชั่วโมงเองไม่ได้ */
+async function trainingDeadlineResponse(res: Response, student: StudentWithRelations) {
+  const dl = await studentTrainingDeadline(student);
+  if (!dl.locked) return null;
+  return res.status(403).json({ success: false, trainingDeadlineLocked: true, message: dl.message });
 }
 
 /** ด่าน UP23 (SCRUM-159): ยังไม่ตรวจสอบโครงสร้างหลักสูตรในรอบนี้ → ยื่นเรื่องใหม่ไม่ได้ */
@@ -592,6 +600,8 @@ router.get("/trainings", async (req: Request, res: Response) => {
       totalHard,
       totalFacultyHard,
       internshipLock: { locked: internshipLock.locked, message: internshipLock.message },
+      // วันปิดรับชั่วโมงอบรมที่นิสิตยื่นเอง (SCRUM-167) — deadline null = ไม่ล็อก
+      trainingDeadline: await studentTrainingDeadline(student),
     });
   } catch (err) {
     console.error("GET /api/student/trainings error:", err);
@@ -612,6 +622,7 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
     const internshipLock = await getStudentInternshipLock(student);
     if (internshipLock.locked) return lockedResponse(res, internshipLock.message);
     if (await curriculumGateResponse(res, student)) return;
+    if (await trainingDeadlineResponse(res, student)) return;
 
     const { title, skillType, hours } = req.body;
     if (!hours || isNaN(hours)) {
@@ -678,6 +689,7 @@ router.put("/trainings/:id", upload.single("certificate"), async (req: Request, 
 
     const internshipLock = await getStudentInternshipLock(student);
     if (internshipLock.locked) return lockedResponse(res, internshipLock.message);
+    if (await trainingDeadlineResponse(res, student)) return;
     const trainingId = parseInt(req.params.id as string, 10);
     const { title, skillType, hours } = req.body;
 
@@ -756,6 +768,7 @@ router.delete("/trainings/:id", async (req: Request, res: Response) => {
 
     const internshipLock = await getStudentInternshipLock(student);
     if (internshipLock.locked) return lockedResponse(res, internshipLock.message);
+    if (await trainingDeadlineResponse(res, student)) return;
     const trainingId = parseInt(req.params.id as string, 10);
 
     const training = await prisma.trainingRecord.findFirst({

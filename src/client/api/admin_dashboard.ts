@@ -3328,7 +3328,11 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
     // แก้ช่องไหนก็ตาม -> แถวเป็นสีเหลือง + ปุ่ม "บันทึก" โผล่
     const onEdit = readOnly ? '' : `oninput="window.markWindowDirty(${w.id})"`;
     // Deadline ที่ตั้งได้: ขอหนังสือ (ยื่นความประสงค์) + ส่งแบบตอบรับ — ไม่มีสัมภาษณ์ (บริษัทกำหนดวันเอง)
-    const deadlineCount = [w.requestLetterDeadline, w.acceptanceDeadline].filter(Boolean).length;
+    // + ปิดรับชั่วโมงอบรม (SCRUM-167) — แถวเดียวในกล่องนี้ที่ "ล็อกจริง"
+    const deadlineCount = [w.trainingDeadline, w.requestLetterDeadline, w.acceptanceDeadline].filter(Boolean).length;
+    const trainingDlChip = w.trainingDeadline
+      ? `<span class="cw-dl-lock-chip" title="ปิดรับชั่วโมงอบรม (ล็อกจริง)"><span class="material-icons" aria-hidden="true">lock</span>${escapeHtmlText(new Date(w.trainingDeadline + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }))}</span>`
+      : '';
     const actions = readOnly ? '' : `
       <div class="cw-actions">
         <span class="cw-dirty-note">ยังไม่บันทึก</span>
@@ -3353,14 +3357,16 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
           </div>
           <input type="text" id="${p}-note" value="${escapeHtmlText(w.note)}" ${dis} ${onEdit} placeholder="หมายเหตุแจ้งนิสิต..." class="input-field" style="margin-top:4px; width:100%; box-sizing:border-box; padding:4px 8px !important; font-size:11.5px;" />
           <details class="cw-deadlines" ${openDeadlineWindowIds.has(w.id) ? 'open' : ''} ontoggle="window.rememberDeadlineToggle(${w.id}, this.open)"
-            title="Deadline รายขั้นตอน — แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
+            title="ปิดรับชั่วโมงอบรม = ล็อกจริง (นิสิตยื่น/แก้ชั่วโมงเองไม่ได้หลังวันนี้) · Deadline ขอหนังสือ / แบบตอบรับ = แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
             <summary class="cw-deadlines-title">
-              <span class="material-icons" aria-hidden="true">event_note</span>Deadline รายขั้นตอน
-              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/2` : 'ยังไม่ตั้ง'}</span>
-              <span class="cw-deadlines-hint">แจ้งเตือนเท่านั้น</span>
+              <span class="material-icons" aria-hidden="true">event_note</span><span>Deadline รายขั้นตอน</span>
+              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/3` : 'ยังไม่ตั้ง'}</span>
+              ${trainingDlChip}
+              <span class="cw-deadlines-hint" title="ปิดรับชั่วโมงอบรม = ล็อกจริง · ขอหนังสือ / ส่งแบบตอบรับ = แจ้งเตือนเท่านั้น">🔒 = ล็อก</span>
               <span class="material-icons cw-deadlines-caret" aria-hidden="true">expand_more</span>
             </summary>
             <div class="cw-dl-body">
+              <label class="cw-dl-row cw-dl-row--lock" title="เลยวันนี้นิสิตยื่น/แก้ชั่วโมงอบรมเองไม่ได้ (ล็อกจริง) · เจ้าหน้าที่/อาจารย์ยังเพิ่มให้ได้ · ว่าง = ไม่ล็อก"><span class="cw-dl-step cw-dl-step--lock"><span class="material-icons" aria-hidden="true">lock</span></span><span class="cw-dl-name">ปิดรับชั่วโมง</span><input type="date" id="${p}-dl-training" value="${w.trainingDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
               <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
               <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
             </div>
@@ -3537,6 +3543,7 @@ function readWindowRow(id: number) {
     closeDate: v('close')?.value || '',
     requestLetterDeadline: v('dl-letter')?.value || '',
     acceptanceDeadline: v('dl-acceptance')?.value || '',
+    trainingDeadline: v('dl-training')?.value || '',
     internStartDate: v('start')?.value || '',
     internEndDate: v('end')?.value || '',
     note: v('note')?.value || '',
@@ -3617,6 +3624,7 @@ window.saveBatchWindows = async function() {
   const dates: Array<[string, string]> = [
     ['openDate', 'cb-open'], ['closeDate', 'cb-close'],
     ['requestLetterDeadline', 'cb-dl-letter'], ['acceptanceDeadline', 'cb-dl-acceptance'],
+    ['trainingDeadline', 'cb-dl-training'],
     ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end'],
   ];
   dates.forEach(([key, id]) => { if (val(id)) body[key] = val(id); });

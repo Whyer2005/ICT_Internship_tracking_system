@@ -66,6 +66,7 @@ function serializeWindow(w: any, today: string) {
     requestLetterDeadline: ymd(w.requestLetterDeadline),
     interviewDeadline: ymd(w.interviewDeadline),
     acceptanceDeadline: ymd(w.acceptanceDeadline),
+    trainingDeadline: ymd(w.trainingDeadline), // ปิดรับชั่วโมงอบรม (ล็อกจริง · SCRUM-167)
     internStartDate: ymd(w.internStartDate),
     internEndDate: ymd(w.internEndDate),
     isUnlocked: w.isUnlocked,
@@ -92,6 +93,8 @@ function windowFieldsFromBody(body: any) {
   // ไม่มี Deadline สัมภาษณ์แล้ว (บริษัทกำหนดวันเอง) — บันทึกรอบเมื่อไรล้างค่าเดิมทิ้ง
   if (body.requestLetterDeadline !== undefined || body.acceptanceDeadline !== undefined) data.interviewDeadline = null;
   if (body.acceptanceDeadline !== undefined) data.acceptanceDeadline = parseYmd(body.acceptanceDeadline);
+  // ปิดรับชั่วโมงอบรมที่นิสิตยื่นเอง (ล็อกจริง · SCRUM-167) — ว่าง = ไม่ล็อก
+  if (body.trainingDeadline !== undefined) data.trainingDeadline = parseYmd(body.trainingDeadline);
   if (body.internStartDate !== undefined) data.internStartDate = parseYmd(body.internStartDate);
   if (body.internEndDate !== undefined) data.internEndDate = parseYmd(body.internEndDate);
   if (body.isUnlocked !== undefined) data.isUnlocked = Boolean(body.isUnlocked);
@@ -207,6 +210,7 @@ router.post("/super-admin/cohorts", requireStaffOnly, async (req: Request, res: 
               requestLetterDeadline: shiftDate(w.requestLetterDeadline, years),
               interviewDeadline: shiftDate(w.interviewDeadline, years),
               acceptanceDeadline: shiftDate(w.acceptanceDeadline, years),
+              trainingDeadline: shiftDate(w.trainingDeadline, years),
               internStartDate: shiftDate(w.internStartDate, years),
               internEndDate: shiftDate(w.internEndDate, years),
               note: w.note,
@@ -461,6 +465,7 @@ router.post("/super-admin/windows", requireStaffOnly, async (req: Request, res: 
         requestLetterDeadline: data.requestLetterDeadline !== undefined ? data.requestLetterDeadline : ex.requestLetterDeadline,
         interviewDeadline: data.interviewDeadline !== undefined ? data.interviewDeadline : ex.interviewDeadline,
         acceptanceDeadline: data.acceptanceDeadline !== undefined ? data.acceptanceDeadline : ex.acceptanceDeadline,
+        trainingDeadline: data.trainingDeadline !== undefined ? data.trainingDeadline : ex.trainingDeadline,
         internStartDate: data.internStartDate !== undefined ? data.internStartDate : ex.internStartDate,
         internEndDate: data.internEndDate !== undefined ? data.internEndDate : ex.internEndDate,
       });
@@ -513,6 +518,7 @@ router.patch("/super-admin/windows/:id", requireStaffOnly, async (req: Request, 
       requestLetterDeadline: data.requestLetterDeadline !== undefined ? data.requestLetterDeadline : current.requestLetterDeadline,
       interviewDeadline: data.interviewDeadline !== undefined ? data.interviewDeadline : current.interviewDeadline,
       acceptanceDeadline: data.acceptanceDeadline !== undefined ? data.acceptanceDeadline : current.acceptanceDeadline,
+      trainingDeadline: data.trainingDeadline !== undefined ? data.trainingDeadline : current.trainingDeadline,
       internStartDate: data.internStartDate !== undefined ? data.internStartDate : current.internStartDate,
       internEndDate: data.internEndDate !== undefined ? data.internEndDate : current.internEndDate,
     });

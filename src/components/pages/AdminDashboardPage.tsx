@@ -976,6 +976,13 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(72px, auto) minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #334155; }
   #admin-dashboard #workspace-unlock .cw-dl-step { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
   #admin-dashboard #workspace-unlock .cw-dl-name { white-space: nowrap; }
+  /* ปิดรับชั่วโมงอบรม (SCRUM-167) — แถวเดียวที่ล็อกจริง: วงกลมแดง + กุญแจ */
+  #admin-dashboard #workspace-unlock .cw-dl-step--lock { background: #DC2626; }
+  #admin-dashboard #workspace-unlock .cw-dl-step--lock .material-icons { font-size: 11px; }
+  #admin-dashboard #workspace-unlock .cw-dl-row--lock .cw-dl-name { color: #B91C1C; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title > * { white-space: nowrap; }
+  #admin-dashboard #workspace-unlock .cw-dl-lock-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #B91C1C; background: #FEF2F2; border: 1px solid #FECACA; }
+  #admin-dashboard #workspace-unlock .cw-dl-lock-chip .material-icons { font-size: 11px; }
   #admin-dashboard #workspace-unlock .cw-deadlines .input-field { width: 100%; min-height: 30px; height: 30px; padding: 0 8px !important; font-size: 12px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 8px; box-sizing: border-box; }
   #admin-dashboard #workspace-unlock .cw-deadlines .input-field:focus { border-color: #6366F1; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); outline: none; }
   #admin-dashboard #workspace-unlock .cw-deadlines .input-field:disabled { background: #F1F5F9; color: #94A3B8; }
@@ -3287,6 +3294,10 @@ ${majorOptionsHtml("              ")}
           <label class="cw-field">
             <span class="cw-field-label">ปิดยื่น</span>
             <input type="date" id="cb-close" class="input-field" />
+          </label>
+          <label class="cw-field" title="เลยวันนี้นิสิตยื่น/แก้ชั่วโมงอบรมเองไม่ได้ (ล็อกจริง) · เจ้าหน้าที่/อาจารย์ยังเพิ่มให้ได้ · ว่าง = ไม่ล็อก">
+            <span class="cw-field-label">ปิดรับชั่วโมงอบรม (ล็อกจริง)</span>
+            <input type="date" id="cb-dl-training" class="input-field" />
           </label>
           <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
             <span class="cw-field-label">Deadline ขอหนังสือขอความอนุเคราะห์</span>
