@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   activeStudentIdsOfBatch,
+  appendStudentsToBatch,
+  findAppendableBatch,
   backfillLegacyBatches,
   batchesForStudent,
   cancelLetterBatch,
@@ -224,4 +226,27 @@ test("ยกเลิกหนังสือ: แบบตอบรับเค
   // ประวัติที่ส่งกลับเป็นของหนังสือฉบับอื่น → ไม่กันฉบับนี้
   state.docWorkflowMap["2"].acceptanceReturns = [{ ...returnRec, requestLetterBatchId: "REQ-OLD" }];
   assert.equal(cancelLetterBlockReason(state, "REQ-A"), null);
+});
+
+test("หนังสือส่งตัวฉบับเดิมที่เพิ่มชื่อได้: บริษัทเดียวกัน + รอบเดียวกัน + ยังไม่ยกเลิก · ล่าสุดก่อน (SCRUM-171)", () => {
+  const stu = (id: number, start?: string) => ({ studentId: id, studentCode: `6700000${id}`, nameTh: `นิสิต ${id}`, major: "SE", position: "Dev", phone: "-", ...(start ? { internStartDate: start } : {}) });
+  const base = { signatureSnapshot: "", letterDate: "2027-05-01" };
+  const batches: any = {
+    A: { ...base, batchId: "A", type: "DISPATCH", companyName: "บริษัท เอ จำกัด", docNo: "อว 1", students: [stu(1, "2027-06-01")], issuedAt: "2027-05-01T00:00:00Z" },
+    B: { ...base, batchId: "B", type: "DISPATCH", companyName: "บริษัทเอจำกัด", docNo: "อว 2", students: [stu(2, "2027-06-01")], issuedAt: "2027-05-10T00:00:00Z" },
+    C: { ...base, batchId: "C", type: "DISPATCH", companyName: "บริษัท เอ จำกัด", docNo: "อว 3", students: [stu(3, "2027-11-01")], issuedAt: "2027-10-01T00:00:00Z" },
+    X: { ...base, batchId: "X", type: "DISPATCH", companyName: "บริษัท เอ จำกัด", docNo: "อว 9", students: [stu(4, "2027-06-01")], issuedAt: "2027-05-20T00:00:00Z", cancelledAt: "2027-05-21" },
+    R: { ...base, batchId: "R", type: "REQUEST", companyName: "บริษัท เอ จำกัด", docNo: "อว 0", students: [stu(5, "2027-06-01")], issuedAt: "2027-05-25T00:00:00Z" },
+  };
+  assert.equal(findAppendableBatch(batches, "DISPATCH", "บริษัท เอ จำกัด", "2027-06-01")?.batchId, "B"); // ล่าสุดในรอบเดียวกัน (ข้ามฉบับที่ยกเลิก)
+  assert.equal(findAppendableBatch(batches, "DISPATCH", "บริษัท เอ จำกัด", "2027-11-01")?.batchId, "C"); // คนละรอบ = คนละฉบับ
+  assert.equal(findAppendableBatch(batches, "DISPATCH", "บริษัท เอ จำกัด", "2028-01-01"), null);
+  assert.equal(findAppendableBatch(batches, "DISPATCH", "บริษัท บี จำกัด", "2027-06-01"), null);
+
+  const target = batches.B;
+  const added = appendStudentsToBatch(target, [stu(2, "2027-06-01"), stu(6, "2027-06-01")], [{ major: "CS", name: "อ.ซี", phone: "1" }], "staff@up.ac.th", "2027-06-02T00:00:00Z");
+  assert.equal(added, 1); // คนที่มีชื่ออยู่แล้วไม่เพิ่มซ้ำ
+  assert.deepEqual(target.students.map((s: any) => s.studentId), [2, 6]);
+  assert.equal(target.revisedAt, "2027-06-02T00:00:00Z");
+  assert.deepEqual(target.instructors, [{ major: "CS", name: "อ.ซี", phone: "1" }]);
 });

@@ -2630,7 +2630,7 @@ function renderStudentAcceptanceCard() {
 
   // ---- เอกสารที่อัปโหลดแล้ว ----
   const reviewStatus = status === 'ACCEPTED'
-    ? { tone: 'green', text: `เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว ${acc.dispatchLetterIssued ? `(ออกหนังสือส่งตัวเลขที่ ${escapeStudentHtml(acc.dispatchLetterDocNo || '-')} แล้ว)` : '(รอออกหนังสือส่งตัว)'}` }
+    ? { tone: 'green', text: `เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว ${acc.dispatchLetterIssued ? `(ออกหนังสือส่งตัวเลขที่ ${escapeStudentHtml(acc.dispatchLetterDocNo || '-')} แล้ว)` : acc.dispatchHoursShortfall ? `(รอชั่วโมงอบรมครบ — ${escapeStudentHtml(acc.dispatchHoursShortfall)} · ครบแล้วเจ้าหน้าที่จึงออกหนังสือส่งตัวได้)` : '(รอออกหนังสือส่งตัว)'}` }
     : status === 'ADVISOR_APPROVED'
     ? { tone: 'blue', text: 'อาจารย์ที่ปรึกษาอนุมัติแล้ว • รอเจ้าหน้าที่คณะยืนยันผล' }
     : status === 'REJECTED'

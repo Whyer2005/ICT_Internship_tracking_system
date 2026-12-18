@@ -65,7 +65,7 @@ import { notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUse
 import { priorityFromUrgency, studentEventPayload } from "../utils/notificationRules";
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
-import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours } from "../utils/trainingHours";
+import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 import {
@@ -1068,7 +1068,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
   try {
     const student = await prisma.student.findUnique({
       where: { userId: req.session.user!.id },
-      include: { placement: true, companies: true },
+      include: { placement: true, companies: true, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
     });
     if (!student) return res.json({ success: true, acceptance: toStudentAcceptanceView(null) });
     const state = loadSuperAdminState();
@@ -1173,6 +1173,8 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
       }
     }
 
+    // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ยังออกหนังสือส่งตัวไม่ได้ (SCRUM-168) — "" = ครบแล้ว
+    view.dispatchHoursShortfall = trainingShortfallText(sumTrainingHours(student.trainingRecords));
     res.json({ success: true, acceptance: view });
   } catch (err) {
     console.error("GET /api/student/acceptance-form error:", err);

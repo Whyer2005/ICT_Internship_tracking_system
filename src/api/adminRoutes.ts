@@ -38,7 +38,9 @@ import {
 } from "../utils/checklistForms";
 import {
   activeStudentIdsOfBatch,
+  appendStudentsToBatch,
   backfillLegacyBatches,
+  findAppendableBatch,
   cancelLetterBatch,
   cancelLetterBlockReason,
   findIneligibleForLetter,
@@ -76,6 +78,7 @@ import {
   isTrainingSkillType,
   sumTrainingHours,
   trainingHoursText,
+  trainingShortfallText,
   TRAINING_SKILL_LABEL,
   hoursSummaryOf,
 } from "../utils/trainingHours";
@@ -83,7 +86,7 @@ import { COOP_FINAL_STATUSES, coopProgress, isCoopProgressKey, isStudentProgramP
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { companySummaryFiltersFromQuery, loadCompanySummary } from "../utils/companySummaryDb";
 import { REVIEW_RECENT_DAYS, buildTrainingQueue, countStudentsWithPendingTraining } from "../utils/reviewQueue";
-import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStudents } from "../utils/notifications";
+import { notifyAdvisorStaff, notifyAdvisorsOfStudents, notifyCourseAdminsForStudents, notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import {
   docWorkflowPayload,
   isDecision,
@@ -1267,6 +1270,37 @@ router.delete("/students/:studentId/cv-comments/:commentId", async (req: Request
 /** ชั่วโมงสูงสุดต่อ 1 รายการที่อาจารย์ปรับให้ได้ (กันพิมพ์ผิด เช่น 120 แทน 12) — ตรงกับ admin_student_detail.ts */
 const TRAINING_MAX_HOURS = 100;
 
+/**
+ * แจ้งเจ้าหน้าที่ (กระดิ่ง · ไม่ส่งอีเมล) เมื่อชั่วโมงที่ผ่านการตรวจของนิสิต "เพิ่งครบ" ขณะบริษัทตอบรับแล้วและรอหนังสือส่งตัว
+ * (SCRUM-168) — แจ้งครั้งเดียวต่อนิสิต (docWorkflowMap.hoursReadyNotifiedAt) · นำเข้า Excel / Check-in ไม่เรียก (คิวเอกสารอัปเดตเอง)
+ */
+async function notifyDispatchHoursReady(studentId: number): Promise<void> {
+  try {
+    const state = loadSuperAdminState();
+    const wf = state.docWorkflowMap[String(studentId)];
+    if (!wf || wf.companyResponseStatus !== "ACCEPTED" || wf.dispatchLetterIssued || wf.hoursReadyNotifiedAt) return;
+    const records = await prisma.trainingRecord.findMany({ where: { studentId }, select: { skillType: true, hours: true, status: true } });
+    if (!isTrainingHoursComplete(sumTrainingHours(records))) return;
+    const st = await prisma.student.findUnique({ where: { id: studentId }, select: { nameTh: true, studentCode: true } });
+    wf.hoursReadyNotifiedAt = new Date().toISOString();
+    saveSuperAdminState(state);
+    await notifyStaffUsers(
+      {
+        type: "TRAINING_HOURS_READY_FOR_DISPATCH",
+        category: "document",
+        title: `${st?.nameTh || "นิสิต"} ชั่วโมงอบรมครบแล้ว — ออกหนังสือส่งตัวได้`,
+        message: `${st?.studentCode || ""} · ${wf.companyName || "สถานประกอบการ"} · บริษัทตอบรับแล้ว`,
+        link: "/admin-dashboard?ws=documents",
+        entityType: "DocWorkflow",
+        entityId: studentId,
+      },
+      studentId
+    );
+  } catch (err) {
+    console.error("notifyDispatchHoursReady error:", err);
+  }
+}
+
 router.put("/students/:studentId/training/:trainingId/status", async (req: Request, res: Response) => {
   const isPureStaff = Boolean(
     (req.staff?.isStaff || req.session.user!.role === "STAFF") &&
@@ -1321,6 +1355,7 @@ router.put("/students/:studentId/training/:trainingId/status", async (req: Reque
 
     if (isDecision(status)) await notifyStudents([updated.studentId], trainingResultPayload(status, note, updated));
 
+    if (status === "APPROVED") await notifyDispatchHoursReady(studentId);
     res.json({ success: true, training: updated });
   } catch (err) {
     console.error("PUT /api/admin/students/:id/training/:id/status error:", err);
@@ -1388,6 +1423,7 @@ router.post("/students/:studentId/trainings", async (req: Request, res: Response
         reviewedAt: new Date(),
       },
     });
+    await notifyDispatchHoursReady(studentId);
 
     res.json({
       success: true,
@@ -3057,6 +3093,15 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         dispatchLetterIssued: Boolean(wf.dispatchLetterIssued),
         dispatchLetterDocNo: wf.dispatchLetterDocNo || "",
         dispatchLetterDate: wf.dispatchLetterDate || "",
+        // ชั่วโมงอบรมที่ผ่านการตรวจ (SCRUM-168): ไม่ครบ = ออกหนังสือส่งตัวไม่ได้ · "" = ครบแล้ว
+        hoursShortfall: trainingShortfallText(sumTrainingHours(s.trainingRecords)),
+        // หนังสือส่งตัวฉบับเดิมของบริษัทเดียวกัน + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171 ส่วนหนังสือส่งตัว)
+        appendDispatchBatch: (() => {
+          const win = s.internshipWindowId ? windowsById.get(s.internshipWindowId) : null;
+          const start = win?.internStartDate ? win.internStartDate.toISOString().slice(0, 10) : null;
+          const b = findAppendableBatch(state.letterBatches, "DISPATCH", companyName, start);
+          return b ? { batchId: b.batchId, docNo: b.docNo, letterDate: b.letterDate, count: (b.students || []).length } : null;
+        })(),
         dispatchLetterSignatureSnapshot: wf.dispatchLetterSignatureSnapshot || "",
         dispatchLetterBatchId: state.docWorkflowMap[wfKey]?.dispatchLetterBatchId || "",
         isLocked: Boolean(wf.isLocked),
@@ -4687,7 +4732,7 @@ router.post("/super-admin/documents/rescan-company-response", requireDocumentSta
 router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
-    const { studentIds, docNo, letterDate, companyName } = req.body;
+    const { studentIds, docNo, letterDate, companyName, appendToBatchId } = req.body;
 
     const ids: number[] = Array.isArray(studentIds)
       ? studentIds.map((n) => Number(n)).filter((n) => !isNaN(n))
@@ -4700,9 +4745,39 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
     const students = (
       await prisma.student.findMany({
         where: { id: { in: ids } },
-        include: { companies: true, placement: true, internshipWindow: true },
+        include: { companies: true, placement: true, internshipWindow: true, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
       })
     ).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+
+    // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ออกหนังสือส่งตัวไม่ได้ (SCRUM-168 · OI-19 ข้อ 2 — กรณีพิเศษยังรอเคาะ)
+    const lackingHours = students
+      .map((s) => ({ s, short: trainingShortfallText(sumTrainingHours(s.trainingRecords)) }))
+      .filter((x) => x.short);
+    if (lackingHours.length > 0) {
+      const names = lackingHours.map((x) => `${x.s.nameTh} — ${x.short}`).join("\n");
+      return res.status(400).json({
+        success: false,
+        message: `ออกหนังสือส่งตัวให้นิสิตต่อไปนี้ไม่ได้ (ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ):\n${names}`,
+      });
+    }
+
+    // เพิ่มชื่อเข้าหนังสือส่งตัวฉบับเดิมของบริษัท (เลขที่เดิม · หน้า 2 อัปเดต · SCRUM-171 ส่วนหนังสือส่งตัว)
+    const appendTarget = appendToBatchId ? state.letterBatches?.[String(appendToBatchId)] || null : null;
+    if (appendToBatchId) {
+      if (!appendTarget || appendTarget.type !== "DISPATCH" || appendTarget.cancelledAt) {
+        return res.status(400).json({ success: false, message: "ไม่พบหนังสือส่งตัวฉบับเดิม (อาจถูกยกเลิกแล้ว) — ออกฉบับใหม่แทน" });
+      }
+      const wrongRound = students.filter((s) => {
+        const start = s.internshipWindow?.internStartDate ? s.internshipWindow.internStartDate.toISOString().slice(0, 10) : "";
+        return findAppendableBatch({ [appendTarget.batchId]: appendTarget }, "DISPATCH", appendTarget.companyName, start || null) === null;
+      });
+      if (wrongRound.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละรอบออกฝึก): ${wrongRound.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
+        });
+      }
+    }
 
     // หนังสือส่งตัว: เฉพาะนิสิตที่บริษัทตอบรับแล้ว (ยืนยันผลแบบตอบรับว่า "รับ") และยังไม่ได้ส่งตัว
     const ineligible = findIneligibleForLetter(state, ids, "DISPATCH");
@@ -4717,11 +4792,12 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
     }
 
     const finalDocNo =
+      appendTarget?.docNo ||
       docNo ||
       `${state.academicConfig.defaultDocPrefix}ว ${String(Math.floor(500 + Math.random() * 499))}`;
-    const finalDate = letterDate || new Date().toISOString().slice(0, 10);
-    const batchId = newBatchId("DISPATCH");
-    const signatureSnapshot = state.academicConfig.signatureDataUrl || "";
+    const finalDate = appendTarget?.letterDate || letterDate || new Date().toISOString().slice(0, 10);
+    const batchId = appendTarget?.batchId || newBatchId("DISPATCH");
+    const signatureSnapshot = appendTarget ? appendTarget.signatureSnapshot : state.academicConfig.signatureDataUrl || "";
 
     for (const s of students) {
       const wfKey = String(s.id);
@@ -4780,20 +4856,30 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
       });
     }
 
+    if (appendTarget) {
+      appendStudentsToBatch(
+        appendTarget,
+        students.map(toBatchStudent),
+        letterHeaderSnapshot(state.academicConfig, students).instructors,
+        req.session.user?.email || ""
+      );
+    }
     // บันทึกฉบับหนังสือส่งตัว: รายชื่อนิสิตที่บริษัทตอบรับ ณ วันที่ออก
-    saveLetterBatch(state, {
-      batchId,
-      type: "DISPATCH",
-      companyName:
-        companyName || students[0]?.placement?.companyNameTh || students[0]?.companies?.[0]?.name || "สถานประกอบการ",
-      docNo: finalDocNo,
-      letterDate: finalDate,
-      signatureSnapshot,
-      ...letterHeaderSnapshot(state.academicConfig, students),
-      students: students.map(toBatchStudent),
-      issuedAt: new Date().toISOString(),
-      issuedBy: req.session.user?.email || "",
-    });
+    if (!appendTarget) {
+      saveLetterBatch(state, {
+        batchId,
+        type: "DISPATCH",
+        companyName:
+          companyName || students[0]?.placement?.companyNameTh || students[0]?.companies?.[0]?.name || "สถานประกอบการ",
+        docNo: finalDocNo,
+        letterDate: finalDate,
+        signatureSnapshot,
+        ...letterHeaderSnapshot(state.academicConfig, students),
+        students: students.map(toBatchStudent),
+        issuedAt: new Date().toISOString(),
+        issuedBy: req.session.user?.email || "",
+      });
+    }
 
     saveSuperAdminStateOrThrow(state);
 
@@ -4809,7 +4895,7 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
 
     res.json({
       success: true,
-      message: `อนุมัติและออกหนังสือส่งตัวนิสิตเข้าฝึกงาน เลขที่ ${finalDocNo} จำนวน ${students.length} คน เรียบร้อยแล้ว`,
+      message: appendTarget ? `เพิ่มชื่อ ${students.length} คนเข้าหนังสือส่งตัวเลขที่ ${finalDocNo} (ฉบับเดิม) แล้ว — ทุกคนในฉบับดาวน์โหลดได้รายชื่อล่าสุด` : `อนุมัติและออกหนังสือส่งตัวนิสิตเข้าฝึกงาน เลขที่ ${finalDocNo} จำนวน ${students.length} คน เรียบร้อยแล้ว`,
       docNo: finalDocNo,
       letterDate: finalDate,
       batchId,

@@ -105,6 +105,8 @@ export interface StudentDocWorkflowRecord {
   studentId: number;
   studentCode: string;
   companyName: string;
+  /** แจ้งเจ้าหน้าที่แล้วว่า "ชั่วโมงครบ ออกหนังสือส่งตัวได้" (SCRUM-168 · แจ้งครั้งเดียว) */
+  hoursReadyNotifiedAt?: string;
   interviewDate?: string;
   requestLetterIssued: boolean;
   requestLetterDocNo?: string;
@@ -203,6 +205,9 @@ export interface LetterBatch {
   cancelledAt?: string;
   cancelledBy?: string;
   cancelReason?: string;
+  /** เพิ่มรายชื่อเข้าฉบับเดิมภายหลัง (SCRUM-171 ส่วนหนังสือส่งตัว) — เลขที่เดิม หน้า 2 มีชื่อเพิ่ม */
+  revisedAt?: string;
+  revisedBy?: string;
   /** นิสิตที่ถูกตั้งกลับเป็น "รอออกหนังสือ" ตอนยกเลิก (คนที่บริษัทปฏิเสธไปก่อนแล้วไม่อยู่ในรายการนี้) */
   cancelledStudentIds?: number[];
 }

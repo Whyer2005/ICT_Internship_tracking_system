@@ -21,6 +21,7 @@ import {
 import { uploadToCloudinary } from "../utils/cloudinary";
 import { activeChecklistCompanies, needsCompanyChoice } from "../utils/multiCompany";
 import { curriculumGate } from "../utils/curriculumCheckDb";
+import { sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
@@ -581,6 +582,7 @@ async function getStudentCoopContext(userId: number) {
     where: { userId },
     include: {
       cv: true,
+      trainingRecords: { select: { skillType: true, hours: true, status: true } },
       companies: { select: { id: true, name: true, checklistStatus: true } },
       coopApplications: { orderBy: { createdAt: "desc" }, include: { window: { select: { term: true, termType: true } } } },
     },
@@ -610,7 +612,10 @@ async function getStudentCoopContext(userId: number) {
   // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → สมัครสหกิจไม่ได้ (SCRUM-159)
   const up23 = await curriculumGate(student);
   if (!up23.done) reasons.push(up23.message);
-  // ชั่วโมงอบรมไม่ล็อกการสมัครสหกิจ (มติที่ประชุม 2 ธ.ค. 2569)
+  // ชั่วโมงอบรม (ที่ผ่านการตรวจ) ยังไม่ครบ = สมัครสหกิจไม่ได้ — ดูประกาศได้ตามปกติ
+  // (ผู้ใช้ 18 ธ.ค. 2569 · SCRUM-168: ในระบบไม่มีขั้นหนังสือของสหกิจ จึงล็อกที่การสมัครแทน · เดิมมติ 2 ธ.ค. ไม่ล็อก → แก้ BR-73)
+  const hoursShort = trainingShortfallText(sumTrainingHours(student.trainingRecords));
+  if (hoursShort) reasons.push(`ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ (${hoursShort})`);
   if (!openWindows.length) {
     const next = elig.windows.find((w) => w.status === "NOT_YET_OPEN");
     reasons.push(next ? `รอบ ${windowDisplayLabel(next)} ของสาขาคุณยังไม่ถึงวันเปิดยื่น` : "สาขาของคุณยังไม่เปิดรอบออกฝึก (รอเจ้าหน้าที่ปลดล็อก)");

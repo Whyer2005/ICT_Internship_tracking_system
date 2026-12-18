@@ -60,6 +60,54 @@ export function newBatchId(type: LetterType, now: number = Date.now()): string {
   return `${type === "REQUEST" ? "REQ" : "DSP"}-${now}-${rand}`;
 }
 
+const normCompanyName = (v: unknown) => String(v ?? "").replace(/\s+/g, "").toLowerCase();
+
+/**
+ * ฉบับเดิมที่ "เพิ่มชื่อได้" (SCRUM-171 ส่วนหนังสือส่งตัว · ยืนยันโดยผู้ใช้ 17 ธ.ค. 2569)
+ * = ชนิดเดียวกัน + บริษัทเดียวกัน + ยังไม่ถูกยกเลิก + รอบออกฝึกเดียวกัน (วันเริ่มฝึกตรงกัน · ข้อมูลเก่าไม่มีวันที่ = ถือว่าตรง)
+ * มีหลายฉบับ = ฉบับล่าสุด
+ */
+export function findAppendableBatch(
+  batches: Record<string, LetterBatch> | undefined,
+  type: LetterType,
+  companyName: string,
+  internStartDate?: string | null
+): LetterBatch | null {
+  const company = normCompanyName(companyName);
+  if (!company) return null;
+  const list = Object.values(batches || {}).filter((b) => {
+    if (b.type !== type || b.cancelledAt || normCompanyName(b.companyName) !== company) return false;
+    const starts = (b.students || []).map((s) => s.internStartDate).filter(Boolean);
+    return !internStartDate || starts.length === 0 || starts.includes(internStartDate);
+  });
+  list.sort((a, b) => String(b.issuedAt || "").localeCompare(String(a.issuedAt || "")));
+  return list[0] || null;
+}
+
+/** เพิ่มนิสิตเข้าฉบับเดิม (ข้ามคนที่มีชื่ออยู่แล้ว) + อาจารย์ผู้ประสานงานของสาขาที่เพิ่งมี · คืนจำนวนที่เพิ่มจริง */
+export function appendStudentsToBatch(
+  batch: LetterBatch,
+  students: LetterBatchStudent[],
+  instructors: LetterBatch["instructors"],
+  by: string,
+  now: string = new Date().toISOString()
+): number {
+  const have = new Set((batch.students || []).map((s) => s.studentId));
+  const add = students.filter((s) => !have.has(s.studentId));
+  batch.students = [...(batch.students || []), ...add];
+  const majors = new Set((batch.instructors || []).map((i) => i.major));
+  for (const i of instructors || []) {
+    if (majors.has(i.major)) continue;
+    batch.instructors = [...(batch.instructors || []), i];
+    majors.add(i.major);
+  }
+  if (add.length) {
+    batch.revisedAt = now;
+    batch.revisedBy = by;
+  }
+  return add.length;
+}
+
 /** ข้อมูลนิสิตที่ใช้พิมพ์ในหนังสือ (จาก Student + InternshipPlacement) */
 export function toBatchStudent(s: {
   id: number;

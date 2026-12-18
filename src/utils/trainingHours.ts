@@ -72,6 +72,19 @@ export function trainingHoursText(s: TrainingHoursSummary): string {
   return `Soft ${s.soft}/${R.SOFT} · Soft คณะ ${s.facultyHard}/${R.FACULTY_HARD} · Hard ${s.hard}/${R.HARD}`;
 }
 
+/**
+ * ส่วนที่ยังขาด (นับจากชั่วโมงที่ผ่านแล้ว) — ใช้บอกเหตุที่ยังออกหนังสือส่งตัว / สมัครสหกิจไม่ได้ (SCRUM-168 · OI-19)
+ * ครบแล้ว = "" · ตัวอย่าง: "ขาด Soft คณะ 3 ชม., Hard 4 ชม."
+ */
+export function trainingShortfallText(s: TrainingHoursSummary): string {
+  const R = TRAINING_REQUIRED_HOURS;
+  const parts: string[] = [];
+  if (s.soft < R.SOFT) parts.push(`Soft ${R.SOFT - s.soft} ชม.`);
+  if (s.facultyHard < R.FACULTY_HARD) parts.push(`Soft คณะ ${R.FACULTY_HARD - s.facultyHard} ชม.`);
+  if (s.hard < R.HARD) parts.push(`Hard ${R.HARD - s.hard} ชม.`);
+  return parts.length ? `ขาด ${parts.join(", ")}` : "";
+}
+
 /** ชั่วโมงที่ผ่านแล้วจากแถวข้อมูลที่เก็บเป็นตัวเลขแยกช่อง (แถวรายชื่อนิสิต / แถว Export) */
 export function hoursSummaryOf(soft: unknown, hard: unknown, facultyHard: unknown): TrainingHoursSummary {
   return { soft: Number(soft) || 0, hard: Number(hard) || 0, facultyHard: Number(facultyHard) || 0 };

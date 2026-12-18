@@ -6754,8 +6754,15 @@ window.renderDocumentQueueTable = function() {
           📄 พิมพ์หนังสือส่งตัว (PDF)
         </button>
       `;
-    } else if (d.companyResponseStatus === 'ACCEPTED') {
+    } else if (d.companyResponseStatus === 'ACCEPTED' && d.hoursShortfall) {
+      // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ออกหนังสือส่งตัวไม่ได้ (SCRUM-168)
       dispColHtml = `
+        <div style="font-size:11.5px; color:#B45309; font-weight:700;">⏳ ชั่วโมงอบรมไม่ครบ</div>
+        <div style="font-size:10.5px; color:#92400E; margin-top:2px;">${escapeHtmlText(d.hoursShortfall)}</div>
+        <div style="font-size:10.5px; color:#94A3B8; margin-top:2px;">ครบแล้วระบบแจ้งเตือน แล้วออกหนังสือได้</div>
+      `;
+    } else if (d.companyResponseStatus === 'ACCEPTED') {
+      dispColHtml = `${d.appendDispatchBatch ? `<div style="font-size:10.5px; color:#047857; margin-bottom:3px;">มีฉบับเดิมเลขที่ ${escapeHtmlText(d.appendDispatchBatch.docNo)} — เพิ่มชื่อได้</div>` : ''}
         <button type="button" onclick="issueDispatchLetterForStudent(${d.studentId})"
           style="background:#059669; color:white; border:none; padding:7px 12px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer; width:100%; box-shadow:0 2px 6px rgba(5,150,105,0.25);">
           🚀 อนุมัติ &amp; ออกหนังสือส่งตัว
@@ -6820,7 +6827,10 @@ window.renderDocumentQueueTable = function() {
     const stages = g.items.map(docStageOf);
     const countOf = (s: string) => stages.filter(x => x === s).length;
     const readyIds = g.items.filter(d => docStageOf(d) === 'READY_FOR_REQ').map(d => d.studentId);
-    const acceptedIds = g.items.filter(d => docStageOf(d) === 'ACCEPTED').map(d => d.studentId);
+    const acceptedItems = g.items.filter(d => docStageOf(d) === 'ACCEPTED');
+    // หนังสือส่งตัวใส่ได้เฉพาะคนที่ชั่วโมงอบรมที่ผ่านการตรวจครบ (SCRUM-168)
+    const acceptedIds = acceptedItems.filter(d => !d.hoursShortfall).map(d => d.studentId);
+    const hoursLackingCount = acceptedItems.length - acceptedIds.length;
     const escapedComp = (g.name || '').replace(/'/g, "\\'");
     const gid = docGroupId(key);
     const groupBatches = g.isNone ? [] : batchesOfCompany(g.name);
@@ -6844,6 +6854,12 @@ window.renderDocumentQueueTable = function() {
             <span class="material-icons" style="font-size:14px;">send</span>
             ออกหนังสือส่งตัว (${acceptedIds.length} คน)
           </button>` : ''}
+        ${hoursLackingCount > 0 ? `
+          <span title="บริษัทตอบรับแล้ว แต่ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ — ยังใส่ในหนังสือส่งตัวไม่ได้"
+            style="background:#FFFBEB; color:#B45309; border:1px solid #FDE68A; padding:5px 9px; border-radius:8px; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+            <span class="material-icons" style="font-size:14px;">hourglass_top</span>
+            ชั่วโมงไม่ครบ ${hoursLackingCount} คน (ยังออกหนังสือส่งตัวไม่ได้)
+          </span>` : ''}
       </div>
     `;
 
@@ -7044,6 +7060,38 @@ window.issueDispatchLetterForStudent = async function(studentId) {
 
 /** หนังสือส่งตัว 1 ฉบับต่อบริษัท แนบรายชื่อนิสิตที่บริษัทตอบรับ (ที่ยังไม่ได้ส่งตัว) */
 window.issueGroupDispatchLetter = async function(studentIds, companyName) {
+  // ฉบับเดิมของบริษัทเดียวกัน + รอบเดียวกัน (SCRUM-171 ส่วนหนังสือส่งตัว · server เป็นผู้หาให้ใน documentQueue)
+  const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
+  const appendBatch = (queueItems.find(d => d.appendDispatchBatch) || {}).appendDispatchBatch || null;
+  if (appendBatch) {
+    const addToOld = confirm(
+      `บริษัท "${companyName}" มีหนังสือส่งตัวเลขที่ ${appendBatch.docNo} แล้ว (มีรายชื่อ ${appendBatch.count} คน)\n\n` +
+      `ตกลง = เพิ่มชื่อ ${studentIds.length} คนลงฉบับเดิม (เลขที่เดิม · หน้า 2 อัปเดต · ทุกคนในฉบับโหลดได้รายชื่อล่าสุด)\n` +
+      `ยกเลิก = ออกฉบับใหม่ (ระบุเลขที่ใหม่)`
+    );
+    if (addToOld) {
+      try {
+        const res = await fetch('/api/admin/super-admin/documents/issue-dispatch-letter', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ studentIds, companyName, appendToBatchId: appendBatch.batchId }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert('🎉 ' + data.message);
+          await window.loadSuperAdminOverview();
+          await loadDashboardSummary();
+          await loadStudents();
+          window.openOfficialLetterPreview('DISPATCH', studentIds, companyName, data.batchId);
+        } else {
+          alert('เกิดข้อผิดพลาด: ' + (data.message || 'เพิ่มชื่อเข้าหนังสือส่งตัวไม่สำเร็จ'));
+        }
+      } catch (err) {
+        console.error(err);
+      }
+      return;
+    }
+  }
   const defaultPrefix = superAdminData.academicConfig?.defaultDocPrefix || 'อว 7316/';
   const suggestedNo = `${defaultPrefix}ว ${Math.floor(500 + Math.random() * 499)}`;
   const docNo = prompt(

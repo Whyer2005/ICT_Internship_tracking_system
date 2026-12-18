@@ -6,6 +6,7 @@ import {
   isSoftLacking,
   isTrainingComplete,
   sumTrainingHours,
+  trainingShortfallText,
   trainingHoursText,
 } from "../src/utils/trainingHours";
 
@@ -42,4 +43,13 @@ test("isSoftLacking: Soft ทั่วไป หรือ Soft ของคณ�
 
 test("trainingHoursText", () => {
   assert.equal(trainingHoursText({ soft: 12, hard: 8, facultyHard: 6 }), "Soft 12/12 · Soft คณะ 6/6 · Hard 8/12");
+});
+
+test("ส่วนที่ขาด (นับเฉพาะที่ผ่านการตรวจ) — ใช้กับหนังสือส่งตัว / สมัครสหกิจ (SCRUM-168)", () => {
+  assert.equal(trainingShortfallText({ soft: 12, facultyHard: 6, hard: 12 }), "");
+  assert.equal(trainingShortfallText({ soft: 20, facultyHard: 3, hard: 8 }), "ขาด Soft คณะ 3 ชม., Hard 4 ชม.");
+  assert.equal(trainingShortfallText({ soft: 0, facultyHard: 0, hard: 0 }), "ขาด Soft 12 ชม., Soft คณะ 6 ชม., Hard 12 ชม.");
+  // รายการที่ยังรอตรวจไม่นับ
+  const pending = sumTrainingHours([{ skillType: "HARD", hours: 12, status: "PENDING" }, { skillType: "SOFT", hours: 12, status: "APPROVED" }, { skillType: "FACULTY_HARD", hours: 6, status: "APPROVED" }]);
+  assert.equal(trainingShortfallText(pending), "ขาด Hard 12 ชม.");
 });
