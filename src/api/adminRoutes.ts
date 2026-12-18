@@ -54,6 +54,7 @@ import { findMajor, normalizeMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
 import { curriculumCheckDetail } from "../utils/curriculumCheckDb";
 import { curriculumSummary } from "../utils/curriculumCheck";
+import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
 import {
   BASE_HOURS_CHANGE_LABEL,
   BASE_HOURS_SOURCE,
@@ -686,8 +687,11 @@ router.get("/students", async (req: Request, res: Response) => {
     const profileEditUnlocks = superAdminState.profileEditUnlocks || {};
     // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
     const windowStarts = await prisma.internshipWindow.findMany({
-      select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+      select: { id: true, majorCode: true, term: true, internStartDate: true, internEndDate: true, isCompleted: true, cohort: { select: { code: true } } },
     });
+
+    // ชั้นปีปัจจุบัน + ช่วงการฝึก (SCRUM-169) — ปีการศึกษาตามปฏิทิน ม.พะเยา
+    const academicTerm = currentAcademicTerm();
 
     // Map สถานะแต่ละคนด้วยฟังก์ชัน categorizeStudent เดียวกัน
     let mapped = allStudents.map((s) => {
@@ -749,6 +753,10 @@ router.get("/students", async (req: Request, res: Response) => {
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
         // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน — ป้ายแดง "ติดวิชา N" + ตัวกรองหมวด UP23
         curriculum: curriculumSummary(s.curriculumChecks.find((c) => c.round === (studentRoundState.currentRound || 1)) || null),
+        // ชั้นปีปัจจุบัน + ช่วงการฝึก (SCRUM-169): ป้ายข้างชื่อ + ตัวกรอง "ช่วงการฝึก"
+        classYear: studentClassYear(s.studentCode, academicTerm.year),
+        classYearLabel: classYearLabel(studentClassYear(s.studentCode, academicTerm.year), academicTerm),
+        phase: phaseOfStudent(s, superAdminState.docWorkflowMap[String(s.id)], windowStarts),
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
@@ -821,6 +829,12 @@ router.get("/students", async (req: Request, res: Response) => {
       // แท็บ "ยังไม่ไปฝึกงาน": true = เฉพาะกลุ่มนี้, false = แท็บหลัก (ไม่รวมกลุ่มนี้), ไม่ส่ง = ไม่กรอง
       if (req.query.viewNotInterning === "true") mapped = mapped.filter((s) => s.notInterning);
       else if (req.query.viewNotInterning === "false") mapped = mapped.filter((s) => !s.notInterning);
+    }
+
+    // ตัวกรอง "ช่วงการฝึก" (SCRUM-169): PREP / READY / INTERNING / DONE
+    if (isInternshipPhaseKey(req.query.phase)) {
+      const phaseKey = req.query.phase;
+      mapped = mapped.filter((s) => s.phase.key === phaseKey);
     }
 
     // Filter ตาม legacy status

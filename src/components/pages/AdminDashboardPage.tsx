@@ -1506,6 +1506,18 @@ ${thaiProvincesDataScript()}
                 </select>
                 <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('window-term-filter')" aria-label="ล้างตัวกรองรอบออกฝึก" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
               </div>
+              <!-- ช่วงการฝึก (SCRUM-169): แยกรุ่นที่ซ้อนกัน — กำลังเตรียม / พร้อมออกฝึก / กำลังฝึก / ฝึกเสร็จแล้ว -->
+              <div class="adm-filter-field" data-filter="phase-filter">
+                <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">timeline</span>ช่วงการฝึก</span>
+                <select id="phase-filter" class="adm-filter-select" aria-label="ช่วงการฝึก">
+                  <option value="">ทั้งหมด</option>
+                  <option value="PREP">🔵 กำลังเตรียม</option>
+                  <option value="READY">🟣 พร้อมออกฝึก</option>
+                  <option value="INTERNING">🟢 กำลังฝึก</option>
+                  <option value="DONE">⚪ ฝึกเสร็จแล้ว</option>
+                </select>
+                <button type="button" class="adm-filter-x" onclick="window.clearOneFilter('phase-filter')" aria-label="ล้างตัวกรองช่วงการฝึก" title="ล้างตัวกรองนี้"><span class="material-icons" aria-hidden="true">close</span></button>
+              </div>
               <div class="adm-filter-field" data-filter="status-filter">
                 <span class="adm-filter-label"><span class="material-icons" aria-hidden="true">flag</span>สถานะ</span>
                 <div id="status-dropdown-container" class="adm-status">

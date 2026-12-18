@@ -378,6 +378,9 @@ async function loadStudents() {
     if (selectedSemester) url += `&semester=${encodeURIComponent(selectedSemester)}`;
     const windowTermSel = (document.getElementById('window-term-filter') as HTMLSelectElement | null)?.value || '';
     if (windowTermSel) url += `&windowTerm=${encodeURIComponent(windowTermSel)}`;
+    // ช่วงการฝึก (SCRUM-169)
+    const phaseSel = (document.getElementById('phase-filter') as HTMLSelectElement | null)?.value || '';
+    if (phaseSel) url += `&phase=${encodeURIComponent(phaseSel)}`;
 
     // Dropdown filters ใหม่
     const statusFilter = document.getElementById('status-filter');
@@ -522,7 +525,7 @@ function renderStudentTable(students, total, page, totalPages) {
             ` : ''}
           </div>
         </td>
-        <td>${s.nameTh}${programPathTagHtml(s.programPath)}${up23TagHtml(s.curriculum)}${s.profileEditUnlocked ? `
+        <td>${s.nameTh}${programPathTagHtml(s.programPath)}${up23TagHtml(s.curriculum)}${classPhaseTagsHtml(s)}${s.profileEditUnlocked ? `
           <div><span class="inline-flex items-center gap-1 px-1.5 py-0.5 mt-0.5 text-[10.5px] font-bold rounded bg-violet-50 text-violet-700 border border-violet-200" title="นิสิตแก้ ชื่อ-สกุล / GPAX ได้ 1 ครั้ง (ล็อกกลับเมื่อบันทึก)">✏️ เปิดแก้ข้อมูลอยู่</span></div>` : ''}</td>
         <td><span class="text-xs font-medium text-slate-700" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
@@ -1458,6 +1461,17 @@ if (windowTermFilterEl) {
   });
 }
 
+// ตัวกรอง "ช่วงการฝึก" (SCRUM-169)
+const phaseFilterEl = document.getElementById('phase-filter');
+if (phaseFilterEl) {
+  phaseFilterEl.addEventListener('change', () => {
+    clearSearchBox();
+    currentPage = 1;
+    updateFilterUI();
+    loadStudents();
+  });
+}
+
 const semesterFilterEl = document.getElementById('semester-filter');
 if (semesterFilterEl) {
   semesterFilterEl.addEventListener('change', () => {
@@ -1497,6 +1511,29 @@ if (majorFilterEl) {
 
 // รหัสปีของนิสิตชั้นปี 3 ในปีการศึกษาปัจจุบัน (ตัดรอบปีการศึกษาที่เดือน มิ.ย. เหมือน studentImportParser)
 // เช่น ต.ค. 2569 → ปีการศึกษา 2569 → ปี 3 = รหัส 67 | ม.ค. 2570 → ยังเป็นปีการศึกษา 2569 → รหัส 67
+/** ป้ายตัวเลือกตัวกรองชั้นปี: "ปี 3 (รุ่น 67)" — ชั้นปีคำนวณจากรุ่น + ปีการศึกษาปัจจุบัน (ตัดรอบ มิ.ย. · SCRUM-169) */
+function cohortClassYearLabel(prefix: string, date = new Date()) {
+  const beYear = date.getFullYear() + 543;
+  const academicYear = date.getMonth() + 1 < 6 ? beYear - 1 : beYear;
+  const n = academicYear - (2500 + Number(prefix)) + 1;
+  return n >= 1 && n <= 8 ? `ปี ${n} (รุ่น ${prefix})` : `รุ่น ${prefix}`;
+}
+
+/** ป้ายชั้นปี + ช่วงการฝึกข้างชื่อนิสิต (SCRUM-169) — ค่าจาก server: classYearLabel / phase */
+const PHASE_TAG_STYLE = {
+  PREP: 'background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE;',
+  READY: 'background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE;',
+  INTERNING: 'background:#ECFDF5; color:#047857; border:1px solid #A7F3D0;',
+  DONE: 'background:#F1F5F9; color:#475569; border:1px solid #CBD5E1;',
+};
+function classPhaseTagsHtml(s) {
+  const pill = (style, text, title) => `<span title="${escapeHtmlText(title)}" style="display:inline-flex; align-items:center; margin:2px 4px 0 0; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:700; white-space:nowrap; ${style}">${escapeHtmlText(text)}</span>`;
+  const parts = [];
+  if (s.classYearLabel) parts.push(pill('background:#F8FAFC; color:#334155; border:1px solid #E2E8F0;', s.classYearLabel, 'ชั้นปีปัจจุบัน (คำนวณจากรุ่นในรหัสนิสิต + ปีการศึกษาปัจจุบัน)'));
+  if (s.phase && s.phase.text) parts.push(pill(PHASE_TAG_STYLE[s.phase.key] || PHASE_TAG_STYLE.PREP, s.phase.text, 'ช่วงการฝึก'));
+  return parts.length ? `<div style="line-height:1.2;">${parts.join('')}</div>` : '';
+}
+
 function getDefaultYearPrefix(date = new Date()) {
   const beYear = date.getFullYear() + 543;
   const academicYear = date.getMonth() + 1 < 6 ? beYear - 1 : beYear;
@@ -1569,7 +1606,7 @@ async function populateYearFilter(apiUrl) {
     years.forEach(y => {
       const opt = document.createElement('option');
       opt.value = y;
-      opt.textContent = `ปี ${y} (25${y})`;
+      opt.textContent = cohortClassYearLabel(y);
       if (y === currentVal) opt.selected = true;
       cohortParent.appendChild(opt);
     });
@@ -1834,7 +1871,7 @@ function updateFilterUI() {
 // Clear ALL filters
 window.clearAllFilters = function() {
   currentPage = 1;
-  ['status-filter', 'advisor-filter', 'skill-filter', 'program-filter', 'year-filter'].forEach(id => {
+  ['status-filter', 'advisor-filter', 'skill-filter', 'program-filter', 'year-filter', 'phase-filter'].forEach(id => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (el) {
       el.value = '';

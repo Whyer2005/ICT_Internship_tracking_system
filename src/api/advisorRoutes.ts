@@ -4,6 +4,7 @@ import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
 import { curriculumSummary } from "../utils/curriculumCheck";
 import { currentRoundOf } from "../utils/curriculumCheckDb";
+import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { systemStatusText } from "../utils/notInterning";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
@@ -316,8 +317,11 @@ router.get("/students", async (req: Request, res: Response) => {
     const state = loadSuperAdminState();
     // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
     const windowStarts = await prisma.internshipWindow.findMany({
-      select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
+      select: { id: true, majorCode: true, term: true, internStartDate: true, internEndDate: true, isCompleted: true, cohort: { select: { code: true } } },
     });
+
+    // ชั้นปีปัจจุบัน + ช่วงการฝึก (SCRUM-169) — ปีการศึกษาตามปฏิทิน ม.พะเยา
+    const academicTerm = currentAcademicTerm();
 
     let mapped = allStudents.map((s) => {
       // สหกิจศึกษา: อาจารย์ไม่ต้องอนุมัติ แต่เห็นบริษัทที่นิสิตเลือกและสถานะ (อ่านอย่างเดียว)
@@ -389,6 +393,10 @@ router.get("/students", async (req: Request, res: Response) => {
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         // ตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบปัจจุบัน — ป้ายแดง "ติดวิชา N" ข้างชื่อ (SCRUM-160)
         curriculum: curriculumSummary(s.curriculumChecks.find((c) => c.round === currentRoundOf(s, state)) || null),
+        // ชั้นปีปัจจุบัน + ช่วงการฝึก (SCRUM-169): ป้ายข้างชื่อ + ตัวกรอง "ช่วงการฝึก"
+        classYear: studentClassYear(s.studentCode, academicTerm.year),
+        classYearLabel: classYearLabel(studentClassYear(s.studentCode, academicTerm.year), academicTerm),
+        phase: phaseOfStudent(s, state.docWorkflowMap[String(s.id)], windowStarts),
         interviewStatus: studentInterviewStatus(s.companies), // ป้ายสถานะการยื่น/สัมภาษณ์ในคอลัมน์ที่ฝึกงาน
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
@@ -471,6 +479,12 @@ router.get("/students", async (req: Request, res: Response) => {
     const yearPrefix = req.query.yearPrefix as string | undefined;
     if (yearPrefix) {
       mapped = mapped.filter((s) => s.studentCode && s.studentCode.startsWith(yearPrefix));
+    }
+
+    // ตัวกรอง "ช่วงการฝึก" (SCRUM-169): PREP / READY / INTERNING / DONE
+    if (isInternshipPhaseKey(req.query.phase)) {
+      const phaseKey = req.query.phase;
+      mapped = mapped.filter((s) => s.phase.key === phaseKey);
     }
 
     // Filter ตาม dropdown "สถานะ"

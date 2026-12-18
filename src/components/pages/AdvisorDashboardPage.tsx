@@ -219,6 +219,15 @@ ${trainingRulesDataScript()}
             <option value="SUMMER">ภาคฤดูร้อน</option>
           </select>
 
+          <!-- ช่วงการฝึก (SCRUM-169): แยกรุ่นที่ซ้อนกัน -->
+          <select id="phase-filter" class="input-field" aria-label="ช่วงการฝึก">
+            <option value="">ทุกช่วงการฝึก</option>
+            <option value="PREP">🔵 กำลังเตรียม</option>
+            <option value="READY">🟣 พร้อมออกฝึก</option>
+            <option value="INTERNING">🟢 กำลังฝึก</option>
+            <option value="DONE">⚪ ฝึกเสร็จแล้ว</option>
+          </select>
+
           <select id="status-filter" class="input-field" aria-label="สถานะ">
             <option value="">ทุกสถานะ</option>
             <optgroup label="📄 1. เรซูเม่ (CV) — คอมเมนต์อย่างเดียว">

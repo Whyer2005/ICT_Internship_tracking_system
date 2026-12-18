@@ -303,6 +303,9 @@ async function loadStudents() {
     const semesterFilter = document.getElementById('semester-filter') as HTMLSelectElement | null;
     const selectedSemester = semesterFilter ? semesterFilter.value : '';
     if (selectedSemester) url += `&semester=${encodeURIComponent(selectedSemester)}`;
+    // ช่วงการฝึก (SCRUM-169)
+    const phaseSel = (document.getElementById('phase-filter') as HTMLSelectElement | null)?.value || '';
+    if (phaseSel) url += `&phase=${encodeURIComponent(phaseSel)}`;
 
     // Dropdown filters ใหม่
     const statusFilter = document.getElementById('status-filter');
@@ -499,7 +502,7 @@ function renderStudentTable(students, total, page, totalPages) {
           ${s.roundInfo && s.roundInfo.currentRound >= 2 ? `<span class="adv-tag adv-tag--round" title="รอบที่ 2 (${s.roundInfo.currentTerm || ''})">รอบ 2</span>` : ''}
         </div>
       </td>
-      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a>${advisorProgramTagHtml(s.programPath)}${advisorUp23TagHtml(s.curriculum)}</td>
+      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a>${advisorProgramTagHtml(s.programPath)}${advisorUp23TagHtml(s.curriculum)}${advisorClassPhaseTagsHtml(s)}</td>
       <td><span class="adv-major" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
       <td>
         <div class="flex flex-col items-start gap-1 py-0.5">
@@ -1005,17 +1008,19 @@ function updateFilterUI() {
   const skillVal = document.getElementById('skill-filter')?.value;
   const yearVal = document.getElementById('year-filter')?.value;
   const programVal = document.getElementById('program-filter')?.value;
+  const phaseVal = document.getElementById('phase-filter')?.value;
   const searchVal = document.getElementById('student-search')?.value?.trim();
 
-  const hasAnyFilter = currentFilter || statusVal || skillVal || yearVal || programVal || searchVal;
+  const hasAnyFilter = currentFilter || statusVal || skillVal || yearVal || programVal || phaseVal || searchVal;
 
-  if (currentFilter || statusVal || skillVal || yearVal || programVal) {
+  if (currentFilter || statusVal || skillVal || yearVal || programVal || phaseVal) {
     const parts = [];
     if (currentFilter) parts.push(`กราฟ: ${currentFilter.label}`);
-    if (yearVal) parts.push(`ปี ${yearVal}`);
+    if (yearVal) parts.push(cohortClassYearLabel(yearVal));
     if (statusVal) parts.push(document.getElementById('status-filter').selectedOptions[0]?.text);
     if (skillVal) parts.push(document.getElementById('skill-filter').selectedOptions[0]?.text);
     if (programVal) parts.push(document.getElementById('program-filter').selectedOptions[0]?.text);
+    if (phaseVal) parts.push(document.getElementById('phase-filter').selectedOptions[0]?.text);
     if (badge) {
       badge.textContent = `กรอง: ${parts.join(', ')}`;
       badge.style.display = 'inline-block';
@@ -1044,7 +1049,7 @@ window.clearAllFilters = function() {
   currentFilter = null;
   currentPage = 1;
   document.querySelectorAll('.chart-status-row').forEach(r => r.classList.remove('bg-purple-100', 'font-bold'));
-  ['status-filter', 'skill-filter', 'program-filter', 'year-filter', 'semester-filter'].forEach(id => {
+  ['status-filter', 'skill-filter', 'program-filter', 'year-filter', 'semester-filter', 'phase-filter'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -1057,7 +1062,7 @@ window.clearAllFilters = function() {
 };
 
 // Dropdown filter events (สถานะ, Skill)
-['status-filter', 'skill-filter', 'program-filter', 'sort-by'].forEach(id => {
+['status-filter', 'skill-filter', 'program-filter', 'phase-filter', 'sort-by'].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener('change', () => {
@@ -1103,6 +1108,29 @@ if (yearFilterEl) {
 
 // รหัสปีของนิสิตชั้นปี 3 ในปีการศึกษาปัจจุบัน (ตัดรอบปีการศึกษาที่เดือน มิ.ย. เหมือน studentImportParser)
 // เช่น ต.ค. 2569 → ปีการศึกษา 2569 → ปี 3 = รหัส 67 | ม.ค. 2570 → ยังเป็นปีการศึกษา 2569 → รหัส 67
+/** ป้ายตัวเลือกตัวกรองชั้นปี: "ปี 3 (รุ่น 67)" — ชั้นปีคำนวณจากรุ่น + ปีการศึกษาปัจจุบัน (ตัดรอบ มิ.ย. · SCRUM-169) */
+function cohortClassYearLabel(prefix: string, date = new Date()) {
+  const beYear = date.getFullYear() + 543;
+  const academicYear = date.getMonth() + 1 < 6 ? beYear - 1 : beYear;
+  const n = academicYear - (2500 + Number(prefix)) + 1;
+  return n >= 1 && n <= 8 ? `ปี ${n} (รุ่น ${prefix})` : `รุ่น ${prefix}`;
+}
+
+/** ป้ายชั้นปี + ช่วงการฝึกข้างชื่อนิสิต (SCRUM-169) — ค่าจาก server: classYearLabel / phase */
+const ADV_PHASE_TAG_STYLE = {
+  PREP: 'background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE;',
+  READY: 'background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE;',
+  INTERNING: 'background:#ECFDF5; color:#047857; border:1px solid #A7F3D0;',
+  DONE: 'background:#F1F5F9; color:#475569; border:1px solid #CBD5E1;',
+};
+function advisorClassPhaseTagsHtml(s) {
+  const pill = (style, text, title) => `<span title="${advisorCoopEsc(title)}" style="display:inline-flex; align-items:center; margin:2px 4px 0 0; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:700; white-space:nowrap; ${style}">${advisorCoopEsc(text)}</span>`;
+  const parts = [];
+  if (s.classYearLabel) parts.push(pill('background:#F8FAFC; color:#334155; border:1px solid #E2E8F0;', s.classYearLabel, 'ชั้นปีปัจจุบัน (คำนวณจากรุ่นในรหัสนิสิต + ปีการศึกษาปัจจุบัน)'));
+  if (s.phase && s.phase.text) parts.push(pill(ADV_PHASE_TAG_STYLE[s.phase.key] || ADV_PHASE_TAG_STYLE.PREP, s.phase.text, 'ช่วงการฝึก'));
+  return parts.length ? `<div style="line-height:1.2;">${parts.join('')}</div>` : '';
+}
+
 function getDefaultYearPrefix(date = new Date()) {
   const beYear = date.getFullYear() + 543;
   const academicYear = date.getMonth() + 1 < 6 ? beYear - 1 : beYear;
@@ -1141,7 +1169,7 @@ async function populateYearFilter(apiUrl) {
     years.forEach(y => {
       const opt = document.createElement('option');
       opt.value = y;
-      opt.textContent = `ปี ${y} (25${y})`;
+      opt.textContent = cohortClassYearLabel(y);
       if (y === currentVal) opt.selected = true;
       select.appendChild(opt);
     });
