@@ -499,7 +499,7 @@ function renderStudentTable(students, total, page, totalPages) {
           ${s.roundInfo && s.roundInfo.currentRound >= 2 ? `<span class="adv-tag adv-tag--round" title="รอบที่ 2 (${s.roundInfo.currentTerm || ''})">รอบ 2</span>` : ''}
         </div>
       </td>
-      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a>${advisorProgramTagHtml(s.programPath)}</td>
+      <td><a class="adv-stu-name" href="/admin-student-detail?id=${s.id}">${s.nameTh || '-'}</a>${advisorProgramTagHtml(s.programPath)}${advisorUp23TagHtml(s.curriculum)}</td>
       <td><span class="adv-major" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
       <td>
         <div class="flex flex-col items-start gap-1 py-0.5">
@@ -1558,6 +1558,14 @@ function advisorProgramTagHtml(path) {
   if (path === 'COOP') return ' <span class="prog-tag prog-tag--coop" title="สหกิจศึกษา (มีใบสมัครสหกิจที่ยังไม่จบ)">สหกิจ</span>';
   if (path === 'INTERNSHIP') return ' <span class="prog-tag prog-tag--intern" title="ฝึกงาน (ยื่นสถานประกอบการแล้ว)">ฝึกงาน</span>';
   return '';
+}
+
+/** ป้ายแดง "ติดวิชา N" ข้างชื่อนิสิต (SCRUM-160) — นิสิตตรวจสอบโครงสร้างหลักสูตร (UP23) แล้วแจ้งว่ามีวิชาที่ตก/ไม่ผ่านตามแผน
+ *  curriculum จาก server: curriculumSummary ใน src/utils/curriculumCheck.ts (รอบปัจจุบัน) · ดูรายวิชาได้ในหน้ารายละเอียดนิสิต */
+function advisorUp23TagHtml(c) {
+  if (!c || !c.hasFailed) return '';
+  const n = Number(c.failedCount) || 0;
+  return ` <span title="นิสิตแจ้งว่ามีวิชาที่ตก / ไม่ผ่านตามแผน (ตรวจสอบโครงสร้างหลักสูตร UP23) — ดูรายวิชาในหน้ารายละเอียดนิสิต" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">warning</span>ติดวิชา${n ? ` ${n}` : ''}</span>`;
 }
 
 /** escape ข้อความในป้ายสหกิจ (ชื่อบริษัทมาจากประกาศ/นิสิต) */

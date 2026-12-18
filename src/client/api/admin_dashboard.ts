@@ -522,7 +522,7 @@ function renderStudentTable(students, total, page, totalPages) {
             ` : ''}
           </div>
         </td>
-        <td>${s.nameTh}${programPathTagHtml(s.programPath)}${s.profileEditUnlocked ? `
+        <td>${s.nameTh}${programPathTagHtml(s.programPath)}${up23TagHtml(s.curriculum)}${s.profileEditUnlocked ? `
           <div><span class="inline-flex items-center gap-1 px-1.5 py-0.5 mt-0.5 text-[10.5px] font-bold rounded bg-violet-50 text-violet-700 border border-violet-200" title="นิสิตแก้ ชื่อ-สกุล / GPAX ได้ 1 ครั้ง (ล็อกกลับเมื่อบันทึก)">✏️ เปิดแก้ข้อมูลอยู่</span></div>` : ''}</td>
         <td><span class="text-xs font-medium text-slate-700" title="${fullMajorName(s.major)}">${formatMajorName(s.major)}</span></td>
         <td>${s.advisorName || '<span class="text-gray-400">-</span>'}</td>
@@ -1745,6 +1745,14 @@ function dispatchPendingTagsHtml(s) {
 }
 
 // ป้ายเส้นทางข้างชื่อนิสิต (programPath จาก server: studentProgramPath ใน src/utils/coopPostings.ts) — ยังไม่เลือก = ไม่มีป้าย
+/** ป้ายแดง "ติดวิชา N" (ตรวจสอบโครงสร้างหลักสูตร UP23 รอบปัจจุบัน — curriculumSummary ใน src/utils/curriculumCheck.ts)
+ *  ให้อาจารย์ประจำวิชาเห็นว่าใครควรพิจารณาตั้ง "ยังไม่ไปฝึกงาน" · รายวิชาดูในหน้ารายละเอียดนิสิต */
+function up23TagHtml(c) {
+  if (!c || !c.hasFailed) return '';
+  const n = Number(c.failedCount) || 0;
+  return ` <span title="นิสิตแจ้งว่ามีวิชาที่ตก / ไม่ผ่านตามแผน (ตรวจสอบโครงสร้างหลักสูตร UP23) — ดูรายวิชาในหน้ารายละเอียดนิสิต" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">warning</span>ติดวิชา${n ? ` ${n}` : ''}</span>`;
+}
+
 function programPathTagHtml(path) {
   if (path === 'COOP') return ' <span class="prog-tag prog-tag--coop" title="สหกิจศึกษา (มีใบสมัครสหกิจที่ยังไม่จบ)">สหกิจ</span>';
   if (path === 'INTERNSHIP') return ' <span class="prog-tag prog-tag--intern" title="ฝึกงาน (ยื่นสถานประกอบการแล้ว)">ฝึกงาน</span>';

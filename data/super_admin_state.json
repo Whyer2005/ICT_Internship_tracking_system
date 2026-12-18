@@ -1676,6 +1676,18 @@
       "companyEmail": "career@bananacoding.com",
       "latitude": null,
       "longitude": null
+    },
+    "41": {
+      "position": "Full-Stack Developer",
+      "contactPersonName": "-",
+      "contactPersonPosition": "ผู้จัดการฝ่ายบุคคล",
+      "companyAddress": "กรุงเทพ ตัวเมือง พะราย 7",
+      "province": "กรุงเทพมหานคร",
+      "companyPhone1": "-",
+      "companyPhone2": "-",
+      "companyEmail": "-",
+      "latitude": null,
+      "longitude": null
     }
   },
   "companyChoiceByStudent": {},

@@ -72,6 +72,7 @@ async function initStudentDetail() {
     }
 
     renderProfile(data.student);
+    renderCurriculumCheck(data.curriculumCheck);
     renderNotInterning(data);
     renderTrainings(data.trainings, data.trainingSummary);
     renderCv(data.cv, data.cvComments, data.canCommentCv);
@@ -317,11 +318,53 @@ async function reloadNotInterning() {
   }
 }
 
+// เลือกเหตุผล "ติด F / ต้องลงเรียนซ้ำ" → เติมรายวิชาที่นิสิตแจ้งใน UP23 (รอบปัจจุบัน) ลงช่องรายละเอียดให้ (แก้ได้)
+let niAutoFillText = '';
+function sdUp23CoursesText() {
+  const cur = sdCurriculumCheck && sdCurriculumCheck.current;
+  const courses = cur && cur.hasFailed ? (cur.failedCourses || []) : [];
+  if (!courses.length) return '';
+  const MAX = 300;
+  const parts = [];
+  let text = 'จาก UP23: ';
+  for (let i = 0; i < courses.length; i++) {
+    const c = courses[i];
+    const item = `${c.code} ${c.name} (${SD_UP23_GRADE_LABEL[c.grade] || c.grade}, ${c.term})`;
+    const rest = courses.length - i - 1;
+    const tail = rest > 0 ? ` และอีก ${rest} วิชา` : '';
+    const next = text + (parts.length ? ', ' : '') + item;
+    if ((next + tail).length > MAX) {
+      // วิชาแรกยาวเกินเอง → ตัดชื่อวิชาให้พอดี · ไม่งั้นหยุดที่วิชาก่อนหน้า แล้วบอกจำนวนที่เหลือ
+      if (!parts.length) return `${next.slice(0, MAX - tail.length - 1)}…${tail}`;
+      return `${text} และอีก ${courses.length - parts.length} วิชา`;
+    }
+    parts.push(item);
+    text = next;
+  }
+  return text.slice(0, MAX);
+}
+
 window.updateNiDetailHint = function() {
   const code = document.getElementById('ni-reason-code')?.value;
   const hint = document.getElementById('ni-detail-hint');
+  const detail = document.getElementById('ni-reason-detail');
+  let filled = false;
+  if (detail) {
+    const current = detail.value.trim();
+    if (code === 'FAILED_COURSE') {
+      const text = sdUp23CoursesText();
+      if (text && (!current || current === niAutoFillText)) {
+        detail.value = text;
+        niAutoFillText = text;
+        filled = true;
+      }
+    } else if (niAutoFillText && current === niAutoFillText) {
+      // เปลี่ยนไปเหตุผลอื่น → เอาข้อความที่เติมให้อัตโนมัติออก (ข้อความที่อาจารย์พิมพ์เองไม่แตะ)
+      detail.value = '';
+    }
+  }
   if (hint) {
-    hint.textContent = code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)';
+    hint.textContent = (code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)') + (filled ? ' · เติมรายวิชาจาก UP23 แล้ว (แก้ไขได้)' : '');
     hint.style.color = code === 'OTHER' ? '#DC2626' : '#94A3B8';
   }
 };
@@ -340,6 +383,7 @@ window.openNotInterningModal = function() {
   const detail = document.getElementById('ni-reason-detail');
   if (code) code.value = '';
   if (detail) detail.value = '';
+  niAutoFillText = '';
   const who = document.getElementById('ni-modal-student');
   if (who) who.textContent = niStudentLabel;
   niShowError('');
@@ -394,6 +438,60 @@ window.clearNotInterning = async function() {
     alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
   }
 };
+
+// ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง — อาจารย์ที่ปรึกษา / อาจารย์ประจำวิชา / เจ้าหน้าที่ ดูอย่างเดียว (SCRUM-159 / 160)
+// cc = { round, current, history } จาก curriculumCheckDetail (src/utils/curriculumCheckDb.ts)
+const SD_UP23_GRADE_LABEL = { F: 'F', W: 'W', I: 'I', U: 'U', NOT_REGISTERED: 'ยังไม่ได้ลงทะเบียน' };
+function sdUp23Esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+function sdUp23CheckHtml(c) {
+  if (!c.hasFailed) {
+    const file = c.fileUrl
+      ? `<a href="${sdUp23Esc(c.fileUrl)}" target="_blank" rel="noopener noreferrer" style="color:#1541D2; font-weight:600;">${sdUp23Esc(c.fileName || 'ไฟล์ UP23')}</a>`
+      : '-';
+    return `<div style="color:#166534;">✓ ไม่มีวิชาที่ตก / ไม่ผ่านตามแผน · หลักฐาน: ${file}</div>`;
+  }
+  const rows = (c.failedCourses || []).map((x) => `<tr style="border-top:1px solid #F1F5F9;">
+      <td style="padding:5px 8px; font-weight:600; color:#1E293B; white-space:nowrap;">${sdUp23Esc(x.code)}</td>
+      <td style="padding:5px 8px; color:#334155;">${sdUp23Esc(x.name)}</td>
+      <td style="padding:5px 8px; color:#B91C1C; font-weight:700; white-space:nowrap;">${sdUp23Esc(SD_UP23_GRADE_LABEL[x.grade] || x.grade)}</td>
+      <td style="padding:5px 8px; color:#475569; white-space:nowrap;">${sdUp23Esc(x.term)}</td>
+    </tr>`).join('');
+  return `<div style="color:#B91C1C; font-weight:700; margin-bottom:4px;">⚠️ ติดวิชา ${(c.failedCourses || []).length} วิชา (ตก / ไม่ผ่านตามแผน)</div>
+    <div style="overflow-x:auto; border:1px solid #FECACA; border-radius:10px;">
+      <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
+        <thead style="background:#FEF2F2;"><tr>
+          <th style="padding:5px 8px; text-align:left; color:#991B1B;">รหัสวิชา</th>
+          <th style="padding:5px 8px; text-align:left; color:#991B1B;">ชื่อวิชา</th>
+          <th style="padding:5px 8px; text-align:left; color:#991B1B;">เกรด</th>
+          <th style="padding:5px 8px; text-align:left; color:#991B1B;">ภาคเรียน</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+let sdCurriculumCheck = null;
+function renderCurriculumCheck(cc) {
+  sdCurriculumCheck = cc || null;
+  const body = document.getElementById('d-up23-body');
+  if (!body) return;
+  if (!cc) {
+    body.innerHTML = '<span style="color:#94A3B8;">-</span>';
+    return;
+  }
+  const when = (c) => (c.updatedAt ? ` · บันทึกเมื่อ ${new Date(c.updatedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}` : '');
+  const current = cc.current
+    ? `${sdUp23CheckHtml(cc.current)}<div style="font-size:11.5px; color:#94A3B8; margin-top:4px;">รอบที่ ${sdUp23Esc(cc.round)}${when(cc.current)} · นิสิตตรวจเองใน REG (ไม่ต้องรออาจารย์ตรวจ)</div>`
+    : `<div style="color:#B91C1C; font-weight:600;">ยังไม่ได้ตรวจสอบในรอบที่ ${sdUp23Esc(cc.round)}</div>`;
+  const history = (cc.history || []).filter(Boolean);
+  const historyHtml = history.length
+    ? `<details style="margin-top:8px;"><summary style="cursor:pointer; color:#475569; font-weight:600; font-size:12.5px;">ผลรอบก่อน (${history.length})</summary>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">${history.map((h) => `<div><div style="font-size:12px; font-weight:700; color:#334155;">รอบที่ ${sdUp23Esc(h.round)}${when(h)}</div>${sdUp23CheckHtml(h)}</div>`).join('')}</div>
+      </details>`
+    : '';
+  body.innerHTML = current + historyHtml;
+}
 
 function renderProfile(s) {
   function setText(id, text) {

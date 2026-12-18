@@ -236,9 +236,61 @@
 
   // ---------- Lightbox: รูปใหญ่บนพื้นหลังสีเทาเข้ม กดพื้นหลัง / ปุ่มปิด / Esc เพื่อปิด ----------
   // src = รูปเดียว หรือหลายรูป (เช่น PDF หลายหน้า → เรียงลงมา เลื่อนดูได้)
-  function openLightbox(src) {
+  // ---------- Lightbox ดูรูปขนาดใหญ่ (Certificate / PDF ที่วาดเป็นรูป / ไฟล์ UP23) ----------
+  // ซูมได้: ปุ่ม − / + / พอดีจอ · ดับเบิลคลิกที่รูป = ซูม 2 เท่า/กลับ · คีย์บอร์ด + − 0
+  // opts.fitWidth = เปิดเต็มความกว้างแม้มีหน้าเดียว (เอกสารตัวหนังสือเยอะ เช่น UP23) · opts.label = ชื่อสำหรับโปรแกรมอ่านหน้าจอ
+  const LB_ZOOMS = [1, 1.5, 2, 3, 4];
+  let lbZoom = 1;
+  let lbBaseWidth = 0;
+
+  function lbImages() {
+    const stage = document.querySelector('#trn-lightbox .trn-lightbox-stage');
+    return stage ? Array.from(stage.querySelectorAll('img')) : [];
+  }
+
+  function applyLightboxZoom(z) {
+    const box = document.getElementById('trn-lightbox');
+    if (!box) return;
+    const stage = box.querySelector('.trn-lightbox-stage');
+    const imgs = lbImages();
+    if (!stage || !imgs.length) return;
+    if (z > 1 && lbZoom === 1) lbBaseWidth = imgs[0].getBoundingClientRect().width || lbBaseWidth;
+    lbZoom = z;
+    const zoomed = z > 1 && lbBaseWidth > 0;
+    stage.style.width = zoomed ? '94vw' : 'min(1100px, 94vw)';
+    stage.style.overflowX = zoomed ? 'auto' : 'hidden';
+    // ซูมแล้วต้องชิดซ้ายจึงเลื่อนดูขอบซ้ายได้ (flex จัดกลาง + ล้นกรอบ = ขอบซ้ายหาย)
+    stage.style.alignItems = zoomed ? 'flex-start' : 'center';
+    imgs.forEach((img) => {
+      if (zoomed) {
+        img.style.width = `${Math.round(lbBaseWidth * z)}px`;
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+        img.style.height = 'auto';
+        img.style.marginInline = 'auto';
+      } else {
+        img.setAttribute('style', img.dataset.baseStyle || '');
+      }
+    });
+    const label = box.querySelector('[data-zoom-label]');
+    if (label) label.textContent = `${Math.round(z * 100)}%`;
+    box.querySelectorAll('[data-zoom]').forEach((b) => {
+      const k = b.getAttribute('data-zoom');
+      b.disabled = (k === 'out' || k === 'fit') ? z <= 1 : k === 'in' ? z >= LB_ZOOMS[LB_ZOOMS.length - 1] : false;
+    });
+  }
+
+  function stepLightboxZoom(dir) {
+    if (dir === 0) return applyLightboxZoom(1);
+    const i = LB_ZOOMS.indexOf(lbZoom);
+    const next = LB_ZOOMS[Math.max(0, Math.min(LB_ZOOMS.length - 1, (i < 0 ? 0 : i) + dir))];
+    if (next !== lbZoom) applyLightboxZoom(next);
+  }
+
+  function openLightbox(src, opts) {
     const srcs = (Array.isArray(src) ? src : [src]).filter(Boolean);
     if (!srcs.length) return;
+    const options = opts || {};
     let box = document.getElementById('trn-lightbox');
     if (!box) {
       box = document.createElement('div');
@@ -246,19 +298,53 @@
       box.className = 'trn-lightbox';
       box.setAttribute('role', 'dialog');
       box.setAttribute('aria-modal', 'true');
-      box.setAttribute('aria-label', 'รูป Certificate ขนาดใหญ่');
-      box.innerHTML = '<button type="button" class="trn-lightbox-close" aria-label="ปิด"><span class="material-icons">close</span></button>'
-        + '<div class="trn-lightbox-stage" style="width:min(1100px, 94vw); max-height:94vh; overflow-x:hidden; overflow-y:auto; display:flex; flex-direction:column; align-items:center; gap:14px;"></div>';
+      const zBtn = (k, icon, title) => `<button type="button" data-zoom="${k}" title="${title}" aria-label="${title}" style="width:34px; height:34px; border:none; border-radius:50%; background:rgba(255,255,255,0.14); color:#fff; display:inline-flex; align-items:center; justify-content:center; cursor:pointer;"><span class="material-icons" style="font-size:20px;">${icon}</span></button>`;
+      // ปุ่มปิดต้องอยู่บนสุด (เปิดเต็มความกว้าง/ซูมแล้ว รูปจะทับมุมขวาบน)
+      box.innerHTML = '<button type="button" class="trn-lightbox-close" aria-label="ปิด" style="z-index:3; background:rgba(15,23,42,0.75);"><span class="material-icons">close</span></button>'
+        + '<div class="trn-lightbox-stage" style="width:min(1100px, 94vw); max-height:94vh; overflow-x:hidden; overflow-y:auto; display:flex; flex-direction:column; align-items:center; gap:14px;"></div>'
+        + `<div class="trn-lightbox-zoom" style="position:absolute; bottom:18px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; background:rgba(15,23,42,0.82); box-shadow:0 6px 20px rgba(0,0,0,0.35); cursor:default; z-index:2;">
+            ${zBtn('out', 'zoom_out', 'ย่อ (−)')}
+            <span data-zoom-label style="min-width:46px; text-align:center; color:#fff; font-size:13px; font-weight:700;">100%</span>
+            ${zBtn('in', 'zoom_in', 'ขยาย (+)')}
+            ${zBtn('fit', 'fit_screen', 'พอดีจอ (0)')}
+          </div>`;
       box.addEventListener('click', (e) => {
+        const zoomBtn = e.target.closest('[data-zoom]');
+        if (zoomBtn) {
+          const k = zoomBtn.getAttribute('data-zoom');
+          stepLightboxZoom(k === 'in' ? 1 : k === 'out' ? -1 : 0);
+          return;
+        }
+        if (e.target.closest('.trn-lightbox-zoom')) return;
         if (e.target === box || e.target.classList.contains('trn-lightbox-stage') || e.target.closest('.trn-lightbox-close')) closeLightbox();
+      });
+      // ดับเบิลคลิกที่รูป: ซูม 2 เท่า ↔ พอดีจอ
+      box.addEventListener('dblclick', (e) => {
+        if (e.target.tagName === 'IMG') applyLightboxZoom(lbZoom > 1 ? 1 : 2);
+      });
+      document.addEventListener('keydown', (e) => {
+        const lb = document.getElementById('trn-lightbox');
+        if (!lb || lb.hidden) return;
+        if (e.key === '+' || e.key === '=') { e.preventDefault(); stepLightboxZoom(1); }
+        else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepLightboxZoom(-1); }
+        else if (e.key === '0') { e.preventDefault(); stepLightboxZoom(0); }
       });
       document.body.appendChild(box);
     }
+    box.setAttribute('aria-label', options.label || 'รูป Certificate ขนาดใหญ่');
     const stage = box.querySelector('.trn-lightbox-stage');
-    // หลายหน้า: เต็มความกว้าง เลื่อนลงดูทีละหน้า · หน้าเดียว: ย่อให้พอดีจอ (ตาม CSS เดิม)
+    // หลายหน้า หรือ fitWidth: เต็มความกว้าง เลื่อนลงดูทีละหน้า · หน้าเดียว: ย่อให้พอดีจอ (ตาม CSS เดิม)
+    const wide = srcs.length > 1 || Boolean(options.fitWidth);
     const multi = srcs.length > 1;
-    stage.innerHTML = srcs.map((u, i) => `<img src="${esc(u)}" alt="Certificate${multi ? ` หน้า ${i + 1}` : ''}" style="flex:none; max-width:100%;${multi ? ' height:auto; max-height:none;' : ''}" />`).join('');
+    stage.innerHTML = srcs.map((u, i) => {
+      const style = `flex:none; max-width:100%;${wide ? ` ${options.fitWidth ? 'width:100%; ' : ''}height:auto; max-height:none;` : ''}`;
+      return `<img src="${esc(u)}" alt="${esc(options.label || 'Certificate')}${multi ? ` หน้า ${i + 1}` : ''}" data-base-style="${esc(style)}" title="ดับเบิลคลิกเพื่อซูม" style="${style}" />`;
+    }).join('');
+    lbZoom = 1;
+    lbBaseWidth = 0;
+    applyLightboxZoom(1);
     stage.scrollTop = 0;
+    stage.scrollLeft = 0;
     box.hidden = false;
   }
 

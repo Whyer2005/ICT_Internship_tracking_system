@@ -140,6 +140,11 @@ ${trainingRulesDataScript()}
                       <label for="d-gpa">เกรดเฉลี่ยสะสม (GPAX) <span class="student-profile-reg-badge">🔒 REG</span></label>
                       <input class="input-field sd-gpa" id="d-gpa" readonly />
                     </div>
+                    <!-- ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง — ดูอย่างเดียว (SCRUM-159 / 160) · เติมโดย admin_student_detail.js -->
+                    <div class="student-profile-field student-profile-field-full" id="d-up23">
+                      <label>ตรวจสอบโครงสร้างหลักสูตร (UP23)</label>
+                      <div id="d-up23-body" style="font-size:13px; color:#64748B;">กำลังโหลด…</div>
+                    </div>
                     <div class="student-profile-field student-profile-field-full">
                       <label for="student-detail-email">Email (@up.ac.th) <span class="student-profile-reg-badge">🔒 REG</span></label>
                       <input class="input-field" id="student-detail-email" readonly />

@@ -64,6 +64,11 @@ type UrlMode = "push" | "replace" | null;
   let coopTone: BadgeTone = "muted";
   // นิสิตมีใบสมัครสหกิจที่ยังไม่จบ -> ล็อกเมนูสถานประกอบการ (เลือกได้ทางเดียว)
   let coopActive = false;
+  // ตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบนี้ (SCRUM-159) — null = ยังโหลดไม่เสร็จ · ส่งมาจาก status_up23.js
+  // ยังไม่ทำ = ล็อกอัปโหลด CV / ยื่นชั่วโมง / ยื่น Checklist ใบแรก (ขั้นที่เดินอยู่แล้วไม่ล็อก)
+  let up23Done: boolean | null = null;
+  const UP23_REASON = "ยังไม่ได้ตรวจสอบโครงสร้างหลักสูตร (UP23)";
+  const up23Locked = (): TabInfo => ({ done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [UP23_REASON] });
   let activeTab: string | null = null;
   let pendingUrlTab: string | null = null;
   let viewingLockInfo = false;
@@ -95,10 +100,11 @@ type UrlMode = "push" | "replace" | null;
 
     switch (tab as StatusAllTab) {
       case "personal": {
-        const done = isPersonalComplete();
+        const done = isPersonalComplete() && up23Done !== false;
         return { done, locked: false, badge: done ? "ครบแล้ว" : "ยังไม่ครบ", tone: done ? "done" : "todo", reasons: [] };
       }
       case "training": {
+        if (up23Done === false) return up23Locked();
         if (s.isTrainingComplete) return { done: true, locked: false, badge: "ผ่านครบ", tone: "done", reasons: [] };
         if (s.pendingTrainingCount > 0) return { done: false, locked: false, badge: "กำลังรอตรวจ", tone: "pending", reasons: [] };
         // นับแต่ละหมวดไม่เกินเกณฑ์ของหมวดนั้น (ส่วนเกินไม่นับข้ามหมวด)
@@ -111,6 +117,7 @@ type UrlMode = "push" | "replace" | null;
       }
       case "cv": {
         // อาจารย์ไม่อนุมัติ CV แล้ว — อัปโหลดแล้ว = ผ่านขั้นนี้ · มีคอมเมนต์ที่ยังไม่อ่าน = ป้ายเตือน
+        if (up23Done === false) return up23Locked();
         if (!s.cvHasFile) return { done: false, locked: false, badge: "ยังไม่ส่ง", tone: "todo", reasons: [] };
         if ((s.cvUnseenComments || 0) > 0) return { done: true, locked: false, badge: "มีคอมเมนต์ใหม่", tone: "pending", reasons: [] };
         if (s.cvStatus === "COMMENTED") return { done: true, locked: false, badge: "มีคอมเมนต์", tone: "done", reasons: [] };
@@ -119,11 +126,14 @@ type UrlMode = "push" | "replace" | null;
       case "checklist-locked": {
         // ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569) — เหลือเงื่อนไข CV
         const reasons: string[] = [];
+        if (up23Done === false) reasons.push(UP23_REASON);
         if (!s.cvHasFile) reasons.push(cvReason(s));
         return { done: false, locked: !s.isChecklistUnlocked, badge: "ล็อก", tone: "locked", reasons };
       }
       case "checklist": {
         if (!s.isChecklistUnlocked) return { done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [] };
+        // ยังไม่เคยยื่น Checklist + ยังไม่ตรวจ UP23 = ยื่นใบแรกไม่ได้ (คนที่ยื่นไปแล้วยังดูสถานะได้ตามเดิม)
+        if (up23Done === false && s.companyCount === 0) return up23Locked();
         if (s.isChecklistApproved) return { done: true, locked: false, badge: "ผ่านแล้ว", tone: "done", reasons: [] };
         if (s.hasPendingChecklist) return { done: false, locked: false, badge: "กำลังรอตรวจ", tone: "pending", reasons: [] };
         return { done: false, locked: false, badge: "ยังไม่ครบ", tone: "todo", reasons: [] };
@@ -384,6 +394,16 @@ type UrlMode = "push" | "replace" | null;
       viewingLockInfo = false;
       showTab("checklist", { urlMode: "replace" });
     } else if (activeTab && (!isTabVisible(activeTab) || (describe(activeTab).locked && !viewingLockInfo))) {
+      showTab(firstIncompleteTab(), { urlMode: "replace" });
+    }
+  });
+
+  window.addEventListener("status-all:up23-state", (event) => {
+    const d = (event as CustomEvent<{ done: boolean }>).detail || ({} as { done: boolean });
+    up23Done = Boolean(d.done);
+    render();
+    // อยู่ในแท็บที่เพิ่งถูกล็อก (เช่นเปิด ?tab=cv มาก่อนตรวจ UP23) → พากลับไปแท็บที่ต้องทำ
+    if (state && state.ready && activeTab && describe(activeTab).locked && !viewingLockInfo) {
       showTab(firstIncompleteTab(), { urlMode: "replace" });
     }
   });

@@ -1510,6 +1510,12 @@ ${thaiProvincesDataScript()}
                   <div id="status-dropdown-menu" class="adm-status-menu" style="display:none;">
                     <div class="status-option selected" data-val="" onclick="window.selectStatusFilter('', 'ทั้งหมด')">ทั้งหมด</div>
                   
+                    <!-- ด่านแรก: ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง (SCRUM-159/160) -->
+                    <div class="status-group-header">🧾 ตรวจสอบโครงสร้างหลักสูตร (UP23)</div>
+                    <div class="status-option" data-val="up23_failed" onclick="window.selectStatusFilter('up23_failed', '🔴 UP23: ติดวิชา')">🔴 ติดวิชา (ตก / ไม่ผ่านตามแผน)</div>
+                    <div class="status-option" data-val="up23_not_checked" onclick="window.selectStatusFilter('up23_not_checked', '⏳ UP23: ยังไม่ตรวจสอบ')">⏳ ยังไม่ตรวจสอบ</div>
+                    <div class="status-option" data-val="up23_passed" onclick="window.selectStatusFilter('up23_passed', '🟢 UP23: ไม่มีวิชาติด')">🟢 ไม่มีวิชาติด</div>
+
                     <!-- ขั้นตอนที่ 1: เรซูเม่ (CV) — อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ -->
                     <div class="status-group-header">📄 1. เรซูเม่ (CV)</div>
                     <div class="status-option" data-val="cv_waiting" onclick="window.selectStatusFilter('cv_waiting', '⏳ อัปโหลดแล้ว รอคอมเมนต์')">⏳ อัปโหลดแล้ว รอคอมเมนต์</div>

@@ -2,6 +2,8 @@ import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
+import { curriculumSummary } from "../utils/curriculumCheck";
+import { currentRoundOf } from "../utils/curriculumCheckDb";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { systemStatusText } from "../utils/notInterning";
 import { getChecklistFormIdForMajor } from "../utils/checklistFormsDb";
@@ -306,6 +308,7 @@ router.get("/students", async (req: Request, res: Response) => {
         companies: { include: { submission: true } },
         placement: true,
         coopApplications: true,
+        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true } }, // UP23 (SCRUM-160)
       },
       orderBy: { studentCode: "desc" },
     });
@@ -384,6 +387,8 @@ router.get("/students", async (req: Request, res: Response) => {
         notInterningReason: s.notInterningReason,
         notInterningAt: s.notInterningAt,
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
+        // ตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบปัจจุบัน — ป้ายแดง "ติดวิชา N" ข้างชื่อ (SCRUM-160)
+        curriculum: curriculumSummary(s.curriculumChecks.find((c) => c.round === currentRoundOf(s, state)) || null),
         interviewStatus: studentInterviewStatus(s.companies), // ป้ายสถานะการยื่น/สัมภาษณ์ในคอลัมน์ที่ฝึกงาน
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร

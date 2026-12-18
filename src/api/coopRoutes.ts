@@ -20,6 +20,7 @@ import {
 } from "../utils/internshipWindows";
 import { uploadToCloudinary } from "../utils/cloudinary";
 import { activeChecklistCompanies, needsCompanyChoice } from "../utils/multiCompany";
+import { curriculumGate } from "../utils/curriculumCheckDb";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
@@ -606,6 +607,9 @@ async function getStudentCoopContext(userId: number) {
   if (internshipCompany) reasons.push(`คุณเลือกฝึกงานแล้ว (ยื่นสถานประกอบการ "${internshipCompany.name}") — เลือกได้ทางเดียว`);
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
   if (!student.cv?.fileUrl) reasons.push("ยังไม่ได้อัปโหลด Resume (CV)");
+  // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → สมัครสหกิจไม่ได้ (SCRUM-159)
+  const up23 = await curriculumGate(student);
+  if (!up23.done) reasons.push(up23.message);
   // ชั่วโมงอบรมไม่ล็อกการสมัครสหกิจ (มติที่ประชุม 2 ธ.ค. 2569)
   if (!openWindows.length) {
     const next = elig.windows.find((w) => w.status === "NOT_YET_OPEN");

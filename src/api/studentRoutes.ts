@@ -1,9 +1,21 @@
 import express, { Request, Response } from "express";
 import multer from "multer";
 import path from "path";
+import { Prisma } from "@prisma/client";
 import prisma from "../db";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
+import {
+  CURRICULUM_GRADES,
+  MAX_FAILED_COURSES,
+  REG_UP23_PATH,
+  REG_UP23_URL,
+  UP23_LOCKED_MESSAGE,
+  curriculumNeedsLockConfirm,
+  isCurriculumCheckLocked,
+  validateCurriculumCheck,
+} from "../utils/curriculumCheck";
+import { curriculumCheckView, curriculumGate, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
 import { findMajor, ICT_DEGREES } from "../utils/majors";
 import {
   excludeUsedWindows,
@@ -277,6 +289,13 @@ async function getRound2Options(student: StudentWithRelations) {
 
 function lockedResponse(res: Response, message: string) {
   return res.status(403).json({ success: false, lockedDuringInternship: true, message });
+}
+
+/** ด่าน UP23 (SCRUM-159): ยังไม่ตรวจสอบโครงสร้างหลักสูตรในรอบนี้ → ยื่นเรื่องใหม่ไม่ได้ */
+async function curriculumGateResponse(res: Response, student: { id: number; semester?: string | null; academicYear?: string | null }) {
+  const gate = await curriculumGate(student);
+  if (gate.done) return null;
+  return res.status(403).json({ success: false, curriculumCheckRequired: true, message: gate.message });
 }
 
 /**
@@ -591,6 +610,7 @@ router.post("/trainings", upload.single("certificate"), async (req: Request, res
 
     const internshipLock = await getStudentInternshipLock(student);
     if (internshipLock.locked) return lockedResponse(res, internshipLock.message);
+    if (await curriculumGateResponse(res, student)) return;
 
     const { title, skillType, hours } = req.body;
     if (!hours || isNaN(hours)) {
@@ -817,6 +837,7 @@ router.post("/cv", upload.single("cv"), async (req: Request, res: Response) => {
 
     const internshipLock = await getStudentInternshipLock(student);
     if (internshipLock.locked) return lockedResponse(res, internshipLock.message);
+    if (await curriculumGateResponse(res, student)) return;
 
     if (!req.file) {
       return res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์ CV" });
@@ -856,6 +877,96 @@ router.post("/cv", upload.single("cv"), async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error("POST /api/student/cv error:", err);
     res.status(500).json({ success: false, message: "อัปโหลด CV ไม่สำเร็จ: " + err.message });
+  }
+});
+
+// ==========================================
+// ตรวจสอบโครงสร้างหลักสูตร (UP23) — นิสิตตรวจเองใน REG (SCRUM-159 · กติกา src/utils/curriculumCheck.ts)
+// ==========================================
+async function curriculumCheckPayload(student: StudentWithRelations) {
+  const { round, check } = await findCurrentCurriculumCheck(student);
+  const companyCount = student.companies.length;
+  const history = await prisma.curriculumCheck.findMany({
+    where: { studentId: student.id, round: { not: round } },
+    orderBy: { round: "desc" },
+  });
+  return {
+    success: true,
+    round,
+    check: curriculumCheckView(check),
+    locked: isCurriculumCheckLocked(Boolean(check), companyCount),
+    needsConfirm: curriculumNeedsLockConfirm(Boolean(check), companyCount),
+    history: history.map((h) => curriculumCheckView(h)),
+    grades: CURRICULUM_GRADES,
+    maxCourses: MAX_FAILED_COURSES,
+    regUrl: REG_UP23_URL,
+    regPath: REG_UP23_PATH,
+  };
+}
+
+router.get("/curriculum-check", async (req: Request, res: Response) => {
+  try {
+    const student = await getStudentByUserId(req.session.user!.id);
+    if (!student) return res.json({ success: true, noStudent: true, check: null, locked: false, needsConfirm: false, history: [], grades: CURRICULUM_GRADES, maxCourses: MAX_FAILED_COURSES, regUrl: REG_UP23_URL, regPath: REG_UP23_PATH });
+    res.json(await curriculumCheckPayload(student));
+  } catch (err: any) {
+    console.error("GET /api/student/curriculum-check error:", err);
+    res.status(500).json({ success: false, message: "โหลดผลตรวจสอบโครงสร้างหลักสูตรไม่สำเร็จ" });
+  }
+});
+
+// multipart: hasFailed ("true" / "false") · courses (JSON) · up23 (ไฟล์ — กรณีไม่ติดวิชา)
+router.put("/curriculum-check", upload.single("up23"), async (req: Request, res: Response) => {
+  try {
+    const student = await getStudentByUserId(req.session.user!.id);
+    if (!student) {
+      return res.status(400).json({ success: false, message: "กรุณากรอกข้อมูลส่วนตัวนิสิตก่อน" });
+    }
+
+    const { round, check: existing } = await findCurrentCurriculumCheck(student);
+    if (isCurriculumCheckLocked(Boolean(existing), student.companies.length)) {
+      return res.status(409).json({ success: false, message: UP23_LOCKED_MESSAGE });
+    }
+
+    const valid = validateCurriculumCheck({
+      hasFailed: req.body?.hasFailed,
+      courses: req.body?.courses,
+      hasFile: Boolean(req.file) || Boolean(existing && !existing.hasFailed && existing.fileUrl),
+    });
+    if (!valid.ok) return res.status(400).json({ success: false, message: valid.error });
+
+    let fileUrl: string | null = null;
+    let fileName: string | null = null;
+    if (!valid.hasFailed) {
+      if (req.file) {
+        // multer อ่านชื่อไฟล์เป็น latin1 → แปลงกลับเป็น UTF-8 เพื่อให้ชื่อภาษาไทยไม่เพี้ยน
+        fileName = req.file.originalname;
+        const utf8Name = Buffer.from(fileName, "latin1").toString("utf8");
+        if (!utf8Name.includes("\uFFFD")) fileName = utf8Name;
+        fileUrl = await uploadToCloudinary(req.file.buffer, fileName, "up23");
+      } else {
+        fileUrl = existing?.fileUrl || null;
+        fileName = existing?.fileName || null;
+      }
+    }
+
+    const data = {
+      hasFailed: valid.hasFailed,
+      failedCourses: valid.hasFailed ? (valid.courses as any) : Prisma.DbNull,
+      fileUrl,
+      fileName,
+    };
+    await prisma.curriculumCheck.upsert({
+      where: { studentId_round: { studentId: student.id, round } },
+      update: data,
+      create: { studentId: student.id, round, ...data },
+    });
+
+    const payload = await curriculumCheckPayload(student);
+    res.json({ ...payload, message: "บันทึกผลตรวจสอบโครงสร้างหลักสูตร (UP23) แล้ว" });
+  } catch (err: any) {
+    console.error("PUT /api/student/curriculum-check error:", err);
+    res.status(500).json({ success: false, message: "บันทึกผลตรวจสอบไม่สำเร็จ: " + (err?.message || "") });
   }
 });
 
@@ -1572,6 +1683,9 @@ router.post("/companies", async (req: Request, res: Response) => {
     if (student.notInterning) {
       return res.status(403).json({ success: false, message: NOT_INTERNING_SUBMIT_BLOCK_MESSAGE });
     }
+
+    // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → ยื่น Checklist ไม่ได้ (SCRUM-159)
+    if (await curriculumGateResponse(res, student)) return;
 
     // เลือกได้ทางเดียว: มีใบสมัครสหกิจที่ยังไม่จบ (ยังไม่ "ไม่ผ่าน" / "ยกเลิก") -> ยื่นสถานประกอบการแบบฝึกงานไม่ได้
     const activeCoop = await prisma.coopApplication.findFirst({
@@ -2750,8 +2864,22 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
     const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
     const roundState = getStudentRoundState(student.id, defaultTerm);
 
+    // ล้างผลตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบปัจจุบัน — ทดสอบหน้า UP23 ซ้ำได้ (SCRUM-159)
+    if (mode === "RESET_UP23") {
+      const round = roundState.currentRound || 1;
+      const { count } = await prisma.curriculumCheck.deleteMany({ where: { studentId: student.id, round } });
+      return res.json({
+        success: true,
+        message: count
+          ? `ล้างผลตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบที่ ${round} แล้ว — ต้องตรวจใหม่ก่อนทำขั้นอื่น`
+          : `รอบที่ ${round} ยังไม่มีผลตรวจสอบโครงสร้างหลักสูตร (UP23) อยู่แล้ว`,
+      });
+    }
+
     if (mode === "RESET_ROUND_1") {
       const hist = roundState.historyRounds && roundState.historyRounds[0];
+      // กลับรอบ 1: ผล UP23 ของรอบ 2 ขึ้นไปไม่ใช้แล้ว (ไม่งั้นรอบ 2 ครั้งถัดไปจะดูเหมือนตรวจแล้ว)
+      await prisma.curriculumCheck.deleteMany({ where: { studentId: student.id, round: { gt: 1 } } });
 
       roundState.currentRound = 1;
       roundState.currentTerm = "2/2568";

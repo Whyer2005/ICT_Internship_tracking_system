@@ -50,6 +50,8 @@ import {
 } from "../utils/letterBatches";
 import { findMajor, normalizeMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
+import { curriculumCheckDetail } from "../utils/curriculumCheckDb";
+import { curriculumSummary } from "../utils/curriculumCheck";
 import {
   BASE_HOURS_CHANGE_LABEL,
   BASE_HOURS_SOURCE,
@@ -669,6 +671,7 @@ router.get("/students", async (req: Request, res: Response) => {
         advisor: { include: { user: true } },
         supervisor: { include: { user: true } },
         coopApplications: { select: { status: true, docStep: true, windowId: true, createdAt: true } },
+        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true } }, // UP23 (SCRUM-159/160)
       },
       orderBy: { studentCode: "desc" },
     });
@@ -741,6 +744,8 @@ router.get("/students", async (req: Request, res: Response) => {
         isMatchedWithChecklist,
         hasChecklistApproved: (s.companies || []).some((c: any) => c.checklistStatus === "APPROVED"),
         profileEditUnlocked: Boolean(profileEditUnlocks[String(s.id)]),
+        // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน — ป้ายแดง "ติดวิชา N" + ตัวกรองหมวด UP23
+        curriculum: curriculumSummary(s.curriculumChecks.find((c) => c.round === (studentRoundState.currentRound || 1)) || null),
         programPath: studentProgramPath(s), // ฝึกงาน / สหกิจ / ยังไม่เลือก — ป้ายข้างชื่อ + ตัวกรอง "ประเภท"
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
@@ -856,6 +861,16 @@ router.get("/students", async (req: Request, res: Response) => {
     const statusFilter = req.query.statusFilter as string | undefined;
     if (statusFilter) {
       switch (statusFilter) {
+        // ตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบปัจจุบัน
+        case "up23_failed":
+          mapped = mapped.filter((s) => s.curriculum.hasFailed);
+          break;
+        case "up23_not_checked":
+          mapped = mapped.filter((s) => !s.curriculum.done);
+          break;
+        case "up23_passed":
+          mapped = mapped.filter((s) => s.curriculum.done && !s.curriculum.hasFailed);
+          break;
         case "training_passed":
           mapped = mapped.filter((s) => s.isTrainingComplete);
           break;
@@ -1150,6 +1165,8 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       dispatchStage,
       // สหกิจศึกษา (อ่านอย่างเดียว — เจ้าหน้าที่จัดการในแท็บประกาศสหกิจ)
       coop: coopSummaryForProfile(student.coopApplications),
+      // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน + ประวัติรอบก่อน — ดูอย่างเดียว (SCRUM-159 / 160)
+      curriculumCheck: await curriculumCheckDetail(student, state),
     });
   } catch (err) {
     console.error("GET /api/admin/students/:id error:", err);
