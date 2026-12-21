@@ -15,6 +15,7 @@ import {
   EventCheckInItem,
   getStudentRoundState,
   MasterCompanyRecord,
+  type LetterBatch,
 } from "../utils/superAdminStore";
 import { ISSUE_ADMIN_NOTE_MAX, ISSUE_STATUS, isIssueStatus } from "../utils/issueReports";
 import {
@@ -40,7 +41,10 @@ import {
   activeStudentIdsOfBatch,
   appendStudentsToBatch,
   backfillLegacyBatches,
+  batchProvinces,
   findAppendableBatch,
+  legacyProvinceFromPlacements,
+  placementProvinceFor,
   cancelLetterBatch,
   cancelLetterBlockReason,
   findIneligibleForLetter,
@@ -3018,6 +3022,29 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     const windowsById = new Map(
       (await prisma.internshipWindow.findMany({ select: { id: true, term: true, termType: true, internStartDate: true, internEndDate: true } })).map((w) => [w.id, w])
     );
+    // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171) — ส่งข้อมูลให้หน้าต่างยืนยันของเจ้าหน้าที่
+    // ฉบับเก่าที่ไม่ได้เก็บจังหวัด → ใช้ Placement ปัจจุบันของคนในฉบับ (ถ้ายังเป็นบริษัทเดียวกัน)
+    const provinceOfLegacy = legacyProvinceFromPlacements(new Map(allStudents.map((st) => [st.id, st.placement])));
+    const appendableInfo = (type: "REQUEST" | "DISPATCH", st: (typeof allStudents)[number], company: string) => {
+      if (!company) return null;
+      const win = st.internshipWindowId ? windowsById.get(st.internshipWindowId) : null;
+      const start = win?.internStartDate ? win.internStartDate.toISOString().slice(0, 10) : null;
+      const b = findAppendableBatch(state.letterBatches, type, company, start, {
+        province: placementProvinceFor(st.placement, company),
+        provinceOf: provinceOfLegacy,
+      });
+      if (!b) return null;
+      return {
+        batchId: b.batchId,
+        docNo: b.docNo,
+        letterDate: b.letterDate,
+        count: (b.students || []).length,
+        recipientName: b.recipientName || "",
+        recipientPosition: b.recipientPosition || "",
+        province: batchProvinces(b, provinceOfLegacy).join(", "),
+        names: (b.students || []).map((x) => x.nameTh),
+      };
+    };
     const documentQueue = allStudents.map((s) => {
       const cat = categorizeStudent(s);
       const activeCompany =
@@ -3115,13 +3142,11 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         dispatchLetterDate: wf.dispatchLetterDate || "",
         // ชั่วโมงอบรมที่ผ่านการตรวจ (SCRUM-168): ไม่ครบ = ออกหนังสือส่งตัวไม่ได้ · "" = ครบแล้ว
         hoursShortfall: trainingShortfallText(sumTrainingHours(s.trainingRecords)),
-        // หนังสือส่งตัวฉบับเดิมของบริษัทเดียวกัน + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171 ส่วนหนังสือส่งตัว)
-        appendDispatchBatch: (() => {
-          const win = s.internshipWindowId ? windowsById.get(s.internshipWindowId) : null;
-          const start = win?.internStartDate ? win.internStartDate.toISOString().slice(0, 10) : null;
-          const b = findAppendableBatch(state.letterBatches, "DISPATCH", companyName, start);
-          return b ? { batchId: b.batchId, docNo: b.docNo, letterDate: b.letterDate, count: (b.students || []).length } : null;
-        })(),
+        // หนังสือฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171)
+        appendRequestBatch:
+          !wf.requestLetterIssued && checklistStatus === "APPROVED" ? appendableInfo("REQUEST", s, companyName) : null,
+        appendDispatchBatch:
+          wf.companyResponseStatus === "ACCEPTED" && !wf.dispatchLetterIssued ? appendableInfo("DISPATCH", s, companyName) : null,
         dispatchLetterSignatureSnapshot: wf.dispatchLetterSignatureSnapshot || "",
         dispatchLetterBatchId: state.docWorkflowMap[wfKey]?.dispatchLetterBatchId || "",
         isLocked: Boolean(wf.isLocked),
@@ -4352,10 +4377,49 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
 });
 
 // 9.8 ออกหนังสือขอความอนุเคราะห์ฝึกงาน (+ แนบแบบฟอร์มใบตอบรับ) รองรับทั้งเดี่ยวและกลุ่มบริษัทเดียวกัน
+/** บริษัทของนิสิตสำหรับเทียบกับฉบับหนังสือ: Checklist ที่อนุมัติ → Placement → บริษัทแรก (ชุดเดียวกับคิวเอกสาร) */
+function letterCompanyOf(s: {
+  companies?: Array<{ name: string; checklistStatus: string }> | null;
+  placement?: { companyNameTh?: string | null } | null;
+}): string {
+  return (
+    (s.companies || []).find((c) => c.checklistStatus === "APPROVED")?.name ||
+    s.placement?.companyNameTh ||
+    (s.companies || [])[0]?.name ||
+    ""
+  );
+}
+
+/** นิสิตที่เพิ่มเข้าฉบับเดิมไม่ได้: คนละบริษัท/จังหวัด หรือคนละรอบออกฝึก (SCRUM-171 · กฎเดียวกับ findAppendableBatch) */
+async function studentsNotAppendableTo<
+  S extends {
+    id: number;
+    nameTh: string;
+    placement?: { companyNameTh?: string | null; province?: string | null } | null;
+    internshipWindow?: { internStartDate?: Date | null } | null;
+  },
+>(target: LetterBatch, students: S[], companyOf: (s: S) => string): Promise<S[]> {
+  // ฉบับเก่าที่ไม่ได้เก็บจังหวัด → ใช้ Placement ปัจจุบันของคนในฉบับ
+  const missing = (target.students || []).filter((x) => !x.province).map((x) => x.studentId);
+  const rows = missing.length
+    ? await prisma.internshipPlacement.findMany({
+        where: { studentId: { in: missing } },
+        select: { studentId: true, companyNameTh: true, province: true },
+      })
+    : [];
+  const provinceOf = legacyProvinceFromPlacements(new Map(rows.map((r) => [r.studentId, r])));
+  return students.filter((s) => {
+    const company = companyOf(s);
+    const start = s.internshipWindow?.internStartDate ? s.internshipWindow.internStartDate.toISOString().slice(0, 10) : null;
+    const opts = { province: placementProvinceFor(s.placement, company), provinceOf };
+    return findAppendableBatch({ [target.batchId]: target }, target.type, company, start, opts) === null;
+  });
+}
+
 router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
-    const { studentIds, docNo, letterDate, interviewDate, companyName } = req.body;
+    const { studentIds, docNo, letterDate, interviewDate, companyName, appendToBatchId } = req.body;
 
     const ids: number[] = Array.isArray(studentIds)
       ? studentIds.map((n) => Number(n)).filter((n) => !isNaN(n))
@@ -4398,12 +4462,28 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       return res.status(400).json({ success: false, message: `ออกหนังสือฉบับใหม่ให้นิสิตต่อไปนี้ไม่ได้:\n${names}` });
     }
 
+    // เพิ่มชื่อเข้าหนังสือขอความอนุเคราะห์ฉบับเดิมของบริษัท (เลขที่/วันที่เดิม · หน้า 2 อัปเดต · SCRUM-171)
+    const appendTarget = appendToBatchId ? state.letterBatches?.[String(appendToBatchId)] || null : null;
+    if (appendToBatchId) {
+      if (!appendTarget || appendTarget.type !== "REQUEST" || appendTarget.cancelledAt) {
+        return res.status(400).json({ success: false, message: "ไม่พบหนังสือขอความอนุเคราะห์ฉบับเดิม (อาจถูกยกเลิกแล้ว) — ออกฉบับใหม่แทน" });
+      }
+      const wrong = await studentsNotAppendableTo(appendTarget, students, letterCompanyOf);
+      if (wrong.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละบริษัท/สาขา หรือคนละรอบออกฝึก): ${wrong.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
+        });
+      }
+    }
+
     const finalDocNo =
+      appendTarget?.docNo ||
       docNo ||
       `${state.academicConfig.defaultDocPrefix}ว ${String(Math.floor(100 + Math.random() * 899))}`;
-    const finalDate = letterDate || new Date().toISOString().slice(0, 10);
-    const batchId = newBatchId("REQUEST");
-    const signatureSnapshot = state.academicConfig.signatureDataUrl || "";
+    const finalDate = appendTarget?.letterDate || letterDate || new Date().toISOString().slice(0, 10);
+    const batchId = appendTarget?.batchId || newBatchId("REQUEST");
+    const signatureSnapshot = appendTarget ? appendTarget.signatureSnapshot : state.academicConfig.signatureDataUrl || "";
 
     // ตรวจสอบว่านิสิตทุกคนต้องผ่านการอนุมัติ Checklist จากอาจารย์ที่ปรึกษาก่อน (SCRUM-71)
     for (const s of students) {
@@ -4459,8 +4539,15 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       };
     }
 
-    // บันทึกฉบับหนังสือ: รายชื่อ ณ วันที่ออก (หน้าหลังของหนังสือ) — ไม่เปลี่ยนแม้มีนิสิตถูกปฏิเสธภายหลัง
-    saveLetterBatch(state, {
+    // บันทึกฉบับหนังสือ: รายชื่อในหน้า 2 — ฉบับเดิม = ต่อท้ายรายชื่อ (ชื่อเดิมไม่ถูกเอาออก แม้มีนิสิตถูกปฏิเสธภายหลัง)
+    if (appendTarget) {
+      appendStudentsToBatch(
+        appendTarget,
+        students.map(toBatchStudent),
+        letterHeaderSnapshot(state.academicConfig, students).instructors,
+        req.session.user?.email || ""
+      );
+    } else saveLetterBatch(state, {
       batchId,
       type: "REQUEST",
       companyName:
@@ -4484,8 +4571,9 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
 
     res.json({
       success: true,
-      message:
-        students.length > 1
+      message: appendTarget
+        ? `เพิ่มชื่อ ${students.length} คนเข้าหนังสือขอความอนุเคราะห์เลขที่ ${finalDocNo} (ฉบับเดิม) แล้ว — ทุกคนในฉบับดาวน์โหลดได้รายชื่อล่าสุด`
+        : students.length > 1
           ? `ออกหนังสือขอความอนุเคราะห์แบบรวมกลุ่ม (${students.length} คน) เลขที่ ${finalDocNo} พร้อมแบบฟอร์มใบตอบรับเรียบร้อยแล้ว`
           : `ออกหนังสือขอความอนุเคราะห์ เลขที่ ${finalDocNo} พร้อมแบบฟอร์มใบตอบรับเรียบร้อยแล้ว`,
       docNo: finalDocNo,
@@ -4787,14 +4875,11 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
       if (!appendTarget || appendTarget.type !== "DISPATCH" || appendTarget.cancelledAt) {
         return res.status(400).json({ success: false, message: "ไม่พบหนังสือส่งตัวฉบับเดิม (อาจถูกยกเลิกแล้ว) — ออกฉบับใหม่แทน" });
       }
-      const wrongRound = students.filter((s) => {
-        const start = s.internshipWindow?.internStartDate ? s.internshipWindow.internStartDate.toISOString().slice(0, 10) : "";
-        return findAppendableBatch({ [appendTarget.batchId]: appendTarget }, "DISPATCH", appendTarget.companyName, start || null) === null;
-      });
-      if (wrongRound.length > 0) {
+      const wrong = await studentsNotAppendableTo(appendTarget, students, letterCompanyOf);
+      if (wrong.length > 0) {
         return res.status(400).json({
           success: false,
-          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละรอบออกฝึก): ${wrongRound.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
+          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละบริษัท/สาขา หรือคนละรอบออกฝึก): ${wrong.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
         });
       }
     }

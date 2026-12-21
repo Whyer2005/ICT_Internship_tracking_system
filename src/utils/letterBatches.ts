@@ -1,6 +1,9 @@
 // "ฉบับหนังสือ" ราชการ (หนังสือขอความอนุเคราะห์ / หนังสือส่งตัว) — ฟังก์ชันคำนวณล้วน ไม่แตะฐานข้อมูล
-// กติกา (ยืนยันกับผู้ใช้ 2026-11-16):
-//  - 1 ฉบับ = 1 เลขที่ ต่อ 1 บริษัท แนบรายชื่อนิสิต ณ วันที่ออก (snapshot) รายชื่อไม่เปลี่ยนภายหลัง
+// กติกา (ยืนยันกับผู้ใช้ 2026-11-16 · แก้ 2026-12-17 SCRUM-171):
+//  - 1 ฉบับ = 1 เลขที่ ต่อ 1 บริษัท (+จังหวัด/สาขา) ต่อ 1 รอบออกฝึก แนบรายชื่อนิสิตในหน้า 2
+//  - รายชื่ออัปเดตได้: นิสิตที่มาทีหลัง (บริษัท+จังหวัด+รอบเดียวกัน) เพิ่มเข้าฉบับเดิมได้ — เลขที่/วันที่เดิม
+//    หน้า 2 มีบรรทัด "ปรับปรุงรายชื่อ ณ วันที่ ..." · ใครโหลดใหม่ก็ได้รายชื่อล่าสุด (แทนกฎ snapshot เดิมของ 16 พ.ย.)
+//  - ชื่อที่อยู่ในฉบับแล้วไม่ถูกเอาออก แม้บริษัทปฏิเสธ/ถอนตัว (รอเคาะ)
 //  - หนังสือขอความอนุเคราะห์: ออกให้เฉพาะนิสิตที่ยังไม่มีหนังสือ (คนที่ออกไปแล้วอยู่ในฉบับเดิม)
 //  - หนังสือส่งตัว: ออกให้เฉพาะนิสิตที่บริษัทตอบรับแล้ว และยังไม่ได้ส่งตัว
 //  - แบบตอบรับเป็นรายคน (นิสิตแต่ละคนอัปโหลดเอง)
@@ -12,6 +15,7 @@ import type {
   StudentDocWorkflowRecord,
 } from "./superAdminStore";
 import { findMajor } from "./majors";
+import { normProvince } from "./companyBranch";
 
 /**
  * ข้อมูลส่วนหัว/ท้ายหนังสือที่ต้องเก็บ ณ วันที่ออก (แก้ข้อมูลภายหลังไม่กระทบฉบับที่ออกไปแล้ว)
@@ -62,23 +66,62 @@ export function newBatchId(type: LetterType, now: number = Date.now()): string {
 
 const normCompanyName = (v: unknown) => String(v ?? "").replace(/\s+/g, "").toLowerCase();
 
+/** Placement ย่อ (ชื่อบริษัท + จังหวัด) สำหรับหาจังหวัดของนิสิต */
+export type PlacementProvinceLite = { companyNameTh?: string | null; province?: string | null } | null | undefined;
+
+/** จังหวัดจาก Placement ของนิสิต — ใช้ได้เฉพาะเมื่อ Placement เป็นบริษัทเดียวกัน (ย้ายไปบริษัทอื่นแล้ว = ไม่รู้ = "") */
+export function placementProvinceFor(placement: PlacementProvinceLite, companyName: string): string {
+  return placement && normCompanyName(placement.companyNameTh) === normCompanyName(companyName) ? String(placement.province || "") : "";
+}
+
+/** provinceOf สำหรับฉบับเก่าที่ไม่ได้เก็บจังหวัด: ใช้ Placement ปัจจุบันของนิสิตในฉบับ (ถ้ายังเป็นบริษัทเดียวกับฉบับ) */
+export function legacyProvinceFromPlacements(placements: Map<number, PlacementProvinceLite>) {
+  return (s: LetterBatchStudent, batch: LetterBatch) => placementProvinceFor(placements.get(s.studentId), batch.companyName);
+}
+
+/** จังหวัด (ปรับรูปแบบแล้ว) ของบริษัทในฉบับ — ฉบับเก่าที่ไม่ได้เก็บจังหวัดไว้ ใช้ provinceOf ของผู้เรียกแทน */
+export function batchProvinces(
+  batch: LetterBatch,
+  provinceOf?: (s: LetterBatchStudent, batch: LetterBatch) => string | null | undefined
+): string[] {
+  const out = new Set<string>();
+  for (const s of batch.students || []) {
+    const p = normProvince(s.province ?? provinceOf?.(s, batch));
+    if (p) out.add(p);
+  }
+  return Array.from(out);
+}
+
+export interface AppendableBatchOptions {
+  /** จังหวัดของบริษัทที่นิสิตจะเพิ่ม (ว่าง/รอระบุ = ไม่เทียบ) */
+  province?: string | null;
+  /** จังหวัดของนิสิตในฉบับเก่าที่ไม่ได้เก็บจังหวัดไว้ */
+  provinceOf?: (s: LetterBatchStudent, batch: LetterBatch) => string | null | undefined;
+}
+
 /**
- * ฉบับเดิมที่ "เพิ่มชื่อได้" (SCRUM-171 ส่วนหนังสือส่งตัว · ยืนยันโดยผู้ใช้ 17 ธ.ค. 2569)
+ * ฉบับเดิมที่ "เพิ่มชื่อได้" (SCRUM-171 · ยืนยันโดยผู้ใช้ 17 + 21 ธ.ค. 2569) — ใช้ทั้งหนังสือขอความอนุเคราะห์และหนังสือส่งตัว
  * = ชนิดเดียวกัน + บริษัทเดียวกัน + ยังไม่ถูกยกเลิก + รอบออกฝึกเดียวกัน (วันเริ่มฝึกตรงกัน · ข้อมูลเก่าไม่มีวันที่ = ถือว่าตรง)
- * มีหลายฉบับ = ฉบับล่าสุด
+ *   + จังหวัดเดียวกัน (คนละสาขา = คนละฉบับ · ฝั่งใดไม่มีจังหวัด = ถือว่าตรง)
+ * เพิ่มได้แม้ทุกคนในฉบับเดิมถูกบริษัทปฏิเสธไปแล้ว · มีหลายฉบับ = ฉบับล่าสุด
  */
 export function findAppendableBatch(
   batches: Record<string, LetterBatch> | undefined,
   type: LetterType,
   companyName: string,
-  internStartDate?: string | null
+  internStartDate?: string | null,
+  opts: AppendableBatchOptions = {}
 ): LetterBatch | null {
   const company = normCompanyName(companyName);
   if (!company) return null;
+  const province = normProvince(opts.province);
   const list = Object.values(batches || {}).filter((b) => {
     if (b.type !== type || b.cancelledAt || normCompanyName(b.companyName) !== company) return false;
     const starts = (b.students || []).map((s) => s.internStartDate).filter(Boolean);
-    return !internStartDate || starts.length === 0 || starts.includes(internStartDate);
+    if (internStartDate && starts.length > 0 && !starts.includes(internStartDate)) return false;
+    if (!province) return true;
+    const provinces = batchProvinces(b, opts.provinceOf);
+    return provinces.length === 0 || provinces.includes(province);
   });
   list.sort((a, b) => String(b.issuedAt || "").localeCompare(String(a.issuedAt || "")));
   return list[0] || null;
@@ -116,7 +159,7 @@ export function toBatchStudent(s: {
   major?: string | null;
   phone?: string | null;
   year?: number | null;
-  placement?: { position?: string | null; companyAddress?: string | null } | null;
+  placement?: { position?: string | null; companyAddress?: string | null; province?: string | null } | null;
   internshipWindow?: { internStartDate?: Date | null; internEndDate?: Date | null } | null;
 }): LetterBatchStudent {
   const out: LetterBatchStudent = {
@@ -129,6 +172,9 @@ export function toBatchStudent(s: {
     companyAddress: s.placement?.companyAddress || "",
   };
   if (typeof s.year === "number" && s.year > 0) out.year = s.year;
+  // จังหวัดของบริษัท ณ วันที่ออก — ใช้แยกสาขาตอนเพิ่มชื่อเข้าฉบับเดิม (SCRUM-171)
+  const province = normProvince(s.placement?.province) ? String(s.placement?.province).trim() : "";
+  if (province) out.province = province;
   // ช่วงฝึกตามรอบออกฝึกของนิสิต (เก็บลงฉบับหนังสือ ณ วันที่ออก — แก้วันของรอบภายหลังไม่กระทบฉบับที่ออกไปแล้ว)
   const start = s.internshipWindow?.internStartDate;
   const end = s.internshipWindow?.internEndDate;

@@ -5,6 +5,9 @@ import {
   appendStudentsToBatch,
   findAppendableBatch,
   backfillLegacyBatches,
+  batchProvinces,
+  legacyProvinceFromPlacements,
+  placementProvinceFor,
   batchesForStudent,
   cancelLetterBatch,
   cancelLetterBlockReason,
@@ -249,4 +252,45 @@ test("หนังสือส่งตัวฉบับเดิมที่�
   assert.deepEqual(target.students.map((s: any) => s.studentId), [2, 6]);
   assert.equal(target.revisedAt, "2027-06-02T00:00:00Z");
   assert.deepEqual(target.instructors, [{ major: "CS", name: "อ.ซี", phone: "1" }]);
+});
+
+test("เพิ่มชื่อเข้าฉบับเดิม: ต้องจังหวัดเดียวกัน (คนละสาขา = คนละฉบับ) · ใช้กับหนังสือขอความอนุเคราะห์ด้วย (SCRUM-171)", () => {
+  const stu = (id: number, province?: string) => ({ studentId: id, studentCode: `6700000${id}`, nameTh: `นิสิต ${id}`, major: "SE", position: "Dev", phone: "-", internStartDate: "2027-06-01", ...(province ? { province } : {}) });
+  const base = { signatureSnapshot: "", letterDate: "2027-05-01", type: "REQUEST", companyName: "บริษัท เอ จำกัด" };
+  const batches: any = {
+    BKK: { ...base, batchId: "BKK", docNo: "อว 1", students: [stu(1, "กรุงเทพฯ")], issuedAt: "2027-05-01T00:00:00Z" },
+    CM: { ...base, batchId: "CM", docNo: "อว 2", students: [stu(2, "จังหวัดเชียงใหม่")], issuedAt: "2027-05-02T00:00:00Z" },
+  };
+  // จังหวัดตรง (ปรับรูปแบบ กทม./จังหวัด… ก่อนเทียบ)
+  assert.equal(findAppendableBatch(batches, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "กรุงเทพมหานคร" })?.batchId, "BKK");
+  assert.equal(findAppendableBatch(batches, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "เชียงใหม่" })?.batchId, "CM");
+  // สาขาใหม่ = ไม่มีฉบับให้เพิ่ม
+  assert.equal(findAppendableBatch(batches, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "ขอนแก่น" }), null);
+  // นิสิตไม่ระบุจังหวัด = ไม่เทียบ (ฉบับล่าสุด)
+  assert.equal(findAppendableBatch(batches, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "รอระบุจังหวัด" })?.batchId, "CM");
+  // ชนิดต่างกันไม่ปนกัน
+  assert.equal(findAppendableBatch(batches, "DISPATCH", "บริษัท เอ จำกัด", "2027-06-01", { province: "เชียงใหม่" }), null);
+
+  // ฉบับเก่าที่ไม่ได้เก็บจังหวัด → ใช้ Placement ปัจจุบันของคนในฉบับ ถ้ายังเป็นบริษัทเดียวกัน
+  const legacy: any = { OLD: { ...base, batchId: "OLD", docNo: "อว 3", students: [stu(3), stu(4)], issuedAt: "2027-05-03T00:00:00Z" } };
+  const provinceOf = legacyProvinceFromPlacements(new Map([
+    [3, { companyNameTh: "บริษัทเอ จำกัด", province: "ลำปาง" }],
+    [4, { companyNameTh: "บริษัท บี จำกัด", province: "ภูเก็ต" }], // ย้ายบริษัทแล้ว = ไม่นับ
+  ]));
+  assert.deepEqual(batchProvinces(legacy.OLD, provinceOf), ["ลำปาง"]);
+  assert.equal(findAppendableBatch(legacy, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "ลำปาง", provinceOf })?.batchId, "OLD");
+  assert.equal(findAppendableBatch(legacy, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "ภูเก็ต", provinceOf }), null);
+  // ไม่รู้จังหวัดของฉบับเลย = ถือว่าตรง
+  assert.equal(findAppendableBatch(legacy, "REQUEST", "บริษัท เอ จำกัด", "2027-06-01", { province: "ภูเก็ต" })?.batchId, "OLD");
+
+  assert.equal(placementProvinceFor({ companyNameTh: "บริษัท เอ จำกัด", province: "ลำปาง" }, "บริษัทเอ จำกัด"), "ลำปาง");
+  assert.equal(placementProvinceFor({ companyNameTh: "บริษัท บี จำกัด", province: "ลำปาง" }, "บริษัท เอ จำกัด"), "");
+  assert.equal(placementProvinceFor(null, "บริษัท เอ จำกัด"), "");
+});
+
+test("toBatchStudent เก็บจังหวัดของบริษัท (ไม่เก็บค่ารอระบุ)", () => {
+  const a = toBatchStudent({ id: 1, studentCode: "67000001", nameTh: "ก", placement: { position: "Dev", province: "เชียงราย" } });
+  assert.equal(a.province, "เชียงราย");
+  const b = toBatchStudent({ id: 2, studentCode: "67000002", nameTh: "ข", placement: { position: "Dev", province: "รอระบุจังหวัด" } });
+  assert.equal(b.province, undefined);
 });

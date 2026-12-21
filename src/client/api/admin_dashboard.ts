@@ -6721,6 +6721,7 @@ window.renderDocumentQueueTable = function() {
           <label style="font-size:10.5px; color:#64748B;">วันสัมภาษณ์:</label>
           <input type="date" id="interview-date-${d.studentId}" value="${d.interviewDate || '2026-02-15'}" class="input-field" style="font-size:11px; padding:3px 6px !important; width:125px;" />
         </div>
+        ${d.appendRequestBatch ? `<div style="font-size:10.5px; color:#047857; margin-bottom:3px;">มีฉบับเดิมเลขที่ ${escapeHtmlText(d.appendRequestBatch.docNo)} — เพิ่มชื่อได้</div>` : ''}
         <button type="button" onclick='issueSingleRequestLetter(${d.studentId}, "${escapedComp}")'
           style="background:#4338CA; color:white; border:none; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer; width:100%;">
           ออกหนังสือขอความอนุเคราะห์ (+ใบตอบรับ)
@@ -7025,6 +7026,32 @@ window.issueSingleRequestLetter = async function(studentId, companyName) {
 };
 
 window.issueGroupRequestLetter = async function(studentIds, companyName, interviewDate) {
+  const postRequestLetter = async (body) => {
+    try {
+      const res = await fetch('/api/admin/super-admin/documents/issue-request-letter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentIds, companyName, interviewDate: interviewDate || '2026-02-15', ...body }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert('✅ ' + data.message);
+        await window.loadSuperAdminOverview();
+        window.openOfficialLetterPreview('REQUEST', studentIds, companyName, data.batchId);
+      } else {
+        alert('เกิดข้อผิดพลาด: ' + (data.message || 'ไม่สามารถออกหนังสือได้'));
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+  // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน (SCRUM-171 · server เป็นผู้หาให้ใน documentQueue)
+  const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
+  const appendBatch = (queueItems.find(d => d.appendRequestBatch) || {}).appendRequestBatch || null;
+  if (appendBatch && confirm(appendBatchConfirmText('หนังสือขอความอนุเคราะห์', companyName, appendBatch, queueItems.map(d => d.nameTh)))) {
+    await postRequestLetter({ appendToBatchId: appendBatch.batchId });
+    return;
+  }
   const defaultPrefix = superAdminData.academicConfig?.defaultDocPrefix || 'อว 7316/';
   const suggestedNo = `${defaultPrefix}ว ${Math.floor(100 + Math.random() * 899)}`;
   // ฉบับที่ยกเลิกไปของนิสิตกลุ่มนี้ (ถ้ามี) — ให้เห็นเลขเดิมก่อนออกฉบับใหม่ (ใช้เลขเดิมซ้ำได้)
@@ -7037,30 +7064,27 @@ window.issueGroupRequestLetter = async function(studentIds, companyName, intervi
     suggestedNo
   );
   if (!docNo) return;
-
-  try {
-    const res = await fetch('/api/admin/super-admin/documents/issue-request-letter', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        studentIds,
-        docNo,
-        companyName,
-        interviewDate: interviewDate || '2026-02-15',
-      }),
-    });
-    const data = await res.json();
-    if (data.success) {
-      alert('✅ ' + data.message);
-      await window.loadSuperAdminOverview();
-      window.openOfficialLetterPreview('REQUEST', studentIds, companyName, data.batchId);
-    } else {
-      alert('เกิดข้อผิดพลาด: ' + (data.message || 'ไม่สามารถออกหนังสือได้'));
-    }
-  } catch (err) {
-    console.error(err);
-  }
+  await postRequestLetter({ docNo });
 };
+
+/**
+ * ข้อความยืนยัน "เพิ่มชื่อลงฉบับเดิม" (SCRUM-171) — บอกผู้รับ / จังหวัด / รายชื่อเดิม / คนที่จะเพิ่ม
+ * ให้เจ้าหน้าที่ตรวจก่อนกด (เพิ่มแล้วถอนชื่อออกไม่ได้ · คนละสาขาให้กด "ยกเลิก" เพื่อออกฉบับใหม่)
+ */
+function appendBatchConfirmText(kind, companyName, info, addNames) {
+  const listNames = (names, max = 8) =>
+    names.length > max ? `${names.slice(0, max).join(', ')} และอีก ${names.length - max} คน` : (names.join(', ') || '-');
+  const recipient = info.recipientName
+    ? `${info.recipientName}${info.recipientPosition ? ` (${info.recipientPosition})` : ''}`
+    : 'ผู้จัดการฝ่ายบุคคล';
+  return `บริษัท "${companyName}" มี${kind}เลขที่ ${info.docNo} แล้ว\n` +
+    `• เรียน: ${recipient}\n` +
+    `• จังหวัด: ${info.province || 'ไม่ระบุ'}\n` +
+    `• รายชื่อเดิม (${info.count} คน): ${listNames(info.names || [])}\n` +
+    `• จะเพิ่ม (${addNames.length} คน): ${listNames(addNames)}\n\n` +
+    `ตกลง = เพิ่มชื่อลงฉบับเดิม (เลขที่/วันที่เดิม · หน้า 2 อัปเดต · ทุกคนในฉบับโหลดได้รายชื่อล่าสุด)\n` +
+    `ยกเลิก = ออกฉบับใหม่ (ระบุเลขที่ใหม่)`;
+}
 
 window.recordCompanyResponseAction = async function(studentId, responseStatus) {
   const targetDoc = (superAdminData.documentQueue || []).find(d => d.studentId === studentId);
@@ -7120,15 +7144,11 @@ window.issueDispatchLetterForStudent = async function(studentId) {
 
 /** หนังสือส่งตัว 1 ฉบับต่อบริษัท แนบรายชื่อนิสิตที่บริษัทตอบรับ (ที่ยังไม่ได้ส่งตัว) */
 window.issueGroupDispatchLetter = async function(studentIds, companyName) {
-  // ฉบับเดิมของบริษัทเดียวกัน + รอบเดียวกัน (SCRUM-171 ส่วนหนังสือส่งตัว · server เป็นผู้หาให้ใน documentQueue)
+  // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน (SCRUM-171 · server เป็นผู้หาให้ใน documentQueue)
   const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
   const appendBatch = (queueItems.find(d => d.appendDispatchBatch) || {}).appendDispatchBatch || null;
   if (appendBatch) {
-    const addToOld = confirm(
-      `บริษัท "${companyName}" มีหนังสือส่งตัวเลขที่ ${appendBatch.docNo} แล้ว (มีรายชื่อ ${appendBatch.count} คน)\n\n` +
-      `ตกลง = เพิ่มชื่อ ${studentIds.length} คนลงฉบับเดิม (เลขที่เดิม · หน้า 2 อัปเดต · ทุกคนในฉบับโหลดได้รายชื่อล่าสุด)\n` +
-      `ยกเลิก = ออกฉบับใหม่ (ระบุเลขที่ใหม่)`
-    );
+    const addToOld = confirm(appendBatchConfirmText('หนังสือส่งตัว', companyName, appendBatch, queueItems.map(d => d.nameTh)));
     if (addToOld) {
       try {
         const res = await fetch('/api/admin/super-admin/documents/issue-dispatch-letter', {
@@ -7602,6 +7622,7 @@ window.openOfficialLetterPreview = function(type, studentIds, companyName, batch
     signatureDataUrl,
     officePhone: cfg.officePhone || '',
     students: students.map(s => ({ ...s, year: s.year || queueById.get(s.studentId)?.year || '' })),
+    revisedAt: batch?.revisedAt || '', // หน้า 2 "ปรับปรุงรายชื่อ ณ วันที่ ..." (SCRUM-171)
   });
 
   modal.style.display = 'flex';

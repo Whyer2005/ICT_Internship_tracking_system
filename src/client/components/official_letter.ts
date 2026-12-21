@@ -60,6 +60,13 @@
     return `${parseInt(m[3], 10)} ${THAI_MONTHS[parseInt(m[2], 10) - 1]} ${parseInt(m[1], 10) + 543}`;
   }
 
+  /** ISO timestamp → YYYY-MM-DD ตามเวลาเครื่อง (ไทย) */
+  function localYmd(iso) {
+    const d = new Date(iso || '');
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
   function todayYmd() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -99,7 +106,8 @@
    *   type: 'REQUEST' | 'DISPATCH', academicYear (หนังสือส่งตัว: "ประจำปีการศึกษา ..."), docNo, letterDate (YYYY-MM-DD · ว่าง = วันนี้), companyName,
    *   recipientName, recipientPosition, instructors: [{ major, name, phone }],
    *   signatoryName, signatoryPosition (ขึ้นบรรทัดใหม่ได้), signatureDataUrl, officePhone,
-   *   students: [{ studentCode, nameTh, major, position, phone, year, internStartDate, internEndDate }]
+   *   students: [{ studentCode, nameTh, major, position, phone, year, internStartDate, internEndDate }],
+   *   revisedAt (ISO · เคยเพิ่มชื่อเข้าฉบับเดิม → หน้า 2 มี "ปรับปรุงรายชื่อ ณ วันที่ ..." · SCRUM-171)
    * }
    */
   function buildOfficialLetterHtml(d) {
@@ -178,6 +186,8 @@
     const BORDER = 'border:0.5pt solid #000;';
     const TD = `${BORDER} padding:0 1.9mm; height:${LINE}mm; vertical-align:middle;`;
     const TH = `${TD} font-weight:700; text-align:center; white-space:nowrap;`;
+    // เพิ่มชื่อเข้าฉบับเดิมภายหลัง (เลขที่/วันที่เดิม) → บอกวันที่ปรับปรุงรายชื่อใต้ตาราง
+    const revisedText = thaiDate(localYmd(d.revisedAt));
     const rowsHtml = students.map((s, idx) => {
       const per = samePeriod ? '' : periods[idx];
       return `
@@ -272,6 +282,7 @@
               </tr>
             </thead>
             <tbody>${rowsHtml}</tbody>
+            ${revisedText ? `<caption style="caption-side:bottom; text-align:right; font-size:${fs(14)}; line-height:${LINE}mm; padding-top:1mm;">ปรับปรุงรายชื่อ ณ วันที่ ${txt(revisedText)}</caption>` : ''}
           </table>
         </div>
       </div>`;

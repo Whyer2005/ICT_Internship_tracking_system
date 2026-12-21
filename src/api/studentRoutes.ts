@@ -1130,6 +1130,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
       if (reqBatch) {
         view.requestLetterDocNo = reqBatch.docNo;
         view.requestLetterDate = reqBatch.letterDate;
+        view.requestLetterRevisedAt = reqBatch.revisedAt || ""; // หน้า 2 "ปรับปรุงรายชื่อ ณ วันที่ ..." (SCRUM-171)
         view.requestLetterSignatureSnapshot = state.academicConfig?.signatureDataUrl || reqBatch.signatureSnapshot || "";
         view.companyName = reqBatch.companyName || view.companyName;
       }
@@ -1139,6 +1140,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
       if (dspBatch) {
         view.dispatchLetterDocNo = dspBatch.docNo;
         view.dispatchLetterDate = dspBatch.letterDate;
+        view.dispatchLetterRevisedAt = dspBatch.revisedAt || "";
         view.dispatchLetterSignatureSnapshot = state.academicConfig?.signatureDataUrl || dspBatch.signatureSnapshot || "";
       }
     }
@@ -1165,6 +1167,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
               companyName: b.companyName,
               docNo: b.docNo,
               letterDate: b.letterDate,
+              revisedAt: b.revisedAt || "",
               signatureSnapshot: state.academicConfig?.signatureDataUrl || b.signatureSnapshot || "",
               students: b.students,
               header: headerOf(b, b.students, false),

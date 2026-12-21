@@ -2822,6 +2822,8 @@ window.downloadStudentOfficialLetter = function(type, batchId) {
     signatureDataUrl,
     officePhone: cfg.officePhone || '',
     students: students.map(s => ({ ...s, year: s.year || (s.studentCode === myCode ? myYear : '') })),
+    // หน้า 2 "ปรับปรุงรายชื่อ ณ วันที่ ..." เมื่อเจ้าหน้าที่เพิ่มชื่อเข้าฉบับเดิม (SCRUM-171)
+    revisedAt: past ? (past.revisedAt || '') : type === 'DISPATCH' ? (acc.dispatchLetterRevisedAt || '') : (acc.requestLetterRevisedAt || ''),
   });
 
   const win = window.open('', '_blank', 'width=920,height=800');
