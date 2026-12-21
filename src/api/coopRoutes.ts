@@ -5,6 +5,7 @@
 // - studentCoopRouter: mount ใต้ /api/student (ผ่าน requireLogin แล้ว) — ดูประกาศ (ไม่ส่งข้อมูลผู้ติดต่อ HR) + สมัคร
 // ประกาศ = บริษัท + ตำแหน่ง · รอบเทอม/ช่วงฝึก/วันปิดยื่น ใช้ตามรอบออกฝึกของสาขานิสิต (ไม่ได้ตั้งในประกาศ)
 // =====================================================================
+import { matchJobPositionGroups } from "../utils/companyMasterFilters";
 import express, { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import prisma from "../db";
@@ -49,6 +50,11 @@ import {
   buildCoopImportTemplate,
   coopPostingKey,
   coopPostingStatus,
+  coopPostingStatusLabel,
+  coopDeadlineInfo,
+  parseApplyUntil,
+  bangkokYmd,
+  APPLY_UNTIL_INVALID_MESSAGE,
   normalizePositionTitle,
   parseCoopPostingSheet,
   validateCoopPostingInput,
@@ -74,6 +80,8 @@ function findPosting(id: number) {
 /** ข้อมูลที่นิสิตเห็นได้ (ไม่มี HR / masterCompanyId / ผู้สร้าง) */
 function serializePublic(p: PostingWithPositions) {
   const status = coopPostingStatus(p);
+  // วันปิดรับของบริษัท (SCRUM-177): applyUntil "" = ไม่มีกำหนด · closingSoon = เหลือ ≤ 3 วัน · expired = หมดเขตแล้ว
+  const deadline = coopDeadlineInfo(p.applyUntil);
   return {
     id: p.id,
     companyName: p.companyName,
@@ -85,9 +93,20 @@ function serializePublic(p: PostingWithPositions) {
     province: p.province || "",
     website: p.website || "",
     status,
-    statusLabel: COOP_STATUS_LABEL[status],
+    statusLabel: coopPostingStatusLabel(p),
+    applyUntil: deadline.applyUntil,
+    daysLeft: deadline.daysLeft,
+    closingSoon: !p.isClosed && deadline.closingSoon,
+    expired: deadline.expired,
     totalSeats: p.positions.reduce((sum, x) => sum + (x.seats || 0), 0),
-    positions: p.positions.map((x) => ({ id: x.id, title: x.title, seats: x.seats, description: x.description || "" })),
+    // group = สายงาน (jobPositions.ts) ใช้จัดกลุ่มรายการในตัวกรองตำแหน่งของนิสิต · ไม่เข้ากลุ่มใด = "อื่น ๆ"
+    positions: p.positions.map((x) => ({
+      id: x.id,
+      title: x.title,
+      seats: x.seats,
+      description: x.description || "",
+      group: matchJobPositionGroups(x.title)[0] || "อื่น ๆ",
+    })),
   };
 }
 
@@ -120,8 +139,9 @@ function sortPostings<T extends { status: string; companyName: string }>(list: T
 }
 
 function postingFields(d: CoopPostingInput) {
-  const { positions: _positions, ...fields } = d;
-  return fields;
+  const { positions: _positions, applyUntil, ...fields } = d;
+  // DATE: เก็บเป็นเที่ยงคืน UTC ของวันนั้น (null = ไม่มีกำหนด)
+  return { ...fields, applyUntil: applyUntil ? new Date(`${applyUntil}T00:00:00.000Z`) : null };
 }
 
 /** 1 บริษัท = 1 ประกาศ (ถ้าเคยมีแล้วให้แก้/เปิดรับประกาศเดิม) */
@@ -231,13 +251,25 @@ adminCoopRouter.put("/super-admin/coop-postings/:id", requireStaffOnly, async (r
 });
 
 // ปิดรับก่อนกำหนด / เปิดรับอีกครั้ง (body.closed = true | false)
+// เปิดรับอีกครั้ง + body.applyUntil = ตั้งวันปิดรับใหม่ ("" = ไม่มีกำหนด) — ประกาศที่หมดเขตแล้วต้องระบุ (SCRUM-177)
 adminCoopRouter.post("/super-admin/coop-postings/:id/close", requireStaffOnly, async (req: Request, res: Response) => {
   try {
     const id = parseInt(String(req.params.id), 10);
     const closed = req.body.closed !== false;
     const current = await findPosting(id);
     if (!current) return res.status(404).json({ success: false, message: "ไม่พบประกาศนี้" });
-    await prisma.coopPosting.update({ where: { id }, data: { isClosed: closed } });
+    const data: { isClosed: boolean; applyUntil?: Date | null } = { isClosed: closed };
+    if (!closed) {
+      const hasNewDate = req.body.applyUntil !== undefined;
+      const next = hasNewDate ? parseApplyUntil(req.body.applyUntil) : null;
+      if (next === "INVALID") return res.status(400).json({ success: false, message: APPLY_UNTIL_INVALID_MESSAGE });
+      if (next && next < bangkokYmd()) return res.status(400).json({ success: false, message: "วันรับสมัครถึงต้องไม่ก่อนวันนี้" });
+      if (!hasNewDate && coopDeadlineInfo(current.applyUntil).expired) {
+        return res.status(400).json({ success: false, message: "ประกาศนี้หมดเขตรับสมัครแล้ว — ระบุวันรับสมัครถึงใหม่ (หรือเว้นว่าง = ไม่มีกำหนด)" });
+      }
+      if (hasNewDate) data.applyUntil = next ? new Date(`${next}T00:00:00.000Z`) : null;
+    }
+    await prisma.coopPosting.update({ where: { id }, data });
     res.json({ success: true, message: `${closed ? "ปิดรับ" : "เปิดรับ"}ประกาศ "${current.companyName}" แล้ว` });
   } catch (err) {
     console.error("POST /api/admin/super-admin/coop-postings/:id/close error:", err);
@@ -290,6 +322,7 @@ function previewOf(plan: Awaited<ReturnType<typeof planFromUpload>>) {
       action: g.action,
       companyName: g.data.companyName,
       province: g.data.province || "",
+      applyUntil: g.data.applyUntil || "",
       rowNumbers: g.rowNumbers,
       positions: g.positions.map((p) => ({ title: p.title, seats: p.seats, action: p.action })),
     })),
@@ -724,7 +757,15 @@ studentCoopRouter.post(
         ? await prisma.coopPosition.findUnique({ where: { id: positionId }, include: { posting: true } })
         : null;
       if (!position) return res.status(400).json({ success: false, message: "กรุณาเลือกบริษัทและตำแหน่ง" });
-      if (position.posting.isClosed) return res.status(400).json({ success: false, message: `"${position.posting.companyName}" ปิดรับสมัครแล้ว` });
+      if (coopPostingStatus(position.posting) !== "OPEN") {
+        const until = coopDeadlineInfo(position.posting.applyUntil);
+        return res.status(400).json({
+          success: false,
+          message: !position.posting.isClosed && until.expired
+            ? `"${position.posting.companyName}" หมดเขตรับสมัครแล้ว (รับถึง ${new Date(until.applyUntil).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })})`
+            : `"${position.posting.companyName}" ปิดรับสมัครแล้ว`,
+        });
+      }
 
       const resolved = resolveSubmissionWindow(ctx.openWindows, req.body.windowId, ctx.student.internshipWindowId);
       if (!resolved.window) return res.status(400).json({ success: false, message: resolved.error, needWindowSelection: true });

@@ -189,6 +189,7 @@ model CoopPosting {
   province        String? // ชื่อจังหวัดมาตรฐาน (src/utils/thaiProvinces.ts) หรือ "ต่างประเทศ"
   website         String?
   isClosed        Boolean   @default(false) // เจ้าหน้าที่กดปิดรับก่อนกำหนด
+  applyUntil      DateTime? @db.Date // รับสมัครถึงวันที่ (ไม่บังคับ · เลยวันแล้วปิดรับเอง · SCRUM-177)
   hrContactName   String? // เห็นเฉพาะเจ้าหน้าที่
   hrPhone         String?
   hrEmail         String?

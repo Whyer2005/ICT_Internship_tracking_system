@@ -6,6 +6,10 @@ import {
   buildCoopImportPlan,
   buildCoopImportTemplate,
   coopPostingStatus,
+  coopPostingStatusLabel,
+  coopDeadlineInfo,
+  parseApplyUntil,
+  bangkokYmd,
   detectCoopField,
   parseCoopPostingSheet,
   parseSeats,
@@ -22,9 +26,52 @@ import {
 import { THAI_PROVINCES, normalizeProvince } from "../src/utils/thaiProvinces";
 
 describe("ประกาศสหกิจ: สถานะและเกณฑ์", () => {
-  test("ปิดรับได้ด้วยปุ่มของเจ้าหน้าที่เท่านั้น (รอบ/วันปิดยื่นตามรอบออกฝึก)", () => {
+  test("ปิดรับด้วยปุ่มของเจ้าหน้าที่ หรือเลยวันรับสมัครถึง (SCRUM-177)", () => {
     assert.equal(coopPostingStatus({ isClosed: true }), "CLOSED");
     assert.equal(coopPostingStatus({ isClosed: false }), "OPEN");
+    const today = "2027-01-28";
+    // สมัครได้ถึงสิ้นวันปิดรับ
+    assert.equal(coopPostingStatus({ isClosed: false, applyUntil: "2027-01-28" }, today), "OPEN");
+    assert.equal(coopPostingStatus({ isClosed: false, applyUntil: "2027-01-27" }, today), "CLOSED");
+    assert.equal(coopPostingStatus({ isClosed: false, applyUntil: new Date("2027-01-27T00:00:00Z") }, today), "CLOSED");
+    assert.equal(coopPostingStatus({ isClosed: false, applyUntil: null }, today), "OPEN");
+    assert.equal(coopPostingStatusLabel({ isClosed: false, applyUntil: "2027-01-27" }, today), "ปิดรับแล้ว (หมดเขต)");
+    assert.equal(coopPostingStatusLabel({ isClosed: true, applyUntil: "2027-01-27" }, today), "ปิดรับแล้ว");
+    assert.equal(coopPostingStatusLabel({ isClosed: false, applyUntil: "2027-01-31" }, today), "เปิดรับสมัคร");
+  });
+
+  test("ใกล้ปิดรับ = เหลือ 0–3 วัน", () => {
+    const today = "2027-01-28";
+    assert.deepEqual(coopDeadlineInfo("2027-01-31", today), { applyUntil: "2027-01-31", expired: false, daysLeft: 3, closingSoon: true });
+    assert.equal(coopDeadlineInfo("2027-02-01", today).closingSoon, false);
+    assert.deepEqual(coopDeadlineInfo("2027-01-28", today), { applyUntil: "2027-01-28", expired: false, daysLeft: 0, closingSoon: true });
+    assert.deepEqual(coopDeadlineInfo("2027-01-27", today), { applyUntil: "2027-01-27", expired: true, daysLeft: -1, closingSoon: false });
+    assert.deepEqual(coopDeadlineInfo(null, today), { applyUntil: "", expired: false, daysLeft: null, closingSoon: false });
+  });
+
+  test("วันนี้ตามเวลาไทย (หลังเที่ยงคืนไทย = วันใหม่แล้ว)", () => {
+    assert.equal(bangkokYmd(new Date("2027-01-27T16:59:00Z")), "2027-01-27");
+    assert.equal(bangkokYmd(new Date("2027-01-27T17:00:00Z")), "2027-01-28");
+  });
+
+  test("อ่านวันรับสมัครถึงได้หลายรูปแบบ (พ.ศ./ค.ศ./เลขวันที่ Excel)", () => {
+    assert.equal(parseApplyUntil("2027-01-31"), "2027-01-31");
+    assert.equal(parseApplyUntil("31/01/2570"), "2027-01-31");
+    assert.equal(parseApplyUntil("31/1/2027"), "2027-01-31");
+    assert.equal(parseApplyUntil("31-01-70"), "2027-01-31");
+    assert.equal(parseApplyUntil("1.2.2570"), "2027-02-01");
+    assert.equal(parseApplyUntil(46418), "2027-01-31");
+    assert.equal(parseApplyUntil(""), null);
+    assert.equal(parseApplyUntil(undefined), null);
+    assert.equal(parseApplyUntil("31/02/2570"), "INVALID");
+    assert.equal(parseApplyUntil("ภายในเดือนมกรา"), "INVALID");
+  });
+
+  test("ฟอร์มประกาศ: วันรับสมัครถึงไม่บังคับ แต่ถ้ากรอกต้องถูกรูปแบบ", () => {
+    const base = { companyName: "บริษัท ก จำกัด", positions: [{ title: "Dev" }] };
+    assert.equal(validateCoopPostingInput(base).data?.applyUntil, null);
+    assert.equal(validateCoopPostingInput({ ...base, applyUntil: "2027-01-31" }).data?.applyUntil, "2027-01-31");
+    assert.match(String(validateCoopPostingInput({ ...base, applyUntil: "32/01/2570" }).error), /วันรับสมัครถึง/);
   });
 
   test("GPAX ขั้นต่ำของสหกิจคงที่ 2.00", () => {
@@ -61,9 +108,15 @@ describe("แปลงค่าจากฟอร์ม/Excel", () => {
     for (const col of COOP_IMPORT_COLUMNS) assert.equal(detectCoopField(col.header), col.field, col.header);
   });
 
-  test("คอลัมน์ที่เลิกใช้ (รอบเทอม / วันปิดรับ / สาขา / GPAX / วันเริ่ม–สิ้นสุด) ไม่ถูกนำเข้า", () => {
-    for (const h of ["รอบเทอมที่ออกฝึก", "วันปิดรับสมัคร", "สาขาที่รับ", "GPAX ขั้นต่ำ", "วันเริ่มฝึก", "วันสิ้นสุดการฝึก"]) {
+  test("คอลัมน์ที่เลิกใช้ (รอบเทอม / สาขา / GPAX / วันเริ่ม–สิ้นสุดการฝึก) ไม่ถูกนำเข้า", () => {
+    for (const h of ["รอบเทอมที่ออกฝึก", "สาขาที่รับ", "GPAX ขั้นต่ำ", "วันเริ่มฝึก", "วันสิ้นสุดการฝึก"]) {
       assert.equal(detectCoopField(h), null, h);
+    }
+  });
+
+  test("คอลัมน์วันปิดรับของบริษัทกลับมานำเข้าได้ (SCRUM-177)", () => {
+    for (const h of ["วันปิดรับสมัคร", "รับสมัครถึง", "หมดเขตรับสมัคร", "Deadline"]) {
+      assert.equal(detectCoopField(h), "applyUntil", h);
     }
   });
 });
@@ -106,6 +159,28 @@ describe("นำเข้า Excel", () => {
     assert.deepEqual(first.positions.map((p) => p.title), ["Full-Stack Developer", "QA / Software Tester"]);
     assert.equal(first.data.province, "กรุงเทพมหานคร");
     assert.equal(first.data.hrPhone, "02-123-4567");
+    assert.equal(first.data.applyUntil, "2027-01-31"); // ไฟล์ตัวอย่างใส่ 31/01/2570 ไว้แถวแรก
+    assert.equal(plan.groups[1].data.applyUntil, null);
+  });
+
+  test("วันรับสมัครถึงใน Excel: ใช้ค่าแรกที่ไม่ว่างของบริษัท · รูปแบบผิด = ข้ามแถว", () => {
+    const rows = [
+      { rowNumber: 2, cells: { companyName: "บริษัท ก จำกัด", positionTitle: "Dev" } },
+      { rowNumber: 3, cells: { companyName: "บริษัท ก จำกัด", positionTitle: "QA", applyUntil: "15/02/2570" } },
+      { rowNumber: 4, cells: { companyName: "บริษัท ข จำกัด", positionTitle: "Dev", applyUntil: "ไม่ทราบ" } },
+    ];
+    const plan = buildCoopImportPlan(rows, []);
+    assert.equal(plan.groups.length, 1);
+    assert.equal(plan.groups[0].data.applyUntil, "2027-02-15");
+    assert.deepEqual(plan.errors.map((e) => e.rowNumber), [4]);
+  });
+
+  test("CSV: วันที่แบบ วว/ดด/ปปปป ไม่ถูกอ่านสลับเป็นเดือน/วัน และเบอร์โทรไม่เสียเลข 0", () => {
+    const csv = "ชื่อบริษัท,ตำแหน่ง,รับสมัครถึง,เบอร์โทร HR\nบริษัท ก จำกัด,Dev,01/02/2570,0812345678\n";
+    const rows = parseCoopPostingSheet(Buffer.from(csv, "utf8"));
+    const plan = buildCoopImportPlan(rows, []);
+    assert.equal(plan.groups[0].data.applyUntil, "2027-02-01");
+    assert.equal(plan.groups[0].data.hrPhone, "0812345678");
   });
 
   test("บริษัทเดิม = UPDATE, ตำแหน่งชื่อเดิม = UPDATE, แถวผิดถูกข้าม", () => {

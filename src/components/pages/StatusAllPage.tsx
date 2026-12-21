@@ -232,12 +232,33 @@ const COOP_PANEL_HTML = `
             <!-- ใบสมัครของนิสิต: ฟอร์มสมัคร / เหตุผลที่ยังสมัครไม่ได้ / สถานะใบสมัคร + ประวัติ (เติมโดย status_coop.js) -->
             <div id="coop-student-apply" style="margin-bottom:16px;"></div>
             <div style="font-size:14px; font-weight:800; color:#1E293B; margin:4px 0 8px;">ประกาศรับนิสิตสหกิจ</div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-              <input type="search" id="coop-student-search" class="input-field" placeholder="ค้นหาบริษัท ตำแหน่ง หรือจังหวัด..." aria-label="ค้นหาประกาศสหกิจ" style="flex:1 1 220px; margin:0; font-size:13px;" />
-              <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:#334155; cursor:pointer;">
+            <!-- ตัวกรอง: ค้นหาบริษัท + ตำแหน่ง / จังหวัด แบบพิมพ์ค้นหาหรือเลือกจากรายการ (logic: status_coop.js) -->
+            <style>
+              #coop-student-filters .cs-combo-list { display:none; position:absolute; left:0; right:0; top:calc(100% + 2px); z-index:30; max-height:260px; overflow-y:auto; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:10px; box-shadow:0 10px 24px rgba(15,23,42,0.15); }
+              #coop-student-filters .cs-combo-group { padding:6px 12px 3px; font-size:11px; font-weight:800; color:#64748B; background:#F8FAFC; position:sticky; top:0; }
+              #coop-student-filters .cs-combo-option { display:flex; justify-content:space-between; gap:8px; padding:7px 14px; font-size:12.5px; cursor:pointer; color:#1E293B; }
+              #coop-student-filters .cs-combo-option.is-active, #coop-student-filters .cs-combo-option:hover { background:#EEF2FF; }
+              #coop-student-filters .cs-combo-option.is-selected { font-weight:700; color:#4338CA; }
+              #coop-student-filters .cs-combo-count { flex:0 0 auto; color:#94A3B8; font-size:11.5px; font-weight:600; }
+              #coop-student-filters .cs-combo-empty { padding:10px 14px; font-size:12px; color:#94A3B8; }
+            </style>
+            <div id="coop-student-filters" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+              <input type="search" id="coop-student-search" class="input-field" placeholder="ค้นหาชื่อบริษัท..." aria-label="ค้นหาประกาศสหกิจ" style="flex:2 1 200px; margin:0; font-size:13px;" />
+              <div style="position:relative; flex:1 1 190px;">
+                <input id="coop-filter-position" class="input-field" autocomplete="off" placeholder="ตำแหน่ง (พิมพ์หรือเลือก)" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="coop-filter-position-list" aria-label="กรองตามตำแหน่ง" style="margin:0; width:100%; font-size:13px; padding-right:30px !important;" />
+                <span class="material-icons" aria-hidden="true" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); font-size:18px; color:#94A3B8; pointer-events:none;">expand_more</span>
+                <div id="coop-filter-position-list" class="cs-combo-list" role="listbox"></div>
+              </div>
+              <div style="position:relative; flex:1 1 170px;">
+                <input id="coop-filter-province" class="input-field" autocomplete="off" placeholder="จังหวัด (พิมพ์หรือเลือก)" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="coop-filter-province-list" aria-label="กรองตามจังหวัด" style="margin:0; width:100%; font-size:13px; padding-right:30px !important;" />
+                <span class="material-icons" aria-hidden="true" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); font-size:18px; color:#94A3B8; pointer-events:none;">expand_more</span>
+                <div id="coop-filter-province-list" class="cs-combo-list" role="listbox"></div>
+              </div>
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:#334155; cursor:pointer; white-space:nowrap;">
                 <input type="checkbox" id="coop-student-only-open" checked style="width:16px; height:16px; accent-color:#4338CA;" />
                 เฉพาะที่เปิดรับสมัคร
               </label>
+              <button type="button" id="coop-filter-clear" style="display:none; background:none; border:none; color:#4338CA; font-size:12.5px; font-weight:700; cursor:pointer; padding:4px 2px; white-space:nowrap;">ล้างตัวกรอง</button>
             </div>
             <div id="coop-student-summary" style="font-size:12px; color:#64748B; margin-bottom:8px;"></div>
             <div style="overflow-x:auto;">

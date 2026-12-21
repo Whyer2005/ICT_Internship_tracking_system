@@ -3395,8 +3395,13 @@ ${majorOptionsHtml("              ")}
 
         <div style="font-size:13px; font-weight:800; color:#334155; margin:16px 0 8px;">2. สวัสดิการและคุณสมบัติ</div>
         <div style="padding:9px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; font-size:12px; color:#475569; line-height:1.6;">
-          เปิดรับทุกสาขา · GPAX ขั้นต่ำ 2.00 (ต่ำกว่าเกณฑ์ระบบแค่เตือนนิสิต) · <strong>รอบเทอม ช่วงฝึก และวันปิดยื่น ใช้ตามรอบออกฝึกของแต่ละสาขา</strong> (แท็บ "รอบฝึกงาน &amp; ปลดล็อก") — ไม่ต้องตั้งในประกาศ
+          เปิดรับทุกสาขา · GPAX ขั้นต่ำ 2.00 (ต่ำกว่าเกณฑ์ระบบแค่เตือนนิสิต) · <strong>รอบเทอม ช่วงฝึก และวันปิดยื่น ใช้ตามรอบออกฝึกของแต่ละสาขา</strong> (แท็บ "รอบฝึกงาน &amp; ปลดล็อก") — ไม่ต้องตั้งในประกาศ · ถ้าบริษัทกำหนดวันปิดรับเอง ใส่ในช่อง "รับสมัครถึงวันที่"
         </div>
+        <!-- วันปิดรับของบริษัท (SCRUM-177): ไม่บังคับ · เลยวันแล้วปิดรับเอง · บริษัทเปิดรอบใหม่ = แก้วันนี้ -->
+        <label style="display:block; font-size:12.5px; font-weight:600; color:#475569; margin-top:10px; max-width:260px;">รับสมัครถึงวันที่ <span style="font-weight:500; color:#94A3B8;">(ไม่บังคับ)</span>
+          <input id="cp-apply-until" type="date" class="input-field" style="margin:4px 0 0; width:100%;" />
+        </label>
+        <div style="font-size:11.5px; color:#64748B; margin-top:3px;">สมัครได้ถึงสิ้นวันนั้น เลยวันแล้วระบบปิดรับเอง · เว้นว่าง = เปิดรับจนกว่าจะกดปิดรับ · บริษัทเปิดรอบใหม่ แก้วันที่ตรงนี้</div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px 12px; margin-top:10px;">
           <label style="font-size:12.5px; font-weight:600; color:#475569;">สวัสดิการ / เบี้ยเลี้ยง / ที่พัก
             <textarea id="cp-benefits" class="input-field" rows="3" style="margin:4px 0 0; width:100%;"></textarea>
@@ -3450,7 +3455,8 @@ ${majorOptionsHtml("              ")}
         <ul style="font-size:12.5px; color:#475569; margin:8px 0 12px; padding-left:18px; line-height:1.7;">
           <li><strong>1 แถว = 1 ตำแหน่ง</strong> · แถวที่ชื่อบริษัทเหมือนกันจะรวมเป็นประกาศเดียว</li>
           <li>ถ้ามีประกาศของบริษัทนั้นอยู่แล้ว ระบบจะ<strong>เติมข้อมูล/เพิ่มตำแหน่ง</strong>ให้ (ตำแหน่งชื่อเดิมจะอัปเดตจำนวนที่รับ) ไม่ลบของเดิม</li>
-          <li>จังหวัดต้องตรงกับชื่อจังหวัด หรือ "ต่างประเทศ" · ไม่ต้องใส่รอบเทอม/วันที่ (ใช้ตามรอบออกฝึกของแต่ละสาขา)</li>
+          <li>จังหวัดต้องตรงกับชื่อจังหวัด หรือ "ต่างประเทศ" · ไม่ต้องใส่รอบเทอม/ช่วงฝึก (ใช้ตามรอบออกฝึกของแต่ละสาขา)</li>
+          <li>"รับสมัครถึง" ใส่ได้ถ้าบริษัทกำหนด เช่น 31/01/2570 (ไม่บังคับ · ใส่แถวใดแถวหนึ่งของบริษัทก็พอ · เว้นว่าง = ไม่แก้วันเดิม)</li>
         </ul>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <a href="/api/admin/super-admin/coop-postings/import-template" download style="display:inline-flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; color:#4338CA; text-decoration:none; border:1px solid #C7D2FE; background:#EEF2FF; padding:6px 12px; border-radius:8px;">

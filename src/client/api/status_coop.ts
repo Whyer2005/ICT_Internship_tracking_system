@@ -43,6 +43,18 @@
     return `<span style="display:inline-block; background:${st.bg}; color:${st.color}; border-radius:999px; padding:1px 8px; font-size:11px; font-weight:700; white-space:nowrap;">${esc(p.statusLabel)}</span>`;
   }
 
+  // วันปิดรับของบริษัท (SCRUM-177): "รับสมัครถึง …" + ป้าย "ใกล้ปิดรับ" เมื่อเหลือ ≤ 3 วัน
+  function closingSoonText(p: any): string {
+    return p.daysLeft === 0 ? 'วันนี้วันสุดท้าย' : `เหลือ ${p.daysLeft} วัน`;
+  }
+  function deadlineHtml(p: any): string {
+    if (p.status !== 'OPEN' || !p.applyUntil) return '';
+    const soon = p.closingSoon
+      ? ` <span style="display:inline-block; background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:999px; padding:0 7px; font-size:10.5px; font-weight:700; white-space:nowrap;">ใกล้ปิดรับ · ${closingSoonText(p)}</span>`
+      : '';
+    return `<div style="font-size:11.5px; color:#64748B; margin-top:2px;">รับสมัครถึง ${esc(thaiDate(p.applyUntil))}${soon}</div>`;
+  }
+
   const APP_STYLE: Record<string, { bg: string; color: string; border: string; icon: string }> = {
     SUBMITTED: { bg: '#FEF3C7', color: '#92400E', border: '#FCD34D', icon: 'hourglass_top' },
     SENT_TO_COMPANY: { bg: '#E0F2FE', color: '#075985', border: '#7DD3FC', icon: 'forward_to_inbox' },
@@ -218,7 +230,7 @@
         <label>${label('บริษัท', true)}
           <select id="coop-apply-posting" ${input}>
             <option value="">— เลือกบริษัท —</option>
-            ${openPostings().map((p) => `<option value="${p.id}">${esc(p.companyName)}${p.province ? ` (${esc(p.province)})` : ''}</option>`).join('')}
+            ${openPostings().map((p) => `<option value="${p.id}">${esc(p.companyName)}${p.province ? ` (${esc(p.province)})` : ''}${p.applyUntil ? ` · รับถึง ${esc(thaiDate(p.applyUntil))}` : ''}</option>`).join('')}
           </select>
         </label>
         <label>${label('ตำแหน่งที่เปิดรับ', true)}
@@ -444,15 +456,156 @@
   }
 
   // ---------------------------------------------------------------------
+  // ตัวกรองตำแหน่ง / จังหวัด: พิมพ์ค้นหาหรือเลือกจากรายการ (รายการมาจากประกาศที่มีอยู่จริง + จำนวนตำแหน่ง)
+  // พิมพ์แล้วตารางกรองทันที (คำที่พิมพ์ต้องอยู่ในชื่อตำแหน่ง/สายงาน หรือชื่อจังหวัด) · เลือกจากรายการ = กรองตามชื่อนั้น
+  // ---------------------------------------------------------------------
+  type ComboItem = { name: string; count: number; keywords?: string };
+  type ComboGroup = { label?: string; items: ComboItem[] };
+  const OTHER_GROUP = 'อื่น ๆ';
+
+  const tokensOf = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+  /** จังหวัดที่พิมพ์: ตัด "จังหวัด"/"จ." · กทม. = กรุงเทพ */
+  function provinceQuery(raw: unknown): string {
+    const q = String(raw ?? '').trim().replace(/^(จังหวัด|จ\.)\s*/, '').toLowerCase();
+    return /^(กทม\.?|bangkok|bkk)$/.test(q) ? 'กรุงเทพ' : q;
+  }
+  const positionMatches = (pos: any, q: string) => {
+    const hay = `${pos.title} ${pos.group || ''}`.toLowerCase();
+    return tokensOf(q).every((t) => hay.includes(t));
+  };
+  const provinceMatches = (p: any, q: string) => !q || String(p.province || '').toLowerCase().includes(q);
+
+  /** ประกาศในขอบเขตของติ๊ก "เฉพาะที่เปิดรับสมัคร" (ใช้นับจำนวนในรายการตัวเลือก) */
+  function scopedPostings(): any[] {
+    const onlyOpen = Boolean($('coop-student-only-open')?.checked);
+    return postings.filter((p) => !onlyOpen || p.status === 'OPEN');
+  }
+
+  /** รายการตำแหน่ง: จัดกลุ่มตามสายงาน (กลุ่มที่มีตำแหน่งมากก่อน · "อื่น ๆ" ท้ายสุด) · ชื่อซ้ำนับรวมกัน */
+  function positionOptions(): ComboGroup[] {
+    const groups = new Map<string, Map<string, ComboItem>>();
+    for (const p of scopedPostings()) {
+      for (const pos of p.positions) {
+        const label = pos.group || OTHER_GROUP;
+        if (!groups.has(label)) groups.set(label, new Map());
+        const items = groups.get(label)!;
+        const key = String(pos.title).replace(/\s+/g, ' ').trim().toLowerCase();
+        const item = items.get(key);
+        if (item) item.count++;
+        else items.set(key, { name: String(pos.title).trim(), count: 1 });
+      }
+    }
+    const total = (m: Map<string, ComboItem>) => Array.from(m.values()).reduce((n, i) => n + i.count, 0);
+    return Array.from(groups.entries())
+      .sort(([a, am], [b, bm]) => Number(a === OTHER_GROUP) - Number(b === OTHER_GROUP) || total(bm) - total(am) || a.localeCompare(b, 'th'))
+      .map(([label, m]) => ({
+        label,
+        items: Array.from(m.values()).sort((x, y) => y.count - x.count || x.name.localeCompare(y.name)),
+      }));
+  }
+
+  /** รายการจังหวัด: เฉพาะที่มีประกาศ เรียงจากจำนวนตำแหน่งมากไปน้อย */
+  function provinceOptions(): ComboGroup[] {
+    const counts = new Map<string, number>();
+    for (const p of scopedPostings()) {
+      if (!p.province) continue;
+      counts.set(p.province, (counts.get(p.province) || 0) + p.positions.length);
+    }
+    const items = Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count, keywords: name === 'กรุงเทพมหานคร' ? 'กทม bangkok' : '' }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'th'));
+    return [{ items }];
+  }
+
+  function setupFilterCombo(input: HTMLInputElement, list: HTMLElement, groupsOf: () => ComboGroup[], onChange: () => void) {
+    if (!input || !list || input.dataset.comboReady) return;
+    input.dataset.comboReady = '1';
+    let active = -1;
+    const options = () => Array.from(list.querySelectorAll<HTMLElement>('.cs-combo-option'));
+    const close = () => {
+      list.style.display = 'none';
+      active = -1;
+      input.setAttribute('aria-expanded', 'false');
+    };
+    const pick = (value: string) => {
+      input.value = value;
+      close();
+      onChange();
+    };
+    const render = (showAll: boolean) => {
+      const typed = input.value.trim().toLowerCase();
+      // ตัด "จังหวัด"/"จ." นำหน้า และจุดท้าย (กทม.) ก่อนเทียบกับชื่อ + คำค้นของรายการ
+      const tokens = showAll ? [] : tokensOf(typed.replace(/^(จังหวัด|จ\.)\s*/, '').replace(/\.$/, ''));
+      let html = '';
+      for (const g of groupsOf()) {
+        const items = g.items.filter((i) => {
+          const hay = `${i.name} ${i.keywords || ''} ${g.label || ''}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        });
+        if (!items.length) continue;
+        if (g.label) html += `<div class="cs-combo-group">${esc(g.label)}</div>`;
+        html += items
+          .map((i) => `<div class="cs-combo-option${i.name.toLowerCase() === typed ? ' is-selected' : ''}" role="option" data-value="${esc(i.name)}"><span>${esc(i.name)}</span><span class="cs-combo-count">${i.count} ตำแหน่ง</span></div>`)
+          .join('');
+      }
+      list.innerHTML = html || '<div class="cs-combo-empty">ไม่มีในรายการ — ตารางกรองตามคำที่พิมพ์</div>';
+      list.style.display = 'block';
+      active = -1;
+      input.setAttribute('aria-expanded', 'true');
+      if (showAll) list.querySelector<HTMLElement>('.is-selected')?.scrollIntoView({ block: 'nearest' });
+    };
+    const move = (next: number) => {
+      const opts = options();
+      if (!opts.length) return;
+      active = Math.max(0, Math.min(opts.length - 1, next));
+      opts.forEach((o, i) => o.classList.toggle('is-active', i === active));
+      opts[active].scrollIntoView({ block: 'nearest' });
+    };
+    input.addEventListener('focus', () => render(true));
+    input.addEventListener('click', () => {
+      if (list.style.display !== 'block') render(true);
+    });
+    input.addEventListener('input', () => {
+      render(false);
+      onChange();
+    });
+    input.addEventListener('keydown', (e) => {
+      const open = list.style.display === 'block';
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!open) render(true);
+        move(e.key === 'ArrowDown' ? active + 1 : active - 1);
+      } else if (e.key === 'Enter' && open) {
+        e.preventDefault();
+        const opt = options()[active];
+        if (opt) pick(opt.dataset.value || '');
+        else close();
+      } else if (e.key === 'Escape' && open) {
+        e.stopPropagation();
+        close();
+      }
+    });
+    list.addEventListener('mousedown', (e) => {
+      const opt = (e.target as HTMLElement).closest<HTMLElement>('.cs-combo-option');
+      if (!opt) return;
+      e.preventDefault(); // ไม่ให้ช่องเสียโฟกัสก่อนเลือก
+      pick(opt.dataset.value || '');
+    });
+    input.addEventListener('blur', close);
+  }
+
+  // ---------------------------------------------------------------------
   // ตารางประกาศ (1 แถว = 1 ตำแหน่ง)
   // ---------------------------------------------------------------------
   function rows() {
     const q = String($('coop-student-search')?.value || '').trim().toLowerCase();
-    const onlyOpen = Boolean($('coop-student-only-open')?.checked);
+    const posQ = String($('coop-filter-position')?.value || '').trim();
+    const provQ = provinceQuery($('coop-filter-province')?.value);
     const out: { p: any; pos: any }[] = [];
-    for (const p of postings) {
-      if (onlyOpen && p.status !== 'OPEN') continue;
+    for (const p of scopedPostings()) {
+      if (!provinceMatches(p, provQ)) continue;
       for (const pos of p.positions) {
+        if (posQ && !positionMatches(pos, posQ)) continue;
         if (q) {
           const hay = [p.companyName, p.companyNameEn, p.province, pos.title].join(' ').toLowerCase();
           if (!hay.includes(q)) continue;
@@ -463,10 +616,23 @@
     return out;
   }
 
+  function clearFilters() {
+    for (const id of ['coop-student-search', 'coop-filter-position', 'coop-filter-province']) {
+      const el = $(id);
+      if (el) el.value = '';
+    }
+    render();
+  }
+
   function render() {
     const tbody = $('coop-student-tbody');
     const summary = $('coop-student-summary');
     const list = rows();
+    const clearBtn = $('coop-filter-clear');
+    if (clearBtn) {
+      const any = ['coop-student-search', 'coop-filter-position', 'coop-filter-province'].some((id) => String($(id)?.value || '').trim());
+      clearBtn.style.display = any ? 'inline-block' : 'none';
+    }
     if (summary) {
       const companies = new Set(list.map((r) => r.p.id)).size;
       summary.textContent = postings.length ? `พบ ${list.length} ตำแหน่ง จาก ${companies} บริษัท` : '';
@@ -476,7 +642,7 @@
       return;
     }
     if (list.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding:18px; color:#94A3B8;">ไม่พบประกาศตามเงื่อนไข — ลองเอาติ๊ก "เฉพาะที่เปิดรับ" ออก หรือเปลี่ยนคำค้นหา</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding:18px; color:#94A3B8;">ไม่พบประกาศตามเงื่อนไข — ลองเอาติ๊ก "เฉพาะที่เปิดรับ" ออก หรือกด "ล้างตัวกรอง"</td></tr>';
       return;
     }
     const canPick = !application && apply.canApply;
@@ -485,7 +651,7 @@
           <td>
             <div style="font-weight:700; color:#1E293B;">${esc(p.companyName)}</div>
             ${p.companyNameEn ? `<div style="font-size:11.5px; color:#64748B;">${esc(p.companyNameEn)}</div>` : ''}
-            ${p.status !== 'OPEN' ? `<div style="margin-top:2px;">${statusChip(p)}</div>` : ''}
+            ${p.status !== 'OPEN' ? `<div style="margin-top:2px;">${statusChip(p)}</div>` : deadlineHtml(p)}
           </td>
           <td>${esc(pos.title)}</td>
           <td class="text-center" style="font-weight:700;">${pos.seats ?? '-'}</td>
@@ -532,8 +698,12 @@
     ].join('');
     const canPick = !application && apply.canApply && p.status === 'OPEN';
 
+    // ปิดรับแล้ว → บอกช่องทางถ้าบริษัทยังมีที่ว่าง (เจ้าหน้าที่เปิดรับใหม่ได้)
+    const closedNote = p.status !== 'OPEN'
+      ? `<div style="margin-top:8px; padding:8px 12px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; font-size:12.5px; color:#475569;">ประกาศนี้ปิดรับแล้ว — ถ้าสนใจ ติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน</div>`
+      : '';
     $('coop-detail-body').innerHTML = `
-      <div>${statusChip(p)}</div>
+      <div>${statusChip(p)}</div>${deadlineHtml(p)}${closedNote}
       ${warnings.map((w) => `<div style="margin-top:10px; padding:9px 12px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; font-size:12.5px; color:#92400E;">⚠️ ${esc(w)}</div>`).join('')}
       ${pos ? `<div style="margin-top:12px; padding:12px 14px; background:#F5F7FF; border:1px solid #C7D2FE; border-radius:12px;">
         <div style="font-size:15px; font-weight:800; color:#1E1B4B;">${esc(pos.title)}</div>
@@ -609,6 +779,9 @@
 
   $('coop-student-search')?.addEventListener('input', render);
   $('coop-student-only-open')?.addEventListener('change', render);
+  setupFilterCombo($('coop-filter-position'), $('coop-filter-position-list'), positionOptions, render);
+  setupFilterCombo($('coop-filter-province'), $('coop-filter-province-list'), provinceOptions, render);
+  $('coop-filter-clear')?.addEventListener('click', clearFilters);
   const panel = $('coop-student-tbody').closest('.status-all-panel') || document;
   panel.addEventListener('click', (e: Event) => {
     const target = e.target as HTMLElement;

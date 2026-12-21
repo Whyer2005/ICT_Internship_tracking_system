@@ -4,6 +4,8 @@
 // - รอบเทอม / ช่วงฝึก / วันปิดยื่น ใช้ตามรอบออกฝึกของสาขานิสิต (แท็บ "รอบฝึกงาน & ปลดล็อก") เหมือนฝึกงานปกติ
 //   -> เจ้าหน้าที่ไม่ต้องตั้งในประกาศ (ตัดสินตอนนิสิตสมัคร)
 // - เปิดรับทุกสาขา · GPAX ขั้นต่ำคงที่ 2.00 (แค่เตือน) · ปิดรับรายบริษัทได้ด้วยปุ่ม "ปิดรับ"
+// - "รับสมัครถึงวันที่" ของบริษัท (ไม่บังคับ · SCRUM-177 ยืนยันโดยผู้ใช้ 21 ธ.ค. 2569): เลยวันแล้วปิดรับเอง
+//   สมัครได้ถึงสิ้นวันนั้น (เวลาไทย) · ว่าง = เปิดจนเจ้าหน้าที่กดปิด · บริษัทเปิดรอบใหม่ = แก้วันในประกาศเดิม
 // - นำเข้า Excel: 1 แถว = 1 ตำแหน่ง, แถวที่ชื่อบริษัทเดียวกันรวมเป็น 1 ประกาศ
 // ไฟล์นี้ไม่แตะฐานข้อมูล (ทดสอบได้ใน tests/coopPostings.test.ts)
 // =====================================================================
@@ -21,10 +23,88 @@ export const COOP_STATUS_LABEL: Record<CoopPostingStatus, string> = {
   CLOSED: "ปิดรับแล้ว",
 };
 
-/** OPEN = เปิดรับ | CLOSED = เจ้าหน้าที่กดปิดรับ */
-export function coopPostingStatus(p: { isClosed: boolean }): CoopPostingStatus {
-  return p.isClosed ? "CLOSED" : "OPEN";
+/** ป้าย "ใกล้ปิดรับ" เมื่อเหลือไม่เกินกี่วัน (ยืนยันโดยผู้ใช้ 21 ธ.ค. 2569) */
+export const COOP_CLOSING_SOON_DAYS = 3;
+
+/** วันที่วันนี้ตามเวลาไทย (YYYY-MM-DD) */
+export function bangkokYmd(now: Date = new Date()): string {
+  return new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
+
+function ymdOf(d: Date | string | null | undefined): string {
+  if (!d) return "";
+  if (typeof d === "string") return /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : "";
+  return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+export interface CoopDeadlineInfo {
+  /** YYYY-MM-DD · "" = ไม่มีกำหนด */
+  applyUntil: string;
+  /** เลยวันปิดรับแล้ว */
+  expired: boolean;
+  /** เหลืออีกกี่วัน (0 = วันนี้วันสุดท้าย · ติดลบ = เลยแล้ว · null = ไม่มีกำหนด) */
+  daysLeft: number | null;
+  /** เหลือ 0 – COOP_CLOSING_SOON_DAYS วัน */
+  closingSoon: boolean;
+}
+
+/** วันปิดรับของประกาศ: สมัครได้ถึงสิ้นวันปิดรับ (เวลาไทย) · ไม่มีวัน = เปิดจนเจ้าหน้าที่กดปิด */
+export function coopDeadlineInfo(applyUntil: Date | string | null | undefined, today: string = bangkokYmd()): CoopDeadlineInfo {
+  const ymd = ymdOf(applyUntil);
+  if (!ymd) return { applyUntil: "", expired: false, daysLeft: null, closingSoon: false };
+  const daysLeft = Math.round((Date.parse(ymd) - Date.parse(today)) / 86400000);
+  return { applyUntil: ymd, expired: daysLeft < 0, daysLeft, closingSoon: daysLeft >= 0 && daysLeft <= COOP_CLOSING_SOON_DAYS };
+}
+
+/** OPEN = เปิดรับ | CLOSED = เจ้าหน้าที่กดปิดรับ หรือเลยวันปิดรับแล้ว */
+export function coopPostingStatus(
+  p: { isClosed: boolean; applyUntil?: Date | string | null },
+  today: string = bangkokYmd()
+): CoopPostingStatus {
+  return p.isClosed || coopDeadlineInfo(p.applyUntil, today).expired ? "CLOSED" : "OPEN";
+}
+
+/** ป้ายสถานะ: แยก "หมดเขต" ออกจาก "เจ้าหน้าที่กดปิด" */
+export function coopPostingStatusLabel(
+  p: { isClosed: boolean; applyUntil?: Date | string | null },
+  today: string = bangkokYmd()
+): string {
+  if (p.isClosed) return COOP_STATUS_LABEL.CLOSED;
+  return coopDeadlineInfo(p.applyUntil, today).expired ? "ปิดรับแล้ว (หมดเขต)" : COOP_STATUS_LABEL.OPEN;
+}
+
+/**
+ * วันปิดรับที่กรอกมา -> YYYY-MM-DD (ค.ศ.) | null = ไม่มีกำหนด | "INVALID"
+ * รับ: 2027-01-31 · 31/01/2570 · 31/1/2027 · 31-01-70 (ปี 2 หลัก = พ.ศ.) · เลขวันที่ของ Excel
+ */
+export function parseApplyUntil(raw: unknown): string | null | "INVALID" {
+  if (raw === null || raw === undefined) return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? "INVALID" : checkYmd(raw.getFullYear(), raw.getMonth() + 1, raw.getDate());
+  if (typeof raw === "number") {
+    const d = xlsx.SSF.parse_date_code(raw);
+    return d ? checkYmd(toCE(d.y), d.m, d.d) : "INVALID";
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return checkYmd(toCE(+m[1]), +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/);
+  if (m) return checkYmd(toCE(m[3].length === 2 ? 2500 + +m[3] : +m[3]), +m[2], +m[1]);
+  return "INVALID";
+}
+
+function toCE(year: number): number {
+  return year > 2400 ? year - 543 : year;
+}
+
+function checkYmd(y: number, m: number, d: number): string | "INVALID" {
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return "INVALID";
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCMonth() !== m - 1) return "INVALID"; // เช่น 31/02
+  return date.toISOString().slice(0, 10);
+}
+
+export const APPLY_UNTIL_INVALID_MESSAGE = "วันรับสมัครถึงไม่ถูกต้อง (เช่น 31/01/2570 หรือ 2027-01-31)";
 
 // ---------------------------------------------------------------------
 // ใบสมัครสหกิจ (CoopApplication)
@@ -309,6 +389,8 @@ export interface CoopPostingInput {
   hrContactName: string | null;
   hrPhone: string | null;
   hrEmail: string | null;
+  /** รับสมัครถึงวันที่ YYYY-MM-DD (null = ไม่มีกำหนด) */
+  applyUntil: string | null;
   positions: CoopPositionInput[];
 }
 
@@ -378,6 +460,9 @@ export function validateCoopPostingInput(body: any): { data?: CoopPostingInput; 
   const hrEmail = text(body?.hrEmail, 200);
   if (hrEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(hrEmail)) return { error: "อีเมล HR ไม่ถูกต้อง" };
 
+  const applyUntil = parseApplyUntil(body?.applyUntil);
+  if (applyUntil === "INVALID") return { error: APPLY_UNTIL_INVALID_MESSAGE };
+
   return {
     data: {
       companyName,
@@ -392,6 +477,7 @@ export function validateCoopPostingInput(body: any): { data?: CoopPostingInput; 
       hrContactName: text(body?.hrContactName, 200),
       hrPhone: text(body?.hrPhone, 100),
       hrEmail,
+      applyUntil,
       positions,
     },
   };
@@ -403,7 +489,7 @@ export function validateCoopPostingInput(body: any): { data?: CoopPostingInput; 
 type CoopImportField =
   | "companyName" | "companyNameEn" | "positionTitle" | "seats" | "positionDescription"
   | "benefits" | "qualifications" | "description" | "address" | "province"
-  | "website" | "hrContactName" | "hrPhone" | "hrEmail";
+  | "website" | "hrContactName" | "hrPhone" | "hrEmail" | "applyUntil";
 
 /** หัวคอลัมน์ของไฟล์ตัวอย่าง (ลำดับตามที่แสดงใน Excel) */
 export const COOP_IMPORT_COLUMNS: { field: CoopImportField; header: string; width: number }[] = [
@@ -411,6 +497,7 @@ export const COOP_IMPORT_COLUMNS: { field: CoopImportField; header: string; widt
   { field: "companyNameEn", header: "ชื่อบริษัท (อังกฤษ)", width: 28 },
   { field: "positionTitle", header: "ตำแหน่ง *", width: 26 },
   { field: "seats", header: "จำนวนที่รับ (คน)", width: 12 },
+  { field: "applyUntil", header: "รับสมัครถึง (วว/ดด/ปปปป)", width: 16 },
   { field: "positionDescription", header: "ลักษณะงาน", width: 40 },
   { field: "benefits", header: "สวัสดิการ / เบี้ยเลี้ยง", width: 34 },
   { field: "qualifications", header: "คุณสมบัติเพิ่มเติม", width: 30 },
@@ -427,8 +514,10 @@ export const COOP_IMPORT_COLUMNS: { field: CoopImportField; header: string; widt
 export function detectCoopField(header: string): CoopImportField | null {
   const h = String(header || "").replace(/\s+/g, "").toLowerCase();
   if (!h) return null;
+  // วันปิดรับของบริษัท (SCRUM-177) — เช็กก่อนคอลัมน์ที่เลิกใช้
+  if (/รับสมัครถึง|ปิดรับ|หมดเขต|สิ้นสุดรับสมัคร|applyuntil|deadline/.test(h)) return "applyUntil";
   // คอลัมน์ที่เลิกใช้ (รอบ/วันที่ตามรอบออกฝึก · เปิดรับทุกสาขา · GPAX คงที่ 2.00) -> ไม่นำเข้า
-  if (/รอบ|เทอม|ภาคเรียน|term|semester|ปิดรับ|วันปิด|deadline|วันเริ่ม|เริ่มฝึก|สิ้นสุด|gpax|gpa|เกรด|สาขา|major/.test(h)) return null;
+  if (/รอบ|เทอม|ภาคเรียน|term|semester|วันปิด|วันเริ่ม|เริ่มฝึก|สิ้นสุด|gpax|gpa|เกรด|สาขา|major/.test(h)) return null;
   if (/อีเมล|อีเมล์|email|e-mail/.test(h)) return "hrEmail";
   if (/โทร|เบอร์|phone|^tel/.test(h)) return "hrPhone";
   if (/ผู้ติดต่อ|ผู้ประสานงาน|contact|^hr/.test(h)) return "hrContactName";
@@ -456,7 +545,8 @@ function readWorkbook(buffer: Buffer): xlsx.WorkBook {
   const isOle = buffer.length >= 4 && buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
   if (isZip || isOle) return xlsx.read(buffer, { type: "buffer" });
   // CSV: ถอดรหัสเป็น UTF-8 เอง (xlsx อ่าน CSV ที่ไม่มี BOM เป็น latin1 ภาษาไทยจะเพี้ยน)
-  return xlsx.read(buffer.toString("utf8").replace(/^﻿/, ""), { type: "string" });
+  // raw = ไม่แปลงข้อความเป็นตัวเลข/วันที่เอง (กัน "01/02/2570" ถูกอ่านแบบเดือน/วัน และเบอร์โทรเสียเลข 0 นำหน้า)
+  return xlsx.read(buffer.toString("utf8").replace(/^﻿/, ""), { type: "string", raw: true });
 }
 
 /** อ่านแผ่นงานแรก -> แถวดิบ (ข้ามแถวว่างทั้งแถว) */
@@ -539,6 +629,8 @@ export function buildCoopImportPlan(
     const province = provinceOf(c.province);
     if (province.error) { fail(province.error); continue; }
     const hrEmail = text(c.hrEmail, 200);
+    const applyUntil = parseApplyUntil(c.applyUntil);
+    if (applyUntil === "INVALID") { fail(APPLY_UNTIL_INVALID_MESSAGE); continue; }
 
     const key = coopPostingKey(companyName);
     let group = groups.get(key);
@@ -553,7 +645,7 @@ export function buildCoopImportPlan(
           companyName, companyNameEn: null, masterCompanyId: null,
           description: null, qualifications: null, benefits: null,
           address: null, province: null, website: null,
-          hrContactName: null, hrPhone: null, hrEmail: null, positions: [],
+          hrContactName: null, hrPhone: null, hrEmail: null, applyUntil: null, positions: [],
         },
         positions: [],
       };
@@ -571,6 +663,7 @@ export function buildCoopImportPlan(
     d.hrContactName ??= text(c.hrContactName, 200);
     d.hrPhone ??= text(c.hrPhone, 100);
     d.hrEmail ??= hrEmail;
+    d.applyUntil ??= applyUntil;
 
     const titleKey = normalizePositionTitle(title);
     if (group.positions.some((p) => normalizePositionTitle(p.title) === titleKey)) {
@@ -606,7 +699,7 @@ export function buildCoopImportTemplate(): Buffer {
   };
   const rows = [
     header,
-    row({ ...company1, positionTitle: "Full-Stack Developer", seats: 3, positionDescription: "พัฒนาเว็บแอปพลิเคชันด้วย React / Node.js", qualifications: "มีพื้นฐาน JavaScript" }),
+    row({ ...company1, applyUntil: "31/01/2570", positionTitle: "Full-Stack Developer", seats: 3, positionDescription: "พัฒนาเว็บแอปพลิเคชันด้วย React / Node.js", qualifications: "มีพื้นฐาน JavaScript" }),
     row({ companyName: company1.companyName, positionTitle: "QA / Software Tester", seats: 2, positionDescription: "เขียน Test case และทดสอบระบบ" }),
     row({
       companyName: "บริษัท แผนที่ตัวอย่าง จำกัด", positionTitle: "GIS Specialist / GIS Developer", seats: 1,

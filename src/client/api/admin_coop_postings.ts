@@ -43,6 +43,19 @@
       <span class="material-icons" style="font-size:14px;">${st.icon}</span>${esc(p.statusLabel)}</span>`;
   }
 
+  /** วันที่ YYYY-MM-DD -> "31 ม.ค. 70" */
+  const shortDate = (ymd: string) =>
+    ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '';
+
+  // วันปิดรับของบริษัท (SCRUM-177): "รับถึง …" ใต้ป้ายสถานะ + "ใกล้ปิดรับ" เมื่อเหลือ ≤ 3 วัน
+  function deadlineHtml(p: any): string {
+    if (!p.applyUntil) return '';
+    const soon = p.closingSoon
+      ? `<div style="margin-top:3px;"><span style="background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:999px; padding:1px 7px; font-size:10.5px; font-weight:700; white-space:nowrap;">ใกล้ปิดรับ · ${p.daysLeft === 0 ? 'วันนี้วันสุดท้าย' : `เหลือ ${p.daysLeft} วัน`}</span></div>`
+      : '';
+    return `<div style="font-size:11px; color:${p.expired ? '#B91C1C' : '#64748B'}; margin-top:4px; white-space:nowrap;">รับถึง ${esc(shortDate(p.applyUntil))}</div>${soon}`;
+  }
+
   // ---------------------------------------------------------------------
   // ช่องเลือกแบบพิมพ์ค้นหาได้ (ใช้กับจังหวัด และตำแหน่งงาน) — แบบเดียวกับช่องตำแหน่งในหน้าเลือกสถานประกอบการ
   // คลิก/โฟกัส = เห็นทั้งหมด · พิมพ์ = กรอง (ชื่อ + คำค้น + ชื่อกลุ่ม) · ↑↓ + Enter เลือก · Esc ปิด
@@ -213,7 +226,8 @@
     const positions = p.positions
       .map((x: any, i: number) => `<div style="display:flex; gap:4px; font-size:12.5px; line-height:1.5;"><span style="flex:0 0 auto; min-width:20px; color:#64748B; font-variant-numeric:tabular-nums;">${i + 1}.</span><span style="min-width:0;">${esc(x.title)} <span style="color:#64748B;">· ${x.seats ? `${x.seats} คน` : 'ไม่ระบุจำนวน'}</span></span></div>`)
       .join('');
-    const closeBtn = p.isClosed
+    // หมดเขตแล้ว = แสดงปุ่มเปิดรับอีกครั้ง (ถามวันรับสมัครถึงใหม่)
+    const closeBtn = p.isClosed || p.expired
       ? `<button type="button" onclick="window.toggleCoopPostingClosed(${p.id}, false)" title="เปิดรับสมัครอีกครั้ง" style="${iconBtn('#059669')}"><span class="material-icons" style="font-size:18px;">lock_open</span></button>`
       : `<button type="button" onclick="window.toggleCoopPostingClosed(${p.id}, true)" title="ปิดรับสมัครก่อนกำหนด" style="${iconBtn('#B45309')}"><span class="material-icons" style="font-size:18px;">lock</span></button>`;
     return `<tr style="${p.status === 'OPEN' ? '' : 'background:#F8FAFC;'}">
@@ -223,7 +237,7 @@
         ${p.province ? `<div style="font-size:11.5px; color:#475569; margin-top:2px;"><span class="material-icons" style="font-size:13px; vertical-align:-2px;">place</span> ${esc(p.province)}</div>` : ''}
       </td>
       <td>${positions}<div style="font-size:11.5px; color:#475569; margin-top:2px;">${p.positions.length} ตำแหน่ง · รวม ${p.totalSeats || '-'} คน${p.applicationCount ? ` · <strong style="color:#4338CA;">สมัครแล้ว ${p.applicationCount} ใบ</strong>` : ''}</div></td>
-      <td class="text-center">${statusBadge(p)}</td>
+      <td class="text-center">${statusBadge(p)}${deadlineHtml(p)}</td>
       <td class="text-center" style="white-space:nowrap;">
         <button type="button" onclick="window.openCoopPostingModal(${p.id})" title="แก้ไขประกาศ" style="${iconBtn('#4338CA')}"><span class="material-icons" style="font-size:18px;">edit</span></button>
         ${closeBtn}
@@ -239,6 +253,21 @@
   w.toggleCoopPostingClosed = async function (id: number, closed: boolean) {
     const p = postings.find((x) => x.id === id);
     if (!p) return;
+    // หมดเขตแล้ว (SCRUM-177) → เปิดรับอีกครั้งต้องระบุวันรับสมัครถึงใหม่ (เว้นว่าง = ไม่มีกำหนด)
+    if (!closed && p.expired) {
+      const next = prompt(
+        `ประกาศ "${p.companyName}" หมดเขตรับสมัครแล้ว (รับถึง ${shortDate(p.applyUntil)})\n\n` +
+          'ระบุวันรับสมัครถึงใหม่ เช่น 31/01/2570\n(เว้นว่าง = เปิดรับจนกว่าจะกดปิดรับ)',
+        ''
+      );
+      if (next === null) return;
+      const data = await sendJson(`${API}/${id}/close`, 'POST', { closed: false, applyUntil: next.trim() });
+      if (data.success) {
+        alert('✅ ' + data.message);
+        await w.loadCoopPostings();
+      }
+      return;
+    }
     const msg = closed
       ? `ปิดรับสมัครประกาศ "${p.companyName}" หรือไม่?\n\nนิสิตยังเห็นประกาศในตาราง แต่จะขึ้นว่า "ปิดรับแล้ว"`
       : `เปิดรับสมัครประกาศ "${p.companyName}" อีกครั้งหรือไม่?`;
@@ -358,6 +387,7 @@
     setVal('cp-description', p?.description);
     setVal('cp-benefits', p?.benefits);
     setVal('cp-qualifications', p?.qualifications);
+    setVal('cp-apply-until', p?.applyUntil);
     setVal('cp-hr-name', p?.hrContactName);
     setVal('cp-hr-phone', p?.hrPhone);
     setVal('cp-hr-email', p?.hrEmail);
@@ -414,6 +444,7 @@
       description: val('cp-description'),
       benefits: val('cp-benefits'),
       qualifications: val('cp-qualifications'),
+      applyUntil: val('cp-apply-until'),
       hrContactName: val('cp-hr-name'),
       hrPhone: val('cp-hr-phone'),
       hrEmail: val('cp-hr-email'),
@@ -498,7 +529,7 @@
       const groups = (data.groups || [])
         .map((g: any) => `<tr>
           <td>${ACTION_BADGE[g.action] || ''}</td>
-          <td><div style="font-weight:700;">${esc(g.companyName)}</div><div style="font-size:11px; color:#94A3B8;">แถว ${g.rowNumbers.join(', ')}</div></td>
+          <td><div style="font-weight:700;">${esc(g.companyName)}</div><div style="font-size:11px; color:#94A3B8;">แถว ${g.rowNumbers.join(', ')}${g.applyUntil ? ` · รับถึง ${esc(shortDate(g.applyUntil))}` : ''}</div></td>
           <td>${g.positions.map((p: any) => `<div style="font-size:12px;">${ACTION_BADGE[p.action] || ''} ${esc(p.title)} <span style="color:#64748B;">· ${p.seats ? `${p.seats} คน` : 'ไม่ระบุ'}</span></div>`).join('')}</td>
         </tr>`)
         .join('');
