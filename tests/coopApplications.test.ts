@@ -81,14 +81,14 @@ describe("ขั้นเอกสารหลังผ่านการคั�
     assert.equal(d.dispatchLetterAt, null);
   });
 
-  test("แนบไฟล์ไปที่ขั้นที่ตั้ง", () => {
-    const d = coopDocStepUpdate({}, "REQUEST_LETTER", now, { url: "https://x/req.pdf", name: "req.pdf" });
-    assert.equal(d.requestLetterUrl, "https://x/req.pdf");
-    assert.equal(d.requestLetterName, "req.pdf");
+  test("ตั้งขั้นไม่แตะไฟล์ (เลิกแนบไฟล์แล้ว · SCRUM-174)", () => {
+    const d = coopDocStepUpdate({}, "REQUEST_LETTER", now);
     assert.equal(d.requestLetterAt, now);
+    assert.equal("requestLetterUrl" in d, false);
+    assert.equal("requestLetterName" in d, false);
   });
 
-  test("ย้อนขั้น: ล้างวันที่และไฟล์ของขั้นที่เลยมา", () => {
+  test("ย้อนขั้น: ล้างเฉพาะวันที่ของขั้นที่เลยมา · ไฟล์เดิมคงไว้", () => {
     const cur = {
       requestLetterAt: earlier, requestLetterUrl: "u1", requestLetterName: "n1",
       acceptanceFormAt: earlier, acceptanceFormUrl: "u2", acceptanceFormName: "n2",
@@ -97,11 +97,20 @@ describe("ขั้นเอกสารหลังผ่านการคั�
     const d = coopDocStepUpdate(cur, "REQUEST_LETTER", now);
     assert.equal("requestLetterUrl" in d, false); // ขั้นที่ยังอยู่ไม่ถูกแตะ
     assert.equal(d.acceptanceFormAt, null);
-    assert.equal(d.acceptanceFormUrl, null);
-    assert.equal(d.dispatchLetterName, null);
+    assert.equal("acceptanceFormUrl" in d, false); // ไฟล์เดิมไม่ถูกล้าง
+    assert.equal("dispatchLetterName" in d, false);
     const none = coopDocStepUpdate(cur, "NONE", now);
     assert.equal(none.requestLetterAt, null);
-    assert.equal(none.requestLetterUrl, null);
+    assert.equal("requestLetterUrl" in none, false);
+  });
+
+  test("ย้อนขั้นแล้วนิสิตไม่เห็นไฟล์ของขั้นที่ยังไม่ถึง · เลื่อนกลับมาไฟล์เดิมกลับมา", () => {
+    const cur = { docStep: "REQUEST_LETTER", requestLetterAt: earlier, acceptanceFormUrl: "u2", acceptanceFormName: "n2" };
+    const v = coopDocStepsView(cur);
+    assert.deepEqual(v.map((x) => x.done), [true, false, false]); // หน้านิสิตแสดงไฟล์เฉพาะขั้นที่ done
+    const again = coopDocStepsView({ ...cur, ...coopDocStepUpdate(cur, "ACCEPTANCE_FORM", now) });
+    assert.equal(again[1].done, true);
+    assert.equal(again[1].url, "u2");
   });
 
   test("มุมมองขั้นเอกสาร: done ตามขั้นปัจจุบัน + ไฟล์", () => {

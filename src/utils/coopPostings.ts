@@ -230,7 +230,8 @@ export function coopProgress(apps: Array<{ status: string; docStep?: string | nu
 }
 
 // ---------------------------------------------------------------------
-// ขั้นเอกสารหลังผ่านการคัดเลือก (เจ้าหน้าที่ออกเอกสารเอง — ระบบแสดงขั้น + ไฟล์แนบให้นิสิตดู)
+// ขั้นเอกสารหลังผ่านการคัดเลือก (เจ้าหน้าที่ออกเอกสารเอง — ระบบแสดงขั้นให้นิสิตดู)
+// เลิกแนบไฟล์ตั้งแต่ 21 ธ.ค. 2569 (SCRUM-174) — ไฟล์ที่แนบไว้ก่อนหน้ายังเปิดดูได้
 // ---------------------------------------------------------------------
 export type CoopDocStep = "NONE" | "REQUEST_LETTER" | "ACCEPTANCE_FORM" | "DISPATCH_LETTER";
 
@@ -255,17 +256,12 @@ export function isCoopDocStep(v: unknown): v is CoopDocStep {
 }
 
 /**
- * ข้อมูลที่ต้องบันทึกเมื่อเจ้าหน้าที่ตั้งขั้นเอกสาร
+ * ข้อมูลที่ต้องบันทึกเมื่อเจ้าหน้าที่ตั้งขั้นเอกสาร (ไม่มีไฟล์แนบแล้ว · SCRUM-174)
  * - ขั้นที่ถึงแล้วแต่ยังไม่มีวันที่ -> ใส่วันที่ตอนนี้ (กดข้ามขั้นได้)
- * - ย้อนขั้น -> ล้างวันที่และไฟล์ของขั้นที่เลยมา (กันนิสิตเห็นเอกสารที่ยังไม่ออกจริง)
- * - file = ไฟล์แนบของขั้นที่ตั้ง (ไม่ส่ง = คงไฟล์เดิม)
+ * - ย้อนขั้น -> ล้างเฉพาะวันที่ของขั้นที่เลยมา · ไฟล์เดิมคงไว้ (แนบใหม่ไม่ได้แล้ว ลบไปจะหายถาวร)
+ *   นิสิตเห็นไฟล์เฉพาะขั้นที่ถึงแล้ว (coopDocStepsView done) — เลื่อนขั้นกลับมาไฟล์ก็กลับมา
  */
-export function coopDocStepUpdate(
-  current: Record<string, unknown>,
-  target: CoopDocStep,
-  now: Date,
-  file?: { url: string; name: string } | null
-): Record<string, unknown> {
+export function coopDocStepUpdate(current: Record<string, unknown>, target: CoopDocStep, now: Date): Record<string, unknown> {
   const data: Record<string, unknown> = { docStep: target };
   const targetIdx = COOP_DOC_STEPS.indexOf(target);
   (Object.keys(COOP_DOC_STEP_FIELDS) as Array<Exclude<CoopDocStep, "NONE">>).forEach((step) => {
@@ -274,15 +270,8 @@ export function coopDocStepUpdate(
       if (!current[f.at]) data[f.at] = now;
     } else {
       data[f.at] = null;
-      data[f.url] = null;
-      data[f.name] = null;
     }
   });
-  if (file && target !== "NONE") {
-    const f = COOP_DOC_STEP_FIELDS[target];
-    data[f.url] = file.url;
-    data[f.name] = file.name;
-  }
   return data;
 }
 

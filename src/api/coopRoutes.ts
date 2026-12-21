@@ -503,17 +503,14 @@ adminCoopRouter.post("/super-admin/coop-applications/status", requireStaffOnly, 
   }
 });
 
-// ขั้นเอกสารหลังผ่านการคัดเลือก: multipart { step } + file? (PDF/JPG/PNG ≤ 10 MB แนบกับขั้นที่ตั้ง)
-const docStepUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: COOP_FILE_MAX_BYTES } });
+// ขั้นเอกสารหลังผ่านการคัดเลือก: multipart { step } — เลิกแนบไฟล์แล้ว (SCRUM-174 · ส่งไฟล์มา = ปฏิเสธ)
+const docStepForm = multer({ storage: multer.memoryStorage(), limits: { files: 0 } });
 adminCoopRouter.post(
   "/super-admin/coop-applications/:id/doc-step",
   requireStaffOnly,
   (req: Request, res: Response, next: NextFunction) => {
-    docStepUpload.single("file")(req, res, (err: any) => {
-      if (err) {
-        const msg = err?.code === "LIMIT_FILE_SIZE" ? "ไฟล์ใหญ่เกิน 10 MB" : "อัปโหลดไฟล์ไม่สำเร็จ";
-        return res.status(400).json({ success: false, message: msg });
-      }
+    docStepForm.none()(req, res, (err: any) => {
+      if (err) return res.status(400).json({ success: false, message: "ขั้นเอกสารไม่รับไฟล์แนบแล้ว — เลือกขั้นอย่างเดียว" });
       next();
     });
   },
@@ -527,29 +524,19 @@ adminCoopRouter.post(
       if (app.status !== "ACCEPTED") {
         return res.status(400).json({ success: false, message: "ตั้งขั้นเอกสารได้เฉพาะใบสมัครที่ผ่านการคัดเลือกแล้ว" });
       }
-      const file = req.file;
-      if (file && step === "NONE") return res.status(400).json({ success: false, message: "เลือกขั้นเอกสารก่อนแนบไฟล์" });
-      const fileErr = coopFileError(file, "ไฟล์แนบ");
-      if (fileErr) return res.status(400).json({ success: false, message: fileErr });
-
-      let uploaded: { url: string; name: string } | null = null;
-      if (file) {
-        const name = utf8Name(file.originalname);
-        uploaded = { url: await uploadToCloudinary(file.buffer, name, "coop_documents"), name };
-      }
       const actor = String(req.session.user?.username || req.session.user?.email || "Staff");
-      const data = coopDocStepUpdate(app as unknown as Record<string, unknown>, step, new Date(), uploaded);
+      const data = coopDocStepUpdate(app as unknown as Record<string, unknown>, step, new Date());
       const updated = await prisma.coopApplication.update({
         where: { id },
         data: { ...data, docStepUpdatedBy: actor } as any,
       });
       if (step !== "NONE" && step !== app.docStep) {
         await notifyStudents([app.studentId], coopPayload(app.id, `COOP_DOC_${step}`, `สหกิจ ${app.companyName}: ${COOP_DOC_STEP_LABEL[step]}`,
-          uploaded ? "มีไฟล์เอกสารแนบ ดาวน์โหลดได้ที่หน้าจัดการข้อมูลฝึกงาน" : "ดูความคืบหน้าได้ที่หน้าจัดการข้อมูลฝึกงาน"));
+          "ดูความคืบหน้าได้ที่หน้าจัดการข้อมูลฝึกงาน"));
       }
       res.json({
         success: true,
-        message: `ตั้งขั้นเอกสารเป็น "${COOP_DOC_STEP_LABEL[step]}" แล้ว` + (uploaded ? ` (แนบ ${COOP_DOC_STEP_FIELDS[step as Exclude<typeof step, "NONE">].fileLabel})` : ""),
+        message: `ตั้งขั้นเอกสารเป็น "${COOP_DOC_STEP_LABEL[step]}" แล้ว`,
         docStep: updated.docStep,
         docSteps: coopDocStepsView(updated),
       });

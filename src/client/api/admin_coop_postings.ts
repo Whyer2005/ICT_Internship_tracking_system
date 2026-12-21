@@ -10,6 +10,72 @@
   let applications: any[] = [];
   let coopMinGpax = 2;
   const selectedApps = new Set<number>();
+
+  // ---------------------------------------------------------------------
+  // ย่อ/ขยายการ์ด + แบ่งหน้า (แบบเดียวกับหน้าฐานข้อมูลบริษัท): ขยาย = หน้าละ 10 · ย่อ = หน้าละ 3
+  // เปลี่ยนคำค้น/ตัวกรอง = กลับหน้า 1
+  // ---------------------------------------------------------------------
+  type SectionKey = 'postings' | 'apps';
+  const PAGE_SIZE_EXPANDED = 10;
+  const PAGE_SIZE_COLLAPSED = 3;
+  const SECTION_LABEL: Record<SectionKey, string> = { postings: 'รายการประกาศ', apps: 'รายการใบสมัคร' };
+  const sections: Record<SectionKey, { expanded: boolean; page: number; filterKey: string }> = {
+    postings: { expanded: true, page: 1, filterKey: '' },
+    apps: { expanded: true, page: 1, filterKey: '' },
+  };
+
+  function pageSlice<T>(key: SectionKey, list: T[], filterKey: string): { items: T[]; start: number; size: number; totalPages: number } {
+    const sec = sections[key];
+    if (sec.filterKey !== filterKey) {
+      sec.filterKey = filterKey;
+      sec.page = 1;
+    }
+    const size = sec.expanded ? PAGE_SIZE_EXPANDED : PAGE_SIZE_COLLAPSED;
+    const totalPages = Math.max(1, Math.ceil(list.length / size));
+    sec.page = Math.max(1, Math.min(sec.page, totalPages));
+    const start = (sec.page - 1) * size;
+    return { items: list.slice(start, start + size), start, size, totalPages };
+  }
+
+  function renderPager(key: SectionKey, shownFrom: number, pageSize: number, totalPages: number, filtered: number, all: number) {
+    const el = $(`coop-${key}-pagination`);
+    if (!el) return;
+    if (!filtered) {
+      el.innerHTML = '';
+      return;
+    }
+    const sec = sections[key];
+    const btn = (dir: 'previous' | 'next', label: string, disabled: boolean) =>
+      `<button type="button" data-page-direction="${dir}" ${disabled ? 'disabled' : ''}
+        style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${disabled ? 'not-allowed' : 'pointer'}; opacity:${disabled ? '.5' : '1'};">${label}</button>`;
+    el.innerHTML = `<span>แสดง ${shownFrom + 1}-${Math.min(shownFrom + pageSize, filtered)} จาก ${filtered} รายการ${filtered !== all ? ` (ทั้งหมด ${all})` : ''}</span>
+      ${filtered > pageSize ? btn('previous', 'ก่อนหน้า', sec.page <= 1) + btn('next', 'ถัดไป', sec.page >= totalPages) : ''}`;
+    (el as HTMLElement).querySelectorAll<HTMLButtonElement>('[data-page-direction]').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (b.disabled) return;
+        sec.page += b.dataset.pageDirection === 'next' ? 1 : -1;
+        key === 'postings' ? w.renderCoopPostings() : w.renderCoopApplications();
+      });
+    });
+  }
+
+  w.toggleCoopSection = function (key: SectionKey, event?: Event) {
+    event?.stopPropagation();
+    const sec = sections[key];
+    if (!sec) return;
+    sec.expanded = !sec.expanded;
+    sec.page = 1;
+    const label = `${sec.expanded ? 'ย่อ' : 'ขยาย'}${SECTION_LABEL[key]}`;
+    const button = $(`coop-${key}-toggle`);
+    if (button) {
+      button.setAttribute('aria-expanded', String(sec.expanded));
+      button.setAttribute('aria-label', label);
+      button.title = label;
+    }
+    const icon = $(`coop-${key}-toggle-icon`);
+    if (icon) icon.style.transform = sec.expanded ? 'rotate(180deg)' : 'rotate(0deg)';
+    key === 'postings' ? w.renderCoopPostings() : w.renderCoopApplications();
+  };
   let editingId: number | null = null;
   let masterCompanies: any[] | null = null;
 
@@ -210,6 +276,8 @@
       return hay.includes(q);
     });
 
+    const page = pageSlice('postings', list, `${q}|${status}`);
+    renderPager('postings', page.start, page.size, page.totalPages, list.length, postings.length);
     if (postings.length === 0) {
       tbody.innerHTML = `<tr><td colspan="4" class="text-center py-6 text-gray-400">ยังไม่มีประกาศ — กด "เพิ่มประกาศ" หรือ "นำเข้าประกาศ (Excel)"</td></tr>`;
       return;
@@ -218,7 +286,7 @@
       tbody.innerHTML = `<tr><td colspan="4" class="text-center py-6 text-gray-400">ไม่พบประกาศตามเงื่อนไขที่เลือก</td></tr>`;
       return;
     }
-    tbody.innerHTML = list.map(rowHtml).join('');
+    tbody.innerHTML = page.items.map(rowHtml).join('');
   };
 
   function rowHtml(p: any): string {
@@ -665,16 +733,23 @@
     });
   }
 
+  /** ใบสมัครในหน้าที่แสดงอยู่ (ติ๊ก "เลือกทั้งหมด" = เลือกเฉพาะหน้านี้ · ที่เลือกไว้หน้าอื่นยังอยู่) */
+  let visibleApps: any[] = [];
+
   w.renderCoopApplications = function () {
     const tbody = $('coop-apps-tbody');
     if (!tbody) return;
     const list = filteredApps();
+    const filterKey = ['coop-app-search', 'coop-app-status', 'coop-app-posting'].map((id) => String($(id)?.value ?? '')).join('|');
+    const page = pageSlice('apps', list, filterKey);
+    visibleApps = page.items;
+    renderPager('apps', page.start, page.size, page.totalPages, list.length, applications.length);
     if (!applications.length) {
       tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-gray-400">ยังไม่มีนิสิตสมัครสหกิจ</td></tr>';
     } else if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-gray-400">ไม่พบใบสมัครตามเงื่อนไขที่เลือก</td></tr>';
     } else {
-      tbody.innerHTML = list.map(appRowHtml).join('');
+      tbody.innerHTML = page.items.map(appRowHtml).join('');
     }
     updateAppSelectionUi();
   };
@@ -740,7 +815,7 @@
     if (count) count.textContent = String(selectedApps.size);
     const all = $('coop-app-select-all');
     if (all) {
-      const selectable = filteredApps().filter((a) => !isFinalApp(a.status));
+      const selectable = visibleApps.filter((a) => !isFinalApp(a.status));
       const n = selectable.filter((a) => selectedApps.has(a.id)).length;
       all.checked = selectable.length > 0 && n === selectable.length;
       all.indeterminate = n > 0 && n < selectable.length;
@@ -754,7 +829,7 @@
   };
 
   w.toggleAllCoopApps = function (checked: boolean) {
-    filteredApps().filter((a) => !isFinalApp(a.status)).forEach((a) => (checked ? selectedApps.add(a.id) : selectedApps.delete(a.id)));
+    visibleApps.filter((a) => !isFinalApp(a.status)).forEach((a) => (checked ? selectedApps.add(a.id) : selectedApps.delete(a.id)));
     w.renderCoopApplications();
   };
 
@@ -836,9 +911,7 @@
         <select id="coop-docstep-select" class="input-field" style="margin:0 0 10px; width:100%; font-size:13px;">
           ${DOC_STEP_ORDER.map((k) => `<option value="${k}" ${k === suggested ? 'selected' : ''}>${esc(DOC_STEP_SHORT[k])}${k === (a.docStep || 'NONE') ? ' (ขั้นปัจจุบัน)' : ''}</option>`).join('')}
         </select>
-        <label style="display:block; font-weight:700; font-size:12.5px; margin-bottom:4px;" for="coop-docstep-file">แนบไฟล์ของขั้นนี้ (ไม่บังคับ)</label>
-        <input type="file" id="coop-docstep-file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" style="font-size:12.5px; width:100%;" />
-        <div style="font-size:11.5px; color:#64748B; margin-top:4px; line-height:1.6;">PDF / JPG / PNG ไม่เกิน 10 MB · นิสิตเปิดดูไฟล์ได้ในแท็บสหกิจ · ย้อนขั้น = ล้างวันที่และไฟล์ของขั้นที่เลยมา</div>
+        <div style="font-size:11.5px; color:#64748B; line-height:1.6;">นิสิตเห็นขั้นเอกสารในแท็บสหกิจ (เจ้าหน้าที่ออกเอกสารเอง ไม่ต้องแนบไฟล์) · ย้อนขั้น = ล้างวันที่ของขั้นที่เลยมา ไฟล์ที่เคยแนบไว้ยังอยู่</div>
         <div id="coop-docstep-error" role="alert" style="display:none; margin-top:10px; padding:8px 10px; background:#FEF2F2; border:1px solid #FCA5A5; border-radius:8px; color:#991B1B; font-size:12.5px;"></div>
       </div>
       <div style="padding:12px 18px; border-top:1px solid #E2E8F0; display:flex; justify-content:flex-end; gap:8px;">
@@ -858,17 +931,13 @@
     };
     $('coop-docstep-save').addEventListener('click', async () => {
       const step = $('coop-docstep-select').value;
-      const file = ($('coop-docstep-file') as HTMLInputElement).files?.[0];
-      if (file && step === 'NONE') return showErr('เลือกขั้นเอกสารก่อนแนบไฟล์');
-      if (file && file.size > 10 * 1024 * 1024) return showErr('ไฟล์ใหญ่เกิน 10 MB');
-      if (DOC_STEP_ORDER.indexOf(step) < cur && !confirm('ย้อนขั้นเอกสาร — วันที่และไฟล์ของขั้นที่เลยมาจะถูกล้าง ยืนยันหรือไม่?')) return;
+      if (DOC_STEP_ORDER.indexOf(step) < cur && !confirm('ย้อนขั้นเอกสาร — วันที่ของขั้นที่เลยมาจะถูกล้าง (ไฟล์ที่เคยแนบไว้ยังอยู่) ยืนยันหรือไม่?')) return;
       const btn = $('coop-docstep-save') as HTMLButtonElement;
       btn.disabled = true;
       showErr('');
       try {
         const fd = new FormData();
         fd.append('step', step);
-        if (file) fd.append('file', file);
         const res = await fetch(`/api/admin/super-admin/coop-applications/${id}/doc-step`, { method: 'POST', body: fd });
         const data = await res.json().catch(() => ({ success: false, message: `HTTP ${res.status}` }));
         if (!data.success) {

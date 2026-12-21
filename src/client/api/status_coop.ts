@@ -103,7 +103,7 @@
       SENT_TO_COMPANY: 'คณะส่งเอกสารของคุณให้บริษัทแล้ว — รอบริษัทพิจารณา (อาจมีการติดต่อนัดสัมภาษณ์)',
       ACCEPTED: 'ยินดีด้วย! คุณผ่านการคัดเลือก — คณะจะดำเนินการหนังสือขอความอนุเคราะห์ แบบตอบรับ และหนังสือส่งตัวให้',
     };
-    // ขั้นเอกสารหลังผ่าน (เจ้าหน้าที่เลื่อนขั้น + แนบไฟล์ได้)
+    // ขั้นเอกสารหลังผ่าน (เจ้าหน้าที่เลื่อนขั้น · เลิกแนบไฟล์แล้ว แต่ไฟล์ที่เคยแนบยังเปิดได้ · SCRUM-174)
     const docStepsHtml = a.status === 'ACCEPTED' && Array.isArray(a.docSteps)
       ? `<div style="margin-top:10px; padding:10px 12px; border:1px solid #E2E8F0; border-radius:12px; background:#F8FAFC;">
           <div style="font-size:12.5px; font-weight:800; color:#1E293B; margin-bottom:6px;">เอกสารจากคณะ</div>

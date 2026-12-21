@@ -2355,6 +2355,14 @@ ${majorOptionsHtml("                    ")}
             <button type="button" onclick="window.openCoopPostingModal()" style="background:#FFFFFF; color:#1E1B4B; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">add</span> เพิ่มประกาศ
             </button>
+            <!-- ย่อ/ขยาย แบบเดียวกับหน้าฐานข้อมูลบริษัท: ขยาย = หน้าละ 10 · ย่อ = หน้าละ 3 (admin_coop_postings.js) -->
+            <button type="button" id="coop-postings-toggle"
+              onclick="window.toggleCoopSection('postings', event)"
+              aria-expanded="true" aria-controls="coop-postings-tbody"
+              aria-label="ย่อรายการประกาศ" title="ย่อรายการประกาศ"
+              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#1E3A8A; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
+              <span id="coop-postings-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
+            </button>
           </div>
         </div>
         <div class="card-body">
@@ -2381,6 +2389,7 @@ ${majorOptionsHtml("                    ")}
               </tbody>
             </table>
           </div>
+          <div id="coop-postings-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
         </div>
       </section>
 
@@ -2388,10 +2397,17 @@ ${majorOptionsHtml("                    ")}
       <section class="card" id="coop-applications-card">
         <div class="card-header" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span class="material-icons header-icon">assignment_ind</span>
-          <div style="min-width:0;">
+          <div style="min-width:0; flex:1;">
             <h2 class="card-title" style="margin:0;">ใบสมัครสหกิจศึกษา</h2>
-            <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">ดาวน์โหลด PDF รวม (Resume → Transcript → Portfolio) ส่งให้บริษัท แล้วเปลี่ยนสถานะเพื่อแจ้งนิสิต · ผ่านแล้วกด "เอกสารหลังผ่าน" เพื่อเลื่อนขั้นหนังสือ/แนบไฟล์ · ไม่ผ่าน/ยกเลิก = เก็บเข้าประวัติ นิสิตสมัครที่อื่นหรือไปฝึกงานได้</p>
+            <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">ดาวน์โหลด PDF รวม (Resume → Transcript → Portfolio) ส่งให้บริษัท แล้วเปลี่ยนสถานะเพื่อแจ้งนิสิต · ผ่านแล้วกด "เอกสารหลังผ่าน" เพื่อเลื่อนขั้นหนังสือ · ไม่ผ่าน/ยกเลิก = เก็บเข้าประวัติ นิสิตสมัครที่อื่นหรือไปฝึกงานได้</p>
           </div>
+          <button type="button" id="coop-apps-toggle"
+              onclick="window.toggleCoopSection('apps', event)"
+              aria-expanded="true" aria-controls="coop-apps-tbody"
+              aria-label="ย่อรายการใบสมัคร" title="ย่อรายการใบสมัคร"
+              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#1E3A8A; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
+              <span id="coop-apps-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
+            </button>
         </div>
         <div class="card-body">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
@@ -2437,6 +2453,7 @@ ${majorOptionsHtml("                    ")}
               </tbody>
             </table>
           </div>
+          <div id="coop-apps-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
         </div>
       </section>
     </div>
