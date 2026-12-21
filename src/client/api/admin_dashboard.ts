@@ -1427,7 +1427,20 @@ if (searchInput) {
 }
 
 // Year filter event
+// จำตัวกรองชั้นปีที่เลือกล่าสุดไว้ในเบราว์เซอร์ (อาจารย์ที่ดูรุ่นฝึกงานไม่ต้องเลือกใหม่ทุกครั้ง · ประชุม 15 ธ.ค. 2569)
+const YEAR_FILTER_STORAGE_KEY = 'ict.yearFilter.admin';
+function savedYearFilter(): string | null {
+  try { return localStorage.getItem(YEAR_FILTER_STORAGE_KEY); } catch { return null; }
+}
+function saveYearFilter(value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(YEAR_FILTER_STORAGE_KEY);
+    else localStorage.setItem(YEAR_FILTER_STORAGE_KEY, value);
+  } catch { /* เบราว์เซอร์ปิด localStorage — ใช้ค่าเริ่มต้นตามเดิม */ }
+}
+
 window.onYearFilterChange = function() {
+  saveYearFilter((document.getElementById('year-filter') as HTMLSelectElement | null)?.value ?? '');
   clearSearchBox();
   currentPage = 1;
   loadStudents();
@@ -1592,8 +1605,12 @@ async function populateYearFilter(apiUrl) {
     // ครั้งถัดไป (เช่น realtime refresh) คงค่าที่ผู้ใช้เลือกไว้
     if (!yearFilterInitialized) {
       yearFilterInitialized = true;
+      // ค่าที่เลือกล่าสุด (ยังมีในรายการ) > ปี 3 ปัจจุบัน
+      const saved = savedYearFilter();
+      const selectable = [...years, ...closedYears.map(g => `AY:${g.year}`)];
       const defaultPrefix = getDefaultYearPrefix();
-      if (years.includes(defaultPrefix)) currentVal = defaultPrefix;
+      if (saved !== null && (saved === '' || selectable.includes(saved))) currentVal = saved;
+      else if (years.includes(defaultPrefix)) currentVal = defaultPrefix;
     }
     const validValues = [...years, ...closedYears.map(g => `AY:${g.year}`)];
     select.innerHTML = '';
@@ -1876,6 +1893,7 @@ function updateFilterUI() {
 // Clear ALL filters
 window.clearAllFilters = function() {
   currentPage = 1;
+  saveYearFilter(null);
   ['status-filter', 'advisor-filter', 'skill-filter', 'program-filter', 'year-filter', 'phase-filter'].forEach(id => {
     const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
     if (el) {

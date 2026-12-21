@@ -209,8 +209,9 @@
   };
 
   function rowHtml(p: any): string {
+    // เลขลำดับ + เยื้องแบบแขวน: ชื่อตำแหน่งที่ยาวจนขึ้นบรรทัดใหม่จะตรงกับตัวหนังสือ ไม่ไปอยู่ใต้ตัวเลข (SCRUM-178)
     const positions = p.positions
-      .map((x: any) => `<div style="font-size:12.5px; line-height:1.5;">• ${esc(x.title)} <span style="color:#64748B;">· ${x.seats ? `${x.seats} คน` : 'ไม่ระบุจำนวน'}</span></div>`)
+      .map((x: any, i: number) => `<div style="display:flex; gap:4px; font-size:12.5px; line-height:1.5;"><span style="flex:0 0 auto; min-width:20px; color:#64748B; font-variant-numeric:tabular-nums;">${i + 1}.</span><span style="min-width:0;">${esc(x.title)} <span style="color:#64748B;">· ${x.seats ? `${x.seats} คน` : 'ไม่ระบุจำนวน'}</span></span></div>`)
       .join('');
     const closeBtn = p.isClosed
       ? `<button type="button" onclick="window.toggleCoopPostingClosed(${p.id}, false)" title="เปิดรับสมัครอีกครั้ง" style="${iconBtn('#059669')}"><span class="material-icons" style="font-size:18px;">lock_open</span></button>`
@@ -221,7 +222,7 @@
         ${p.companyNameEn ? `<div style="font-size:11.5px; color:#64748B;">${esc(p.companyNameEn)}</div>` : ''}
         ${p.province ? `<div style="font-size:11.5px; color:#475569; margin-top:2px;"><span class="material-icons" style="font-size:13px; vertical-align:-2px;">place</span> ${esc(p.province)}</div>` : ''}
       </td>
-      <td>${positions}<div style="font-size:11.5px; color:#475569; margin-top:2px;">รวม ${p.totalSeats || '-'} คน${p.applicationCount ? ` · <strong style="color:#4338CA;">สมัครแล้ว ${p.applicationCount} ใบ</strong>` : ''}</div></td>
+      <td>${positions}<div style="font-size:11.5px; color:#475569; margin-top:2px;">${p.positions.length} ตำแหน่ง · รวม ${p.totalSeats || '-'} คน${p.applicationCount ? ` · <strong style="color:#4338CA;">สมัครแล้ว ${p.applicationCount} ใบ</strong>` : ''}</div></td>
       <td class="text-center">${statusBadge(p)}</td>
       <td class="text-center" style="white-space:nowrap;">
         <button type="button" onclick="window.openCoopPostingModal(${p.id})" title="แก้ไขประกาศ" style="${iconBtn('#4338CA')}"><span class="material-icons" style="font-size:18px;">edit</span></button>

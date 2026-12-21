@@ -540,7 +540,7 @@
         <div style="font-size:12.5px; color:#475569; margin-top:2px;">รับ ${pos.seats ? `${pos.seats} คน` : '(ไม่ระบุจำนวน)'}</div>
         ${pos.description ? `<div style="font-size:13px; color:#1E293B; margin-top:6px; white-space:pre-line;">${esc(pos.description)}</div>` : ''}
       </div>` : ''}
-      ${others.length ? section('ตำแหน่งอื่นของบริษัทนี้', others.map((x: any) => `<div>• ${esc(x.title)} <span style="color:#64748B;">· ${x.seats ? `${x.seats} คน` : 'ไม่ระบุ'}</span></div>`).join('')) : ''}
+      ${others.length ? section('ตำแหน่งอื่นของบริษัทนี้', others.map((x: any, i: number) => `<div style="display:flex; gap:4px;"><span style="flex:0 0 auto; min-width:20px; color:#64748B; font-variant-numeric:tabular-nums;">${i + 1}.</span><span style="min-width:0;">${esc(x.title)} <span style="color:#64748B;">· ${x.seats ? `${x.seats} คน` : 'ไม่ระบุ'}</span></span></div>`).join('')) : ''}
       ${section('คุณสมบัติ', qualifications)}
       ${section('สวัสดิการ', multiline(p.benefits))}
       ${section('รอบและช่วงเวลาฝึก', roundInfo)}
