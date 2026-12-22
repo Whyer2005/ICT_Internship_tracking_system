@@ -2,7 +2,12 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   activeChecklistCompanies,
+  activeInternshipCompanies,
+  approvedCoopPostingIds,
   chosenCompanyId,
+  focusInternshipCompany,
+  normalizeProgramType,
+  pausedInternshipCompanyIds,
   companyInfoFor,
   needsCompanyChoice,
   placementIsFor,
@@ -70,5 +75,47 @@ describe("chosenCompanyId", () => {
     assert.equal(chosenCompanyId({ "7": { companyId: 1, chosenAt: "" } }, 7, [B]), null);
     assert.equal(chosenCompanyId({ "7": { companyId: 3, chosenAt: "" } }, 7, [C]), null);
     assert.equal(chosenCompanyId(undefined, 7, [A]), null);
+  });
+});
+
+describe("ยื่นจริงได้ที่เดียว + พักไว้ + Checklist สหกิจ (SCRUM-161/173)", () => {
+  const D = { id: 4, name: "บริษัท ดี จำกัด", checklistStatus: "APPROVED" };
+  const COOP1 = { id: 10, name: "บริษัท สหกิจ จำกัด", checklistStatus: "APPROVED", programType: "COOP", coopPostingId: 77 };
+  const COOP2 = { id: 11, name: "บริษัท สหกิจสอง จำกัด", checklistStatus: "PENDING", programType: "COOP", coopPostingId: 78 };
+
+  test("ประเภท: ค่าอื่น/ว่าง = ฝึกงาน", () => {
+    assert.equal(normalizeProgramType("coop"), "COOP");
+    assert.equal(normalizeProgramType(undefined), "INTERNSHIP");
+    assert.equal(normalizeProgramType("xyz"), "INTERNSHIP");
+  });
+
+  test("Checklist สหกิจไม่นับเป็นบริษัทฝึกงาน (แก้จุดแปลก 1 ใบ/2 ใบ)", () => {
+    assert.deepEqual(activeInternshipCompanies([A, COOP1]).map((c) => c.id), [1]);
+    assert.equal(needsCompanyChoice([A, COOP1]), false); // ฝึกงานแห่งเดียว + สหกิจ → ไม่ต้องเลือก
+    assert.equal(focusInternshipCompany([A, COOP1])?.id, 1);
+    assert.equal(focusInternshipCompany([COOP1]), null); // มีแต่สหกิจ → ไม่มีบริษัทฝึกงาน
+  });
+
+  test("หลายบริษัท: ยังไม่เลือก = ต้องเลือก · เลือกแล้ว = บริษัทที่เลือก และบริษัทอื่นพักไว้", () => {
+    assert.equal(needsCompanyChoice([A, B, D]), true);
+    assert.equal(focusInternshipCompany([A, B, D]), null);
+    assert.equal(needsCompanyChoice([A, B, D], 4), false);
+    assert.equal(focusInternshipCompany([A, B, D], 4)?.id, 4);
+    assert.deepEqual(pausedInternshipCompanyIds([A, B, D, COOP1], 4), [1, 2]);
+    assert.deepEqual(pausedInternshipCompanyIds([A, B, D], null), []); // ยังไม่เลือก = ไม่มีบริษัทพักไว้
+  });
+
+  test("บริษัทที่เลือกถูกเอาออก (บริษัทปฏิเสธ) → กลับไปเลือกจากบริษัทที่พักไว้", () => {
+    assert.equal(needsCompanyChoice([A, B], 4), true); // 4 ไม่อยู่แล้ว
+    assert.equal(focusInternshipCompany([A], 4)?.id, 1); // เหลือแห่งเดียว = แห่งนั้น
+  });
+
+  test("เลือกยื่นจริงได้เฉพาะ Checklist ฝึกงาน", () => {
+    assert.equal(chosenCompanyId({ "7": { companyId: 10, chosenAt: "" } }, 7, [A, COOP1]), null);
+  });
+
+  test("ประกาศที่สมัครได้ = Checklist สหกิจที่อนุมัติแล้ว", () => {
+    assert.deepEqual(approvedCoopPostingIds([A, COOP1, COOP2]), [77]);
+    assert.deepEqual(approvedCoopPostingIds([{ ...COOP1, checklistStatus: "REJECTED" }]), []);
   });
 });

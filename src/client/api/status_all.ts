@@ -1360,7 +1360,7 @@ let currentChecklistPlacement = null;
 let currentChecklistWindowPeriod = null; // { internStartDate, internEndDate } ของรอบออกฝึกที่ผูกไว้
 let currentStudentAdvisor = null;
 // ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท (src/utils/multiCompany.ts)
-let currentCompanyMeta = { needsChoice: false, chosenId: null, canAdd: true, blockReason: '', max: 5 };
+let currentCompanyMeta: any = { needsChoice: false, chosenId: null, pausedIds: [], canChoose: true, chooseBlock: '', canAdd: true, blockReason: '' };
 let cklSelectedCompanyId = null; // บริษัทที่เลือกดูใน dropdown (null = ค่าเริ่มต้น)
 
 async function loadCompanies() {
@@ -1376,9 +1376,12 @@ async function loadCompanies() {
       currentCompanyMeta = {
         needsChoice: Boolean(data.needsCompanyChoice),
         chosenId: data.chosenCompanyId || null,
+        // บริษัทฝึกงานที่พักไว้ (เลือกยื่นจริงบริษัทอื่นอยู่ · SCRUM-161)
+        pausedIds: Array.isArray(data.pausedCompanyIds) ? data.pausedCompanyIds : [],
+        canChoose: data.canChooseCompany !== false,
+        chooseBlock: data.chooseCompanyBlockReason || '',
         canAdd: data.canAddCompany !== false,
         blockReason: data.addCompanyBlockReason || '',
-        max: data.maxActiveCompanies || 5,
       };
     }
     renderChecklistCards();
@@ -1552,12 +1555,20 @@ function renderChecklistCurrentCard() {
   const p = currentChecklistPlacement;
   const info = c.info || (p && (!p.companyNameTh || p.companyNameTh === c.name) ? p : {});
   const isChosen = currentCompanyMeta.chosenId === c.id;
-  const canChoose = currentCompanyMeta.needsChoice && c.checklistStatus === 'APPROVED';
-  const activeCount = list.filter((x) => x.checklistStatus !== 'REJECTED').length;
-  const tagText = isChosen
+  const isCoop = c.programType === 'COOP';
+  const isPaused = (currentCompanyMeta.pausedIds || []).includes(c.id);
+  // เลือก/เปลี่ยนบริษัทฝึกงานที่ยื่นจริง: อนุมัติแล้ว + ยังไม่ออกหนังสือ + ไม่มีใบสมัครสหกิจค้าง (server ส่ง canChoose มา)
+  const canChoose = !isCoop && !isChosen && c.checklistStatus === 'APPROVED' && currentCompanyMeta.canChoose
+    && (currentCompanyMeta.needsChoice || isPaused);
+  const activeCount = list.filter((x) => x.checklistStatus !== 'REJECTED' && x.programType !== 'COOP').length;
+  const tagText = isCoop
+    ? 'Checklist สหกิจศึกษา'
+    : isChosen
     ? 'บริษัทที่เลือกยื่นจริง'
+    : isPaused
+    ? 'พักไว้ (เลือกยื่นจริงบริษัทอื่นอยู่)'
     : currentCompanyMeta.needsChoice
-    ? `ยื่น Checklist ${activeCount} บริษัท · รอเลือกบริษัทที่ยื่นจริง`
+    ? `ยื่น Checklist ฝึกงาน ${activeCount} บริษัท · รอเลือกบริษัทที่ยื่นจริง`
     : 'บริษัทปัจจุบันที่กำลังยื่น';
   const advisorName = currentStudentAdvisor?.name || '';
   const statusKey = CKL_STATUS[c.checklistStatus] ? c.checklistStatus : 'PENDING';
@@ -1589,7 +1600,7 @@ function renderChecklistCurrentCard() {
     ${currentCompanyMeta.needsChoice ? `
     <div class="ckl-choice-note">
       <span class="material-icons" aria-hidden="true">how_to_reg</span>
-      <span>คุณยื่น Checklist ไว้ ${activeCount} บริษัท — เมื่ออาจารย์ที่ปรึกษาอนุมัติแล้ว ให้กด <strong>"เลือกบริษัทนี้ยื่นจริง"</strong> 1 แห่งเพื่อไปขั้นขอหนังสือขอความอนุเคราะห์ (บริษัทอื่นจะถูกปิดคำขอและย้ายไปประวัติ)</span>
+      <span>คุณยื่น Checklist ฝึกงานไว้ ${activeCount} บริษัท — เมื่ออาจารย์ที่ปรึกษาอนุมัติแล้ว ให้กด <strong>"เลือกบริษัทนี้ยื่นจริง"</strong> 1 แห่งเพื่อไปขั้นขอหนังสือขอความอนุเคราะห์ (บริษัทอื่นจะพักไว้ — ถ้าบริษัทที่ยื่นปฏิเสธ กลับมาเลือกได้)</span>
     </div>` : ''}
     <div class="ckl-head">
       ${cklLogo(c.name)}
@@ -1643,7 +1654,8 @@ function renderChecklistCurrentCard() {
       <div class="ckl-foot-actions">
         <a class="ckl-btn ckl-btn-text" href="/checklist?companyId=${c.id}">ดูรายละเอียดคำขอ</a>
         ${isPending ? `<a class="ckl-btn ckl-btn-outline" href="/checklist?companyId=${c.id}"><span class="material-icons">edit_square</span>แก้ไขข้อมูล</a>` : ''}
-        ${canChoose ? `<button type="button" class="ckl-btn ckl-btn-choose" onclick="chooseChecklistCompany(${c.id})"><span class="material-icons">task_alt</span>เลือกบริษัทนี้ยื่นจริง</button>` : ''}
+        ${canChoose ? `<button type="button" class="ckl-btn ckl-btn-choose" onclick="chooseChecklistCompany(${c.id})"><span class="material-icons">task_alt</span>${isPaused ? 'เปลี่ยนมายื่นบริษัทนี้แทน' : 'เลือกบริษัทนี้ยื่นจริง'}</button>` : ''}
+        ${isCoop && c.checklistStatus === 'APPROVED' ? `<a class="ckl-btn ckl-btn-choose" href="/status-all?tab=coop"><span class="material-icons">school</span>ไปสมัครที่แท็บสหกิจศึกษา</a>` : ''}
       </div>
     </div>`;
 }
@@ -1775,7 +1787,9 @@ function cklCompanyPickerHtml(list, shown) {
   if (list.length < 2) return '';
   const opts = list.map((c) => {
     const st = CKL_STATUS[c.checklistStatus] || CKL_STATUS.PENDING;
-    const mark = currentCompanyMeta.chosenId === c.id ? ' ★ ยื่นจริง' : '';
+    const mark = (c.programType === 'COOP' ? ' · สหกิจ' : '')
+      + (currentCompanyMeta.chosenId === c.id ? ' ★ ยื่นจริง' : '')
+      + ((currentCompanyMeta.pausedIds || []).includes(c.id) ? ' · พักไว้' : '');
     return `<option value="${c.id}"${c.id === shown.id ? ' selected' : ''}>${escapeStudentHtml(c.name)} — ${st.text}${mark}</option>`;
   }).join('');
   return `
@@ -1794,10 +1808,10 @@ window.selectChecklistCompany = function (id) {
 window.chooseChecklistCompany = async function (id) {
   const comp = (currentCompaniesData || []).find((c) => c.id === id);
   if (!comp) return;
-  const others = (currentCompaniesData || []).filter((c) => c.id !== id);
+  const others = (currentCompaniesData || []).filter((c) => c.id !== id && c.checklistStatus !== 'REJECTED' && c.programType !== 'COOP');
   const msg = `ยืนยันเลือก "${comp.name}" เป็นบริษัทที่ยื่นจริง?\n\n`
-    + (others.length ? `คำขอ Checklist ของบริษัทอื่น ${others.length} แห่งจะถูกปิดและย้ายไปประวัติ (ย้อนกลับไม่ได้)\n` : '')
-    + 'จากนั้นเจ้าหน้าที่จะออกหนังสือขอความอนุเคราะห์ให้บริษัทนี้';
+    + (others.length ? `Checklist บริษัทอื่น ${others.length} แห่งจะพักไว้ (ไม่ถูกลบ) — ถ้าบริษัทนี้ปฏิเสธ กลับมาเลือกบริษัทที่พักไว้ได้\n` : '')
+    + 'เปลี่ยนบริษัทที่ยื่นจริงได้จนกว่าเจ้าหน้าที่จะออกหนังสือขอความอนุเคราะห์';
   if (!confirm(msg)) return;
   try {
     const res = await fetch(`/api/student/companies/${id}/choose`, { method: 'POST' });
@@ -1822,7 +1836,7 @@ function syncChecklistAddButton() {
   btn.setAttribute('href', hasCompanies && currentCompanyMeta.canAdd ? '/checklist?new=1' : '/checklist');
   btn.title = hasCompanies
     ? currentCompanyMeta.canAdd
-      ? `ยื่น Checklist บริษัทเพิ่ม (พร้อมกันได้ไม่เกิน ${currentCompanyMeta.max} บริษัท)`
+      ? 'ยื่น Checklist บริษัทเพิ่ม (ไม่จำกัดจำนวน · ยื่นจริงได้ทีละ 1 ที่)'
       : currentCompanyMeta.blockReason
     : '';
   btn.onclick = hasCompanies && !currentCompanyMeta.canAdd
@@ -2967,7 +2981,8 @@ function checkPlacementUnlock() {
 
   // สถานะ Checklist / การยื่น (ส่งต่อให้ sidebar)
   // ยื่นหลายบริษัทแต่ยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นถัดไป
-  const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED') && !currentCompanyMeta.needsChoice;
+  // นับเฉพาะ Checklist ฝึกงาน (Checklist สหกิจเดินต่อในแท็บสหกิจ · SCRUM-173)
+  const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED' && c.programType !== 'COOP') && !currentCompanyMeta.needsChoice;
   const isInterviewPassed = currentSubmissionsData.some(
     comp => getSubmissionStatus(comp) === 'INTERVIEW_PASSED'
   );

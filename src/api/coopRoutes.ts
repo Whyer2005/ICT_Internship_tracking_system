@@ -20,7 +20,7 @@ import {
   ymd,
 } from "../utils/internshipWindows";
 import { uploadToCloudinary } from "../utils/cloudinary";
-import { activeChecklistCompanies, needsCompanyChoice } from "../utils/multiCompany";
+import { activeCoopCompanies, approvedCoopPostingIds, chosenCompanyId, focusInternshipCompany } from "../utils/multiCompany";
 import { curriculumGate } from "../utils/curriculumCheckDb";
 import { sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
@@ -603,7 +603,7 @@ async function getStudentCoopContext(userId: number) {
     include: {
       cv: true,
       trainingRecords: { select: { skillType: true, hours: true, status: true } },
-      companies: { select: { id: true, name: true, checklistStatus: true } },
+      companies: { select: { id: true, name: true, checklistStatus: true, programType: true, coopPostingId: true } },
       coopApplications: { orderBy: { createdAt: "desc" }, include: { window: { select: { term: true, termType: true } } } },
     },
   });
@@ -615,9 +615,17 @@ async function getStudentCoopContext(userId: number) {
 
   const active = student.coopApplications.find((a) => isActiveCoopApplication(a.status)) || null;
   const history = student.coopApplications.filter((a) => !isActiveCoopApplication(a.status));
-  // เลือกได้ทางเดียว: ล็อกสหกิจเมื่อยื่นสถานประกอบการ "จริง" แล้ว = เหลือบริษัท (รอผล/อนุมัติ) แห่งเดียว
-  // ยื่น Checklist ไว้หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง -> ยังสมัครสหกิจได้ (BR-30)
-  const internshipCompany = needsCompanyChoice(student.companies) ? null : activeChecklistCompanies(student.companies)[0] || null;
+  // เลือกได้ทางเดียว: ล็อกสหกิจเมื่อ "ยื่นจริง" ฝั่งฝึกงานแล้ว = กดเลือกบริษัทที่ยื่นจริง หรือออกหนังสือขอความอนุเคราะห์แล้ว
+  // (เดิมนับจำนวน Checklist: 1 ใบ = ล็อก / 2 ใบ = ไม่ล็อก — แก้ตาม SCRUM-173 ผู้ใช้ 22 ธ.ค. 2569)
+  const coopState = loadSuperAdminState();
+  const chosenInternshipId = chosenCompanyId(coopState.companyChoiceByStudent, student.id, student.companies);
+  const internshipCompany = chosenInternshipId
+    ? focusInternshipCompany(student.companies, chosenInternshipId)
+    : coopState.docWorkflowMap[String(student.id)]?.requestLetterIssued
+    ? focusInternshipCompany(student.companies, null)
+    : null;
+  // สหกิจต้องผ่าน Checklist ก่อน: สมัครได้เฉพาะประกาศที่ Checklist สหกิจของนิสิตอาจารย์อนุมัติแล้ว (SCRUM-173)
+  const approvedPostingIds = approvedCoopPostingIds(student.companies);
 
   const reasons: string[] = [];
   if (student.isDropped) reasons.push("คุณถูกดรอปจากรายวิชา — ติดต่อเจ้าหน้าที่");
@@ -627,6 +635,14 @@ async function getStudentCoopContext(userId: number) {
   }
   if (active) reasons.push("คุณมีใบสมัครสหกิจอยู่แล้ว (สมัครได้ทีละ 1 ที่)");
   if (internshipCompany) reasons.push(`คุณเลือกฝึกงานแล้ว (ยื่นสถานประกอบการ "${internshipCompany.name}") — เลือกได้ทางเดียว`);
+  if (!active && !approvedPostingIds.length) {
+    const pendingCoop = activeCoopCompanies(student.companies).length > 0;
+    reasons.push(
+      pendingCoop
+        ? "Checklist สหกิจของคุณยังรออาจารย์ที่ปรึกษาตรวจ — อนุมัติแล้วจึงสมัครได้"
+        : "ยังไม่มี Checklist สหกิจ — ยื่น Checklist ประเภท \"สหกิจศึกษา\" (เลือกบริษัทจากประกาศ) ที่หน้าสถานประกอบการ แล้วรออาจารย์ที่ปรึกษาอนุมัติ"
+    );
+  }
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
   if (!student.cv?.fileUrl) reasons.push("ยังไม่ได้อัปโหลด Resume (CV)");
   // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → สมัครสหกิจไม่ได้ (SCRUM-159)
@@ -641,7 +657,7 @@ async function getStudentCoopContext(userId: number) {
     reasons.push(next ? `รอบ ${windowDisplayLabel(next)} ของสาขาคุณยังไม่ถึงวันเปิดยื่น` : "สาขาของคุณยังไม่เปิดรอบออกฝึก (รอเจ้าหน้าที่ปลดล็อก)");
   }
 
-  return { student, active, history, internshipCompany, openWindows, elig, reasons, canApply: reasons.length === 0 };
+  return { student, active, history, internshipCompany, approvedPostingIds, openWindows, elig, reasons, canApply: reasons.length === 0 };
 }
 
 function serializeApplication(a: any) {
@@ -703,10 +719,12 @@ studentCoopRouter.get("/coop-postings", async (req: Request, res: Response) => {
             canApply: ctx.canApply,
             reasons: ctx.reasons,
             chosenInternship: Boolean(ctx.internshipCompany),
+            // ประกาศที่สมัครได้ (Checklist สหกิจผ่านแล้ว)
+            approvedPostingIds: ctx.approvedPostingIds,
             cv: ctx.student.cv?.fileUrl ? { url: ctx.student.cv.fileUrl, name: ctx.student.cv.fileName || "Resume (CV)" } : null,
             windows: ctx.openWindows.map((w) => ({ id: w.id, label: windowDisplayLabel(w) })),
           }
-        : { canApply: false, reasons: ["กรุณากรอกข้อมูลส่วนตัวนิสิตก่อน"], chosenInternship: false, cv: null, windows: [] },
+        : { canApply: false, reasons: ["กรุณากรอกข้อมูลส่วนตัวนิสิตก่อน"], chosenInternship: false, approvedPostingIds: [], cv: null, windows: [] },
       application: ctx?.active ? serializeApplication(ctx.active) : null,
       history: (ctx?.history || []).map(serializeApplication),
       postings: sortPostings(postings.map((p) => serializePublic(p))),
@@ -744,6 +762,12 @@ studentCoopRouter.post(
         ? await prisma.coopPosition.findUnique({ where: { id: positionId }, include: { posting: true } })
         : null;
       if (!position) return res.status(400).json({ success: false, message: "กรุณาเลือกบริษัทและตำแหน่ง" });
+      if (!ctx.approvedPostingIds.includes(position.postingId)) {
+        return res.status(400).json({
+          success: false,
+          message: `ยังสมัคร "${position.posting.companyName}" ไม่ได้ — ต้องมี Checklist สหกิจของบริษัทนี้ที่อาจารย์ที่ปรึกษาอนุมัติแล้ว`,
+        });
+      }
       if (coopPostingStatus(position.posting) !== "OPEN") {
         const until = coopDeadlineInfo(position.posting.applyUntil);
         return res.status(400).json({

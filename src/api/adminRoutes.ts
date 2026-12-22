@@ -113,7 +113,8 @@ import {
   notInterningBlockedReason,
   systemStatusText,
 } from "../utils/notInterning";
-import { needsCompanyChoice } from "../utils/multiCompany";
+import { chosenCompanyId, focusInternshipCompany, needsCompanyChoice } from "../utils/multiCompany";
+import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -3047,14 +3048,14 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     };
     const documentQueue = allStudents.map((s) => {
       const cat = categorizeStudent(s);
-      const activeCompany =
-        (s.companies || []).find((c) => c.checklistStatus === "APPROVED") ||
-        (s.companies || [])[0] ||
-        null;
+      // บริษัทฝึกงานที่ดำเนินการอยู่ = เลือกยื่นจริง / มีแห่งเดียว (บริษัทที่พักไว้และ Checklist สหกิจไม่เข้าคิวหนังสือ · SCRUM-161/173)
+      const chosenId = chosenCompanyId(state.companyChoiceByStudent, s.id, s.companies);
+      const focusCompany = focusInternshipCompany(s.companies, chosenId);
+      const activeCompany = focusCompany;
 
       // ใช้ชื่อจาก Checklist ที่ที่ปรึกษาอนุมัติเป็นหลัก (ชุดเดียวกับที่ซิงก์เข้า Master Data)
       // ไม่ใช้ชื่อจาก Placement ที่ถูกปฏิเสธไปแล้ว
-      const approvedCompany = (s.companies || []).find((c) => c.checklistStatus === "APPROVED");
+      const approvedCompany = focusCompany && focusCompany.checklistStatus === "APPROVED" ? focusCompany : undefined;
       const usablePlacementName =
         s.placement && s.placement.status !== "REJECTED" ? s.placement.companyNameTh : "";
       const companyName =
@@ -3068,7 +3069,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       const inMasterData = Boolean(masterRec && masterRec.status !== "PENDING_REVIEW");
       const position = s.placement?.position || "นิสิตฝึกงาน / สหกิจศึกษา";
       // ยื่น Checklist หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังออกหนังสือไม่ได้ (src/utils/multiCompany.ts)
-      const awaitingCompanyChoice = needsCompanyChoice(s.companies);
+      const awaitingCompanyChoice = needsCompanyChoice(s.companies, chosenId);
       const checklistStatus = awaitingCompanyChoice ? "AWAITING_CHOICE" : activeCompany?.checklistStatus || "NONE";
       const wfKey = String(s.id);
       const wf = state.docWorkflowMap[wfKey] || {
@@ -4487,13 +4488,16 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
 
     // ตรวจสอบว่านิสิตทุกคนต้องผ่านการอนุมัติ Checklist จากอาจารย์ที่ปรึกษาก่อน (SCRUM-71)
     for (const s of students) {
-      if (needsCompanyChoice(s.companies)) {
+      const chosenForLetter = chosenCompanyId(state.companyChoiceByStudent, s.id, s.companies);
+      if (needsCompanyChoice(s.companies, chosenForLetter)) {
         return res.status(400).json({
           success: false,
           message: `นิสิต ${s.nameTh} (${s.studentCode}) ยื่น Checklist หลายบริษัทและยังไม่ได้เลือกบริษัทที่ยื่นจริง`,
         });
       }
-      const activeComp = s.companies?.find((c) => c.checklistStatus === "APPROVED");
+      // บริษัทที่ยื่นจริง (ไม่ใช่บริษัทที่พักไว้ / Checklist สหกิจ) ต้องอนุมัติแล้ว
+      const focusForLetter = focusInternshipCompany(s.companies, chosenForLetter);
+      const activeComp = focusForLetter && focusForLetter.checklistStatus === "APPROVED" ? focusForLetter : undefined;
       if (!activeComp && !s.placement?.companyNameTh) {
         return res.status(400).json({
           success: false,
@@ -4507,7 +4511,7 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       const compName =
         companyName ||
         s.placement?.companyNameTh ||
-        s.companies?.[0]?.name ||
+        focusInternshipCompany(s.companies, chosenCompanyId(state.companyChoiceByStudent, s.id, s.companies))?.name ||
         "สถานประกอบการ";
       const existingWf = state.docWorkflowMap[wfKey];
 
@@ -4644,8 +4648,8 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
     }
 
     const wfKey = String(student.id);
-    const activeComp =
-      student.companies.find((c) => c.checklistStatus === "APPROVED") || student.companies[0];
+    // บริษัทที่ยื่นจริง (บริษัทที่พักไว้ไม่ถูกแตะ · SCRUM-161)
+    const activeComp = focusInternshipCompany(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies));
     const companyName =
       student.placement?.companyNameTh || activeComp?.name || "สถานประกอบการ";
     const position = student.placement?.position || "นิสิตฝึกงาน / สหกิจศึกษา";
@@ -4758,10 +4762,17 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
         dispatchLetterIssued: false,
         isLocked: false,
       };
+      // เหลือบริษัทฝึกงานที่พักไว้แห่งเดียว → ดำเนินการบริษัทนั้นต่อ · หลายแห่ง → รอนิสิตเลือกยื่นจริง (SCRUM-161)
+      const refocus = await refocusAfterInternshipCompanyRemoved(state, student, student.placement?.id);
+      const nextStep = refocus.next
+        ? `ระบบย้ายไปดำเนินการ "${refocus.next}" (บริษัทที่พักไว้) ต่อ`
+        : refocus.pausedCount > 1
+        ? `เลือกบริษัทที่พักไว้ ${refocus.pausedCount} แห่งเพื่อยื่นจริง หรือยื่น Checklist บริษัทใหม่`
+        : "กรุณายื่น Checklist บริษัทแห่งใหม่";
 
       saveSuperAdminState(state);
       await notifyStudents([student.id], docWorkflowPayload(student.id, "COMPANY_REJECTED", `${companyName} ปฏิเสธการรับเข้าฝึกงาน`,
-        withNote("ระบบเก็บเข้าประวัติแล้ว กรุณายื่น Checklist บริษัทแห่งใหม่", note), "HIGH"));
+        withNote(`ระบบเก็บเข้าประวัติแล้ว ${nextStep}`, note), "HIGH"));
       await notifyAdvisorsOfStudents([student.id], (st) =>
         studentEventPayload(st, { type: "COMPANY_REJECTED", category: "document", priority: "HIGH", entityType: "DocWorkflow", title: `${companyName} ปฏิเสธ ${st.nameTh}`, message: "นิสิตต้องยื่นบริษัทใหม่" })
       );
@@ -4906,8 +4917,9 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
 
     for (const s of students) {
       const wfKey = String(s.id);
+      const dispatchFocus = focusInternshipCompany(s.companies, chosenCompanyId(state.companyChoiceByStudent, s.id, s.companies));
       const compName =
-        s.placement?.companyNameTh || s.companies?.[0]?.name || "สถานประกอบการ";
+        s.placement?.companyNameTh || dispatchFocus?.name || "สถานประกอบการ";
       const existingWf = state.docWorkflowMap[wfKey];
 
       state.docWorkflowMap[wfKey] = {
@@ -4945,7 +4957,7 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
         await prisma.internshipPlacement.create({
           data: {
             studentId: s.id,
-            companyId: s.companies?.[0]?.id || null,
+            companyId: dispatchFocus?.id || null,
             companyNameTh: compName,
             position: "นิสิตฝึกงาน / สหกิจศึกษา",
             status: "APPROVED",

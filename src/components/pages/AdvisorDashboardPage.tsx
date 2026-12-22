@@ -388,6 +388,12 @@ ${trainingRulesDataScript()}
                 <span class="material-icons" aria-hidden="true">search</span>
                 <input type="search" id="adv-q-search" class="input-field" placeholder="ค้นหารหัสนิสิต หรือชื่อ" oninput="renderAdvisorQueue()" aria-label="ค้นหานิสิตในคิวตรวจ" />
               </label>
+              <!-- คิว Checklist: กรองประเภท ฝึกงาน / สหกิจ (SCRUM-173) — แสดงเฉพาะคิว Checklist -->
+              <select id="adv-q-ptype" class="input-field" onchange="renderAdvisorQueue()" aria-label="กรองประเภท Checklist" style="display:none; width:auto; margin:0; padding-right:32px !important;">
+                <option value="">ทุกประเภท</option>
+                <option value="INTERNSHIP">ฝึกงาน</option>
+                <option value="COOP">สหกิจศึกษา</option>
+              </select>
             </div>
             <p class="rq-intro" id="adv-q-intro"></p>
             <div class="rq-toast" id="adv-q-toast" role="status"></div>

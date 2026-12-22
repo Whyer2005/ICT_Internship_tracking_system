@@ -70,15 +70,21 @@ import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, traini
 import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 import {
+  CHECKLIST_PROGRAM_LABEL,
   CompanyInfo,
-  MAX_ACTIVE_CHECKLIST_COMPANIES,
   activeChecklistCompanies,
+  activeInternshipCompanies,
   chosenCompanyId,
   companyInfoFor,
+  focusInternshipCompany,
+  isCoopChecklist,
   needsCompanyChoice,
+  normalizeProgramType,
+  pausedInternshipCompanyIds,
   placementIsFor,
   withCompanyInfo,
 } from "../utils/multiCompany";
+import { coopPostingStatus } from "../utils/coopPostings";
 
 const router = express.Router();
 
@@ -1340,6 +1346,26 @@ router.get("/companies", async (req: Request, res: Response) => {
 
     const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
     const addBlockReason = addCompanyBlockReason(state, student, companies);
+    // เลือกบริษัทฝึกงานที่ยื่นจริงได้: ยังไม่ออกหนังสือ + ไม่มีใบสมัครสหกิจค้าง (เลือกได้ทางเดียว · SCRUM-161/173)
+    const activeCoopApp = await prisma.coopApplication.findFirst({
+      where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
+      select: { companyName: true },
+    });
+    const letterIssued = Boolean(state.docWorkflowMap[String(student.id)]?.requestLetterIssued);
+    const chooseBlockReason = letterIssued
+      ? "ออกหนังสือขอความอนุเคราะห์แล้ว จึงเปลี่ยนบริษัทที่ยื่นจริงไม่ได้ (ถ้าบริษัทปฏิเสธ ระบบจะปลดล็อกให้เลือกบริษัทที่พักไว้)"
+      : activeCoopApp
+      ? `คุณสมัครสหกิจ "${activeCoopApp.companyName}" อยู่ (เลือกได้ทางเดียว) — ไม่ผ่านหรือยกเลิกใบสมัครแล้วจึงเลือกบริษัทฝึกงานได้`
+      : "";
+    // ประกาศสหกิจที่เปิดรับ — ใช้เป็นรายชื่อบริษัทของ Checklist ประเภทสหกิจ (บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
+    const coopPostings = (
+      await prisma.coopPosting.findMany({
+        select: { id: true, companyName: true, companyNameEn: true, province: true, address: true, isClosed: true, applyUntil: true },
+        orderBy: { companyName: "asc" },
+      })
+    )
+      .filter((p) => coopPostingStatus(p) === "OPEN")
+      .map((p) => ({ id: p.id, companyName: p.companyName, companyNameEn: p.companyNameEn || "", province: p.province || "", address: p.address || "" }));
 
     res.json({
       success: true,
@@ -1348,11 +1374,15 @@ router.get("/companies", async (req: Request, res: Response) => {
       masterCompanies,
       archivedCompanies,
       // ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท
-      needsCompanyChoice: needsCompanyChoice(companies),
+      needsCompanyChoice: needsCompanyChoice(companies, chosenId),
       chosenCompanyId: chosenId,
+      // บริษัทฝึกงานที่พักไว้ (เลือกยื่นจริงบริษัทอื่นอยู่) — บริษัทที่ยื่นปฏิเสธ → กลับมาเลือกได้โดยไม่ต้องตรวจใหม่
+      pausedCompanyIds: pausedInternshipCompanyIds(companies, chosenId),
+      canChooseCompany: !chooseBlockReason,
+      chooseCompanyBlockReason: chooseBlockReason,
       canAddCompany: !addBlockReason,
       addCompanyBlockReason: addBlockReason,
-      maxActiveCompanies: MAX_ACTIVE_CHECKLIST_COMPANIES,
+      coopPostings,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
       infoEditUnlockedCompanyIds: companies
         .filter((c) => state.companyInfoEditUnlocks?.[String(c.id)])
@@ -1447,11 +1477,11 @@ async function archiveChecklistCompany(
   delete state.companyInfoEditUnlocks?.[String(company.id)];
 
   if (p && placementMatches) {
-    // ยังมีบริษัทอื่นที่รอผล/อนุมัติอยู่ (ยื่นหลายบริษัท) → ย้าย Placement ไปบริษัทนั้นแทนการล้างทิ้ง
-    const next = await prisma.company.findFirst({
-      where: { studentId: student.id, checklistStatus: { not: "REJECTED" } },
-      orderBy: { createdAt: "asc" },
-    });
+    // เหลือบริษัทฝึกงาน (รอผล/อนุมัติ) แห่งเดียว → ย้าย Placement ไปบริษัทนั้น · หลายแห่ง → ล้างไว้ รอนิสิตเลือกยื่นจริง
+    const remaining = activeInternshipCompanies(
+      await prisma.company.findMany({ where: { studentId: student.id }, orderBy: { createdAt: "asc" } })
+    );
+    const next = remaining.length === 1 ? remaining[0] : null;
     const nextInfo = next ? state.companyInfoById?.[String(next.id)] : null;
     if (next && nextInfo) {
       await prisma.internshipPlacement.update({
@@ -1491,17 +1521,11 @@ function addCompanyBlockReason(
   student: { id: number },
   companies: Array<{ id: number; name: string; checklistStatus: string }>
 ): string | null {
-  const active = activeChecklistCompanies(companies);
-  const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
-  if (chosenId) {
-    const chosen = active.find((c) => c.id === chosenId);
-    return `คุณเลือกยื่นจริงกับ "${chosen?.name || "บริษัทที่เลือก"}" แล้ว จึงยื่น Checklist บริษัทอื่นเพิ่มไม่ได้ (หากบริษัทปฏิเสธ ระบบจะปลดล็อกให้ยื่นบริษัทใหม่)`;
-  }
-  if (active.length > 0 && state.docWorkflowMap[String(student.id)]?.requestLetterIssued) {
-    return "ออกหนังสือขอความอนุเคราะห์ให้บริษัทปัจจุบันแล้ว จึงยื่น Checklist บริษัทอื่นเพิ่มไม่ได้";
-  }
-  if (active.length >= MAX_ACTIVE_CHECKLIST_COMPANIES) {
-    return `ยื่น Checklist ที่รอผล/อนุมัติแล้วได้พร้อมกันไม่เกิน ${MAX_ACTIVE_CHECKLIST_COMPANIES} บริษัท`;
+  // ยื่น Checklist ได้ไม่จำกัด (SCRUM-161 · ผู้ใช้ 22 ธ.ค. 2569) — เลือกยื่นจริงแล้วยื่นเพิ่มได้ (เก็บไว้เป็นบริษัทสำรอง)
+  // ปิดเมื่อได้หนังสือส่งตัวแล้ว (กำลังจะออกฝึก — ไม่มีเหตุให้ยื่นบริษัทอื่น)
+  void companies;
+  if (state.docWorkflowMap[String(student.id)]?.dispatchLetterIssued) {
+    return "ได้หนังสือส่งตัวเข้าฝึกงานแล้ว จึงยื่น Checklist บริษัทอื่นเพิ่มไม่ได้";
   }
   return null;
 }
@@ -1582,8 +1606,8 @@ router.post("/companies/:id/archive", async (req: Request, res: Response) => {
   }
 });
 
-// นิสิตเลือกบริษัทที่ "ยื่นจริง" (ต้องอนุมัติ Checklist แล้ว) → ปิดคำขอบริษัทอื่นทั้งหมด (เก็บเข้าประวัติ)
-// เหลือบริษัทเดียว → ขั้นตอนหนังสือขอความอนุเคราะห์/แบบตอบรับ/ส่งตัว ทำงานแบบเดิม
+// นิสิตเลือกบริษัทฝึกงานที่ "ยื่นจริง" (ต้องอนุมัติ Checklist แล้ว) → บริษัทอื่นพักไว้ (ไม่ปิดทิ้ง · SCRUM-161)
+// เปลี่ยนบริษัทที่ยื่นจริงได้จนกว่าจะออกหนังสือขอความอนุเคราะห์ · Checklist สหกิจยื่นจริงด้วยการส่งใบสมัครในแท็บสหกิจ
 router.post("/companies/:id/choose", async (req: Request, res: Response) => {
   try {
     const student = await getStudentByUserId(req.session.user!.id);
@@ -1606,6 +1630,10 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
         success: false,
         message: "เลือกยื่นจริงได้เฉพาะบริษัทที่อาจารย์ที่ปรึกษาอนุมัติ Checklist แล้ว",
       });
+    }
+    // Checklist สหกิจ: ยื่นจริง = ส่งใบสมัครในแท็บสหกิจ (ไม่ใช่ปุ่มนี้)
+    if (isCoopChecklist(chosen)) {
+      return res.status(400).json({ success: false, message: "Checklist นี้เป็นประเภทสหกิจศึกษา — ไปสมัครประกาศนี้ที่แท็บ \"สหกิจศึกษา\"" });
     }
 
     // เลือกได้ทางเดียว: มีใบสมัครสหกิจที่ยังไม่จบ -> เลือกบริษัทฝึกงานที่ยื่นจริงไม่ได้
@@ -1633,17 +1661,8 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
     const info = companyInfoFor(state.companyInfoById, chosen, student.placement);
     const samePlacement = Boolean(student.placement && placementIsFor(student.placement, chosen));
 
-    // ปิดคำขอบริษัทอื่นทั้งหมด (รอผล/อนุมัติ/ไม่อนุมัติ) → ประวัติการยื่นบริษัท
-    const others = (student.companies || []).filter((c) => c.id !== chosen.id);
-    for (const other of others) {
-      await archiveChecklistCompany(
-        state,
-        student,
-        other.id,
-        other.checklistStatus === "REJECTED" ? "ADVISOR_REJECTED" : "CANCELLED",
-        `นิสิตเลือกยื่นจริงกับ "${chosen.name}" จึงปิดคำขอนี้`
-      );
-    }
+    // บริษัทอื่น "พักไว้" (ไม่ปิดทิ้ง · SCRUM-161 ผู้ใช้ 22 ธ.ค. 2569) — บริษัทที่เลือกปฏิเสธ → กลับมาเลือกได้โดยไม่ต้องตรวจใหม่
+    const others = activeInternshipCompanies(student.companies).filter((c) => c.id !== chosen.id);
 
     // Placement + คิวเอกสาร = บริษัทที่เลือก
     const placementData = {
@@ -1683,7 +1702,7 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
         category: "approval",
         priority: "LOW",
         title: `${s.nameTh} เลือกยื่นจริงกับ ${chosen.name}`,
-        message: `ปิดคำขอ Checklist บริษัทอื่น ${others.length} แห่ง`,
+        message: `พัก Checklist บริษัทอื่นไว้ ${others.length} แห่ง`,
         link: `/advisor-checklist-review?studentId=${s.id}&companyId=${chosen.id}`,
         entityType: "Company",
         entityId: chosen.id,
@@ -1692,7 +1711,7 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
 
     res.json({
       success: true,
-      message: `เลือก "${chosen.name}" เป็นบริษัทที่ยื่นจริงแล้ว${others.length ? ` (ปิดคำขอบริษัทอื่น ${others.length} แห่ง)` : ""}`,
+      message: `เลือก "${chosen.name}" เป็นบริษัทที่ยื่นจริงแล้ว${others.length ? ` (พักบริษัทอื่นไว้ ${others.length} แห่ง — ถ้าบริษัทนี้ปฏิเสธ กลับมาเลือกได้)` : ""}`,
     });
   } catch (err: any) {
     console.error("POST /api/student/companies/:id/choose error:", err);
@@ -1718,17 +1737,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → ยื่น Checklist ไม่ได้ (SCRUM-159)
     if (await curriculumGateResponse(res, student)) return;
 
-    // เลือกได้ทางเดียว: มีใบสมัครสหกิจที่ยังไม่จบ (ยังไม่ "ไม่ผ่าน" / "ยกเลิก") -> ยื่นสถานประกอบการแบบฝึกงานไม่ได้
-    const activeCoop = await prisma.coopApplication.findFirst({
-      where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
-      select: { companyName: true },
-    });
-    if (activeCoop) {
-      return res.status(400).json({
-        success: false,
-        message: `คุณสมัครสหกิจศึกษา "${activeCoop.companyName}" อยู่ (เลือกได้ทางเดียว: ฝึกงาน หรือ สหกิจ) — ถ้าไม่ผ่านการคัดเลือกหรือยกเลิกใบสมัครแล้ว จึงจะยื่นสถานประกอบการได้`,
-      });
-    }
+    // Checklist ฝึกงาน/สหกิจมีพร้อมกันได้ — "เลือกได้ทางเดียว" ล็อกตอนยื่นจริง (เลือกบริษัทฝึกงาน / ส่งใบสมัครสหกิจ · SCRUM-173)
 
     const state = loadSuperAdminState();
     // ตรวจรอบออกฝึก (รุ่น + สาขา): ต้องมีรอบที่ปลดล็อกและอยู่ในช่วงเปิดยื่น (หรือเปิดต่อพิเศษ)
@@ -1765,8 +1774,7 @@ router.post("/companies", async (req: Request, res: Response) => {
       });
     }
 
-    // ยื่น Checklist ได้หลายบริษัทพร้อมกัน (ไม่เกิน MAX_ACTIVE_CHECKLIST_COMPANIES) แต่ยื่นจริงได้ 1 บริษัท
-    // ยื่นเพิ่มไม่ได้เมื่อเลือกบริษัทที่ยื่นจริงแล้ว หรือออกหนังสือขอความอนุเคราะห์แล้ว (src/utils/multiCompany.ts)
+    // ยื่น Checklist ได้ไม่จำกัด แต่ยื่นจริงได้ทีละ 1 ที่ — ยื่นเพิ่มไม่ได้เมื่อได้หนังสือส่งตัวแล้ว (src/utils/multiCompany.ts)
     // หากบริษัทเดิมไม่ผ่าน (REJECTED) จะถูกย้ายเข้า Archive อัตโนมัติ
     const existingCompanies = await prisma.company.findMany({
       where: { studentId: student.id },
@@ -1791,11 +1799,31 @@ router.post("/companies", async (req: Request, res: Response) => {
       latitude,
       longitude,
     } = req.body;
-    if (!name || !name.trim()) {
+    // ประเภท Checklist (SCRUM-173): สหกิจ = บริษัทต้องมาจากประกาศสหกิจของเจ้าหน้าที่ (ชื่อ/ที่อยู่ใช้ตามประกาศ)
+    const programType = normalizeProgramType(req.body.programType);
+    const isCoop = programType === "COOP";
+    let coopPosting: { id: number; companyName: string; province: string | null; address: string | null } | null = null;
+    if (isCoop) {
+      const postingId = parseInt(String(req.body.coopPostingId || ""), 10);
+      const posting = Number.isInteger(postingId)
+        ? await prisma.coopPosting.findUnique({
+            where: { id: postingId },
+            select: { id: true, companyName: true, province: true, address: true, isClosed: true, applyUntil: true },
+          })
+        : null;
+      if (!posting) {
+        return res.status(400).json({ success: false, message: "Checklist สหกิจต้องเลือกบริษัทจากประกาศสหกิจศึกษาของเจ้าหน้าที่" });
+      }
+      if (coopPostingStatus(posting) !== "OPEN") {
+        return res.status(400).json({ success: false, message: `ประกาศสหกิจ "${posting.companyName}" ปิดรับสมัครแล้ว` });
+      }
+      coopPosting = posting;
+    }
+    if (!isCoop && (!name || !name.trim())) {
       return res.status(400).json({ success: false, message: "กรุณาระบุชื่อบริษัท" });
     }
 
-    const cleanName = name.trim();
+    const cleanName = coopPosting ? coopPosting.companyName.trim() : name.trim();
     const norm = cleanName.replace(/\s+/g, "").toLowerCase();
     // ยื่นบริษัทเดียวกันซ้ำไม่ได้ (บริษัทที่ยังรอผล/อนุมัติอยู่)
     const duplicate = activeChecklistCompanies(existingCompanies).find(
@@ -1815,9 +1843,10 @@ router.post("/companies", async (req: Request, res: Response) => {
       await archiveRejectedChecklistCompany(state, student, rej.id);
     }
     // จับคู่ฐานข้อมูลกลางด้วย "ชื่อ + จังหวัด" — ชื่อเดียวกันคนละจังหวัด = อีกสาขา (บริษัทใหม่ รออาจารย์ที่ปรึกษาตรวจ) · SCRUM-164
-    const matchedMaster = findMasterCompanyBranch(state.companyMasterData, cleanName, province);
+    // สหกิจ: ใช้ชื่อตามประกาศ ไม่เพิ่มเข้าฐานข้อมูลบริษัทกลาง (เจ้าหน้าที่ดูแลประกาศเอง)
+    const matchedMaster = isCoop ? undefined : findMasterCompanyBranch(state.companyMasterData, cleanName, province);
 
-    if (!matchedMaster) {
+    if (!matchedMaster && !isCoop) {
       state.companyMasterData.unshift({
         id: `COMP-NEW-${Date.now().toString().slice(-5)}`,
         nameTh: cleanName,
@@ -1837,8 +1866,8 @@ router.post("/companies", async (req: Request, res: Response) => {
 
     // สร้างหรืออัปเดตข้อมูลสถานที่ฝึกงาน (InternshipPlacement) ให้ตรงกับที่นิสิตกรอกใน Checklist
     const finalCompName = matchedMaster ? matchedMaster.nameTh : cleanName;
-    const finalAddress = companyAddress || matchedMaster?.address || "รอระบุที่อยู่";
-    const finalProvince = province || matchedMaster?.province || "รอระบุจังหวัด";
+    const finalAddress = companyAddress || matchedMaster?.address || coopPosting?.address || "รอระบุที่อยู่";
+    const finalProvince = province || matchedMaster?.province || coopPosting?.province || "รอระบุจังหวัด";
     const finalContact = contactPersonName || matchedMaster?.hrContactName || "ฝ่ายทรัพยากรบุคคล (HR)";
     const finalContactPos = contactPersonPosition || "ผู้จัดการฝ่ายบุคคล";
     const finalPhone = companyPhone1 || matchedMaster?.hrPhone || "-";
@@ -1846,10 +1875,11 @@ router.post("/companies", async (req: Request, res: Response) => {
     const finalEmail = companyEmail || matchedMaster?.hrEmail || "-";
     const finalPosition = position || "Software Developer";
 
-    // Placement / คิวเอกสาร = บริษัทที่กำลังโฟกัส: มีบริษัทอื่นที่ยังรอผล/อนุมัติอยู่ → คงไว้เป็นบริษัทเดิม
+    // Placement / คิวเอกสาร = บริษัทฝึกงานที่กำลังโฟกัส: มีบริษัทฝึกงานอื่นที่ยังรอผล/อนุมัติอยู่ → คงไว้เป็นบริษัทเดิม
     // (นิสิตกด "เลือกบริษัทนี้ยื่นจริง" แล้วจึงย้ายไปบริษัทที่เลือก — POST /companies/:id/choose)
-    const hasOtherActive = activeChecklistCompanies(existingCompanies).length > 0;
-    if (hasOtherActive) {
+    // Checklist สหกิจไม่แตะ Placement / คิวหนังสือ (สหกิจเดินผ่านใบสมัครในแท็บสหกิจ)
+    const touchPlacement = !isCoop && activeInternshipCompanies(existingCompanies).length === 0;
+    if (!touchPlacement) {
       // ไม่แตะ Placement / คิวเอกสารของบริษัทเดิม
     } else if (student.placement) {
       await prisma.internshipPlacement.update({
@@ -1888,7 +1918,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     }
 
     // รีเซ็ตคิวงานเอกสารให้พร้อมสำหรับบริษัทใหม่
-    if (!hasOtherActive) resetDocWorkflowFor(state, student, finalCompName);
+    if (touchPlacement) resetDocWorkflowFor(state, student, finalCompName);
     saveSuperAdminState(state);
 
     // สร้างบริษัทใหม่
@@ -1898,6 +1928,8 @@ router.post("/companies", async (req: Request, res: Response) => {
       data: {
         studentId: student.id,
         name: matchedMaster ? matchedMaster.nameTh : cleanName,
+        programType,
+        coopPostingId: coopPosting?.id ?? null,
         checklistVersionId: formId ?? 1,
         checklistStatus: "PENDING",
         submission: {
@@ -1923,7 +1955,7 @@ router.post("/companies", async (req: Request, res: Response) => {
       ...cleanCoords(latitude, longitude),
     };
     saveSuperAdminState(infoState);
-    if (!hasOtherActive) {
+    if (touchPlacement) {
       await prisma.internshipPlacement.update({
         where: { studentId: student.id },
         data: { companyId: company.id },
@@ -1959,7 +1991,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     await notifyAdvisorsOfStudents([student.id], (s) => ({
       type: "CHECKLIST_SUBMITTED",
       category: "approval",
-      title: `${s.nameTh} ยื่น Checklist บริษัทใหม่ รอคุณตรวจ`,
+      title: `${s.nameTh} ยื่น Checklist ${isCoop ? "สหกิจศึกษา" : "บริษัทใหม่"} รอคุณตรวจ`,
       message: `${finalCompName} · ตำแหน่ง ${finalPosition}`,
       link: `/advisor-checklist-review?studentId=${s.id}&companyId=${company.id}`,
       entityType: "Company",
@@ -1969,7 +2001,7 @@ router.post("/companies", async (req: Request, res: Response) => {
       type: "PLACEMENT_SUBMITTED",
       category: "approval",
       priority: "LOW",
-      title: `${s.nameTh} ยื่นสถานที่ฝึกงานใหม่`,
+      title: `${s.nameTh} ยื่น${isCoop ? " Checklist สหกิจ" : "สถานที่ฝึกงานใหม่"}`,
       message: `${finalCompName} (${finalProvince}) · รอบ ${windowDisplayLabel(resolvedWindow.window!)}${matchedMaster ? "" : " · บริษัทยังไม่อยู่ในฐานข้อมูลกลาง"}`,
       link: `/admin-student-detail?id=${s.id}`,
       entityType: "InternshipPlacement",
@@ -1978,7 +2010,7 @@ router.post("/companies", async (req: Request, res: Response) => {
 
     res.json({
       success: true,
-      message: `บันทึกข้อมูลบริษัทและ Checklist เรียบร้อยแล้ว (รอบออกฝึก ${windowDisplayLabel(resolvedWindow.window)})`,
+      message: `บันทึกข้อมูลบริษัทและ Checklist ${CHECKLIST_PROGRAM_LABEL[programType]} เรียบร้อยแล้ว (รอบออกฝึก ${windowDisplayLabel(resolvedWindow.window)})${isCoop ? " — อาจารย์ที่ปรึกษาอนุมัติแล้ว สมัครประกาศนี้ได้ที่แท็บสหกิจศึกษา" : ""}`,
       company: createdCompany,
       internshipWindowId: resolvedWindow.window.id,
     });
@@ -2076,8 +2108,8 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       });
     }
 
-    // อัปเดตชื่อบริษัท
-    if (name && name.trim()) {
+    // อัปเดตชื่อบริษัท (Checklist สหกิจ: ชื่อตามประกาศ แก้ไม่ได้)
+    if (name && name.trim() && !isCoopChecklist(company)) {
       await prisma.company.update({
         where: { id: companyId },
         data: { name: name.trim() },
@@ -2085,7 +2117,8 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
     }
 
     // ข้อมูลบริษัท/ผู้ติดต่อของบริษัทนี้ (แยกต่อบริษัท — src/utils/multiCompany.ts)
-    const placementForThis = !student.placement || placementIsFor(student.placement, company);
+    // Checklist สหกิจไม่แตะ Placement (Placement = บริษัทฝึกงานที่กำลังโฟกัส)
+    const placementForThis = !isCoopChecklist(company) && (!student.placement || placementIsFor(student.placement, company));
     if (position || companyAddress || contactPersonName || province || companyPhone1) {
       const infoState = loadSuperAdminState();
       const prev = companyInfoFor(infoState.companyInfoById, company, student.placement);
@@ -2213,22 +2246,20 @@ router.get("/submissions", async (req: Request, res: Response) => {
       return res.json({ success: true, approvedCompanies: [] });
     }
 
-    // ยื่น Checklist หลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นสถานะการยื่น
-    if (needsCompanyChoice(student.companies)) {
+    // ยื่น Checklist ฝึกงานหลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นสถานะการยื่น
+    const chosenId = chosenCompanyId(loadSuperAdminState().companyChoiceByStudent, student.id, student.companies);
+    if (needsCompanyChoice(student.companies, chosenId)) {
       return res.json({ success: true, approvedCompanies: [], awaitingCompanyChoice: true });
     }
 
-    // ดึงเฉพาะบริษัทที่อาจารย์อนุมัติ Checklist ผ่านแล้ว
-    const approvedCompanies = await prisma.company.findMany({
-      where: {
-        studentId: student.id,
-        checklistStatus: "APPROVED",
-      },
-      include: {
-        submission: true,
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    // เฉพาะบริษัทฝึกงานที่กำลังดำเนินการ (อนุมัติแล้ว) — บริษัทที่พักไว้ / Checklist สหกิจ ไม่อยู่ในขั้นนี้
+    const focus = focusInternshipCompany(student.companies, chosenId);
+    const approvedCompanies = focus && focus.checklistStatus === "APPROVED"
+      ? await prisma.company.findMany({
+          where: { id: focus.id, studentId: student.id },
+          include: { submission: true },
+        })
+      : [];
 
     res.json({ success: true, approvedCompanies });
   } catch (err) {
@@ -2255,11 +2286,15 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้" });
     }
 
-    if (needsCompanyChoice(student.companies)) {
+    const chosenForSubmission = chosenCompanyId(loadSuperAdminState().companyChoiceByStudent, student.id, student.companies);
+    if (needsCompanyChoice(student.companies, chosenForSubmission)) {
       return res.status(400).json({
         success: false,
         message: "กรุณาเลือกบริษัทที่ยื่นจริงก่อน (แท็บ Checklist สถานประกอบการ)",
       });
+    }
+    if (focusInternshipCompany(student.companies, chosenForSubmission)?.id !== company.id) {
+      return res.status(400).json({ success: false, message: "บันทึกสถานะการยื่นได้เฉพาะบริษัทที่เลือกยื่นจริง" });
     }
 
     // เลือกได้ทางเดียว: สมัครสหกิจไว้ตอนยังมีหลายบริษัท แล้วเหลือบริษัทเดียว -> ยังเดินขั้นฝึกงานไม่ได้จนกว่าใบสหกิจจะจบ
@@ -2678,7 +2713,9 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
     const roundState = getStudentRoundState(student.id, defaultTerm);
 
     const docWf = state.docWorkflowMap?.[String(student.id)];
-    const approvedComp = student.companies.find((c) => c.checklistStatus === "APPROVED");
+    // บริษัทฝึกงานที่ดำเนินการอยู่ (เลือกยื่นจริง / แห่งเดียว) — ไม่ใช่บริษัทที่พักไว้หรือ Checklist สหกิจ
+    const focusComp = focusInternshipCompany(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies));
+    const approvedComp = focusComp && focusComp.checklistStatus === "APPROVED" ? focusComp : undefined;
 
     // ใบสหกิจที่ยังไม่จบของรอบที่ 1 — เริ่มรอบ 2 แล้วเก็บเข้าประวัติ (สถานะ "จบรอบแล้ว")
     const activeCoop = await findActiveCoopApplication(student.id);

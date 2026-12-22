@@ -5,6 +5,8 @@
 let templateSections = [];
 let companiesData = [];
 let masterCompaniesList = [];
+// ประกาศสหกิจที่เปิดรับ — รายชื่อบริษัทของ Checklist ประเภทสหกิจ (SCRUM-173: บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
+let coopPostingsList: any[] = [];
 let currentPlacementData = null;
 let isDroppedStudent = false; // true = ล็อกแบบดูอย่างเดียว (ดรอป หรือ ยังไม่ไปฝึกงานรอบนี้)
 // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — ล็อกเหมือนดรอป แต่ข้อความต่างกัน
@@ -522,6 +524,7 @@ async function loadData() {
 
     // เติมข้อมูล Auto-suggest รายชื่อบริษัทจากฐานข้อมูลกลาง (Master Data)
     masterCompaniesList = compData.masterCompanies || [];
+    coopPostingsList = Array.isArray(compData.coopPostings) ? compData.coopPostings : [];
     // รายชื่อแสดงใน dropdown ของช่องชื่อบริษัท (renderCompanyNameOptions) — ชื่อ + จังหวัด/ที่อยู่ แยกสาขาได้ (SCRUM-164)
 
     // แสดงประวัติ Archive (ถ้ามี)
@@ -823,6 +826,13 @@ window.onCompanyNameInput = function(index) {
   if (!nameInput) return;
   invalidateCompanyPin(index); // เปลี่ยนบริษัท → หมุดของบริษัทเดิมใช้ไม่ได้
   const val = companyNorm(nameInput.value);
+  if (cardProgramType(index) === 'COOP') {
+    // สหกิจ: ต้องเลือกจากประกาศ — พิมพ์ชื่อตรงกับประกาศเดียวพอดี = เลือกให้ · ไม่ตรง = ยังไม่ได้เลือก
+    const hits = coopPostingsList.filter((p) => companyNorm(p.companyName) === val);
+    card.dataset.coopPostingId = hits.length === 1 ? String(hits[0].id) : '';
+    if (hits.length === 1) fillCompanyFromMaster(index, { address: hits[0].address, province: hits[0].province });
+    return;
+  }
   if (!val) return;
 
   // พิมพ์ชื่อตรงเป๊ะ: มีสาขาเดียว = เติมให้เลย · หลายสาขา = ให้เลือกจากรายการ (ไม่เดาสาขา)
@@ -851,17 +861,26 @@ window.renderCompanyNameOptions = function(index) {
   const typed = input.value.trim();
   companyNameActiveIdx[index] = -1;
 
-  if (!typed) {
-    list.innerHTML = `<div style="padding:10px 14px; font-size:12px; color:#64748B;">พิมพ์ชื่อบริษัท (ไทยหรืออังกฤษ) เพื่อค้นหาจากฐานข้อมูลกลาง ${masterCompaniesList.length ? `(${masterCompaniesList.length} บริษัท)` : ''}</div>`;
+  if (cardProgramType(index) === 'COOP') {
+    renderCoopPostingOptions(index, input, list, typed);
+    return;
+  }
+
+  if (!typed && !masterCompaniesList.length) {
+    list.innerHTML = '<div style="padding:10px 14px; font-size:12px; color:#64748B;">ยังไม่มีบริษัทในฐานข้อมูลกลาง — พิมพ์ชื่อบริษัทใหม่ได้เลย</div>';
     list.style.display = 'block';
     return;
   }
 
-  const all = companyMatches(typed);
+  // ยังไม่พิมพ์ = แสดงรายชื่อบริษัทในฐานข้อมูลกลางทั้งหมด (เรียงตามชื่อ) เหมือนรายการประกาศสหกิจ · พิมพ์ = กรอง
+  const all = typed
+    ? companyMatches(typed)
+    : [...masterCompaniesList].sort((a, b) => String(a.nameTh).localeCompare(String(b.nameTh), 'th') || String(a.province || '').localeCompare(String(b.province || ''), 'th'));
   const shown = all.slice(0, COMPANY_NAME_MAX_OPTIONS);
   const nameCount = {};
   all.forEach((mc) => { const k = companyNorm(mc.nameTh); nameCount[k] = (nameCount[k] || 0) + 1; });
-  let html = shown.map((mc, i) => {
+  let html = typed ? '' : `<div style="padding:6px 14px; font-size:11px; font-weight:800; color:#3730A3; background:#EEF2FF;">ฐานข้อมูลบริษัทกลาง (${all.length}) — พิมพ์เพื่อค้นหา หรือพิมพ์ชื่อบริษัทใหม่</div>`;
+  html += shown.map((mc, i) => {
     const prov = masterValue(mc.province);
     const addr = masterValue(mc.address);
     const en = mc.nameEn && mc.nameEn !== '-' ? mc.nameEn : '';
@@ -878,7 +897,7 @@ window.renderCompanyNameOptions = function(index) {
     html += `<div style="padding:6px 14px; font-size:11.5px; color:#94A3B8;">แสดง ${shown.length} จาก ${all.length} รายการ — พิมพ์เพิ่มเพื่อให้แคบลง</div>`;
   }
   const exact = all.some((mc) => companyNorm(mc.nameTh) === companyNorm(typed));
-  if (!exact) {
+  if (typed && !exact) {
     html += `<div class="company-name-option" data-idx="${shown.length}" data-new="1" role="option"
         onmousedown="event.preventDefault(); window.closeCompanyNameList(${index})"
         style="padding:8px 14px; cursor:pointer; color:#4338CA; font-size:12.5px; font-weight:600; border-top:1px solid #E2E8F0;">
@@ -887,6 +906,77 @@ window.renderCompanyNameOptions = function(index) {
   }
   list.innerHTML = html;
   list.style.display = 'block';
+};
+
+// ---------------------------------------------------------------------
+// ประเภท Checklist (SCRUM-173): ฝึกงาน / สหกิจศึกษา — สหกิจเลือกบริษัทจากประกาศของเจ้าหน้าที่เท่านั้น
+// ---------------------------------------------------------------------
+function cardProgramType(index) {
+  const card = document.getElementById(`company-card-${index}`);
+  return card && card.dataset.programType === 'COOP' ? 'COOP' : 'INTERNSHIP';
+}
+
+function programTypeHint(type) {
+  if (type !== 'COOP') return 'ฝึกงาน: อาจารย์อนุมัติแล้ว เลือกบริษัทที่ยื่นจริง → เจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์';
+  return coopPostingsList.length
+    ? 'สหกิจศึกษา: เลือกบริษัทจากประกาศสหกิจของเจ้าหน้าที่ · อาจารย์อนุมัติแล้วไปสมัครที่แท็บ "สหกิจศึกษา"'
+    : 'ตอนนี้ยังไม่มีประกาศสหกิจที่เปิดรับ — ยื่น Checklist สหกิจได้เมื่อเจ้าหน้าที่เปิดประกาศ';
+}
+
+window.onProgramTypeChange = function(index, value) {
+  const card = document.getElementById(`company-card-${index}`);
+  if (!card) return;
+  const type = value === 'COOP' ? 'COOP' : 'INTERNSHIP';
+  card.dataset.programType = type;
+  card.dataset.coopPostingId = '';
+  const input = document.getElementById(`company-name-input-${index}`) as HTMLInputElement | null;
+  if (input) {
+    input.value = '';
+    input.placeholder = type === 'COOP'
+      ? 'พิมพ์เพื่อเลือกบริษัทจากประกาศสหกิจศึกษา...'
+      : 'พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่...';
+  }
+  companyAutoFilled[index] = {};
+  const hint = document.getElementById(`program-type-hint-${index}`);
+  if (hint) hint.textContent = programTypeHint(type);
+  card.querySelectorAll('.ptype-card').forEach((el: any) => {
+    const on = el.dataset.type === type;
+    el.style.borderColor = on ? (type === 'COOP' ? '#7C3AED' : '#2563EB') : '#E2E8F0';
+    el.style.background = on ? (type === 'COOP' ? '#F5F3FF' : '#EFF6FF') : '#FFFFFF';
+  });
+  checklistFormDirty = true;
+};
+
+function renderCoopPostingOptions(index, input, list, typed) {
+  const q = companyNorm(typed);
+  const hits = coopPostingsList.filter((p) => !q || companyNorm(p.companyName).includes(q) || companyNorm(p.companyNameEn).includes(q));
+  if (!coopPostingsList.length) {
+    list.innerHTML = '<div style="padding:10px 14px; font-size:12px; color:#B45309;">ยังไม่มีประกาศสหกิจที่เปิดรับ</div>';
+  } else if (!hits.length) {
+    list.innerHTML = '<div style="padding:10px 14px; font-size:12px; color:#64748B;">ไม่พบในประกาศสหกิจ — บริษัทสหกิจต้องเลือกจากประกาศของเจ้าหน้าที่เท่านั้น</div>';
+  } else {
+    list.innerHTML = `<div style="padding:6px 14px; font-size:11px; font-weight:800; color:#6D28D9; background:#F5F3FF;">ประกาศสหกิจที่เปิดรับ (${hits.length})</div>` + hits.map((p, i) => `
+      <div class="company-name-option" data-idx="${i}" data-coop-id="${p.id}" role="option"
+        onmousedown="event.preventDefault(); window.selectCoopPostingOption(${index}, ${p.id})"
+        style="padding:8px 14px; cursor:pointer; border-bottom:1px solid #F1F5F9;">
+        <div style="font-size:13px; font-weight:700; color:#1E1B4B;">${highlightMatch(p.companyName, typed)}${p.companyNameEn ? ` <span style="font-weight:500; color:#64748B; font-size:12px;">${highlightMatch(p.companyNameEn, typed)}</span>` : ''}</div>
+        <div style="font-size:11.5px; color:#64748B; margin-top:1px;">📍 ${p.province ? escapeHtml(p.province) : '<i>ยังไม่ระบุจังหวัด</i>'}</div>
+      </div>`).join('');
+  }
+  list.style.display = 'block';
+}
+
+window.selectCoopPostingOption = function(index, id) {
+  const p = coopPostingsList.find((x) => Number(x.id) === Number(id));
+  const card = document.getElementById(`company-card-${index}`);
+  const input = document.getElementById(`company-name-input-${index}`) as HTMLInputElement | null;
+  if (!p || !card || !input) return;
+  input.value = p.companyName;
+  card.dataset.coopPostingId = String(p.id);
+  invalidateCompanyPin(index);
+  fillCompanyFromMaster(index, { address: p.address, province: p.province });
+  window.closeCompanyNameList(index);
+  checklistFormDirty = true;
 };
 
 window.selectCompanyOption = function(index, id) {
@@ -927,7 +1017,8 @@ window.handleCompanyNameKeydown = function(index, e) {
     if (isOpen) {
       e.preventDefault();
       const opt = list.querySelectorAll('.company-name-option')[companyNameActiveIdx[index] ?? -1];
-      if (opt && opt.dataset.id) window.selectCompanyOption(index, opt.dataset.id);
+      if (opt && opt.dataset.coopId) window.selectCoopPostingOption(index, opt.dataset.coopId);
+      else if (opt && opt.dataset.id) window.selectCompanyOption(index, opt.dataset.id);
       else window.closeCompanyNameList(index);
     }
   } else if (e.key === 'Escape') {
@@ -945,6 +1036,24 @@ function renderCompanyCard(comp, index) {
   card.className = 'company-card';
   card.id = `company-card-${index}`;
   card.dataset.companyId = comp.id || '';
+  // ประเภท Checklist (SCRUM-173) — บริษัทที่ยื่นแล้วเปลี่ยนประเภทไม่ได้
+  const ptype = comp.programType === 'COOP' ? 'COOP' : 'INTERNSHIP';
+  card.dataset.programType = ptype;
+  card.dataset.coopPostingId = comp.coopPostingId ? String(comp.coopPostingId) : '';
+  const ptypeCard = (type, title, desc) => {
+    const on = type === ptype;
+    const color = type === 'COOP' ? '#7C3AED' : '#2563EB';
+    return `<label class="ptype-card" data-type="${type}" style="flex:1 1 220px; display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1.5px solid ${on ? color : '#E2E8F0'}; background:${on ? (type === 'COOP' ? '#F5F3FF' : '#EFF6FF') : '#FFFFFF'}; border-radius:12px; cursor:pointer; justify-content:flex-start !important;">
+        <input type="radio" name="program-type-${index}" value="${type}" ${on ? 'checked' : ''} onchange="window.onProgramTypeChange(${index}, this.value)" style="margin-top:3px; accent-color:${color};" />
+        <span><span style="display:block; font-size:13.5px; font-weight:800; color:${color};">${title}</span><span style="display:block; font-size:11.5px; color:#64748B; margin-top:2px;">${desc}</span></span>
+      </label>`;
+  };
+  const programTypeHtml = comp.id
+    ? `<span style="display:inline-block; background:${ptype === 'COOP' ? '#EDE9FE' : '#DBEAFE'}; color:${ptype === 'COOP' ? '#5B21B6' : '#1E40AF'}; font-size:12.5px; font-weight:800; padding:4px 12px; border-radius:999px;">${ptype === 'COOP' ? 'สหกิจศึกษา' : 'ฝึกงาน'}</span>`
+    : `<div style="display:flex; flex-wrap:wrap; gap:10px;">
+        ${ptypeCard('INTERNSHIP', 'ฝึกงาน', 'บริษัทใดก็ได้ · เจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์ให้')}
+        ${ptypeCard('COOP', 'สหกิจศึกษา', 'เลือกบริษัทจากประกาศสหกิจของเจ้าหน้าที่เท่านั้น')}
+      </div>`;
 
   const answersMap = {};
   if (comp.answers && Array.isArray(comp.answers)) {
@@ -1018,7 +1127,7 @@ function renderCompanyCard(comp, index) {
       <div class="flex items-center gap-3 flex-1 flex-wrap" onclick="event.stopPropagation()">
         <span class="material-icons text-2xl">business</span>
         <div style="position:relative; flex:1; min-width:240px; max-width:440px;">
-          <input type="text" id="company-name-input-${index}" class="company-name-input" value="${escapeHtml(comp.name || plc.companyNameTh || '')}" placeholder="พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่..."
+          <input type="text" id="company-name-input-${index}" class="company-name-input" value="${escapeHtml(comp.name || (ptype === 'COOP' ? '' : plc.companyNameTh) || '')}" placeholder="${ptype === 'COOP' ? 'พิมพ์เพื่อเลือกบริษัทจากประกาศสหกิจศึกษา...' : 'พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่...'}"
             autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="company-name-list-${index}"
             ${isLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : `onfocus="window.renderCompanyNameOptions(${index})" oninput="window.onCompanyNameInput(${index}); window.renderCompanyNameOptions(${index})" onkeydown="window.handleCompanyNameKeydown(${index}, event)" onblur="setTimeout(() => window.closeCompanyNameList(${index}), 150)"`} />
           <div id="company-name-list-${index}" role="listbox"
@@ -1031,6 +1140,12 @@ function renderCompanyCard(comp, index) {
       </div>
     </div>
     <div id="body-${index}" class="company-body" style="display: block;">
+      <!-- ประเภทการออกฝึก (SCRUM-173): ฝึกงาน / สหกิจศึกษา -->
+      <div style="padding:14px 24px; background:#FFFFFF; border-bottom:1.5px solid #E2E8F0;">
+        <div style="font-size:13px; font-weight:800; color:#1E1B4B; margin-bottom:8px;">ประเภทการออกฝึก ${comp.id ? '' : '<span style="color:#DC2626;">*</span>'}</div>
+        ${programTypeHtml}
+        <p id="program-type-hint-${index}" style="margin:8px 0 0; font-size:12px; color:#64748B;">${escapeHtml(programTypeHint(ptype))}</p>
+      </div>
       <!-- ส่วนที่ 1: ข้อมูลสถานประกอบการและตำแหน่งสำหรับออกหนังสือราชการ (ย้ายมารวมไว้ใน Checklist) -->
       <div style="padding:18px 24px; background:#F8FAFC; border-bottom:1.5px solid #E2E8F0;">
         <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
@@ -1254,8 +1369,17 @@ document.getElementById('save-all-btn').addEventListener('click', async () => {
     });
 
     const companyId = card.dataset.companyId;
+    const programType = card.dataset.programType === 'COOP' ? 'COOP' : 'INTERNSHIP';
+    const coopPostingId = card.dataset.coopPostingId || '';
+    if (!companyId && programType === 'COOP' && !coopPostingId) {
+      alert('Checklist สหกิจศึกษา: กรุณาเลือกบริษัทจากรายการประกาศสหกิจ (พิมพ์ชื่อแล้วกดเลือก)');
+      if (nameInput) nameInput.focus();
+      return;
+    }
     const payload = {
       name,
+      programType,
+      coopPostingId: coopPostingId || undefined,
       answers,
       position,
       province,
@@ -1439,13 +1563,17 @@ function renderCompanySwitcher(companies, shownId, compData) {
     const st = CKL_SWITCH_STATUS[c.checklistStatus] || CKL_SWITCH_STATUS.PENDING;
     const active = c.id === shownId;
     const chosen = compData.chosenCompanyId === c.id;
+    const paused = Array.isArray(compData.pausedCompanyIds) && compData.pausedCompanyIds.includes(c.id);
+    const isCoop = c.programType === 'COOP';
     return `
       <a href="/checklist?companyId=${c.id}" onclick="return window.switchChecklistCompany(${c.id})" aria-current="${active ? 'true' : 'false'}"
          style="display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:10px; text-decoration:none;
                 border:1.5px solid ${active ? '#4338CA' : '#E2E8F0'}; background:${active ? '#EEF2FF' : '#FFFFFF'}; color:#1E1B4B; font-size:13px; font-weight:${active ? 800 : 600};">
         <span class="material-icons" style="font-size:18px; color:${active ? '#4338CA' : '#94A3B8'};">business</span>
         <span style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</span>
+        ${isCoop ? '<span style="background:#EDE9FE; color:#5B21B6; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">สหกิจ</span>' : ''}
         ${chosen ? '<span style="background:#4338CA; color:#fff; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">ยื่นจริง</span>' : ''}
+        ${paused ? '<span style="background:#F1F5F9; color:#475569; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">พักไว้</span>' : ''}
         <span style="background:${st.bg}; color:${st.fg}; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">${st.text}</span>
       </a>`;
   }).join('');
@@ -1457,10 +1585,10 @@ function renderCompanySwitcher(companies, shownId, compData) {
        </a>`
     : '';
   const note = compData.needsCompanyChoice
-    ? 'ยื่นหลายบริษัทอยู่ — เมื่ออาจารย์อนุมัติแล้ว ให้เลือกบริษัทที่ยื่นจริง 1 แห่งที่หน้า "สถานะทั้งหมด" (บริษัทอื่นจะถูกปิดคำขอ)'
+    ? 'ยื่นหลายบริษัทอยู่ — เมื่ออาจารย์อนุมัติแล้ว ให้เลือกบริษัทฝึกงานที่ยื่นจริง 1 แห่งที่หน้า "สถานะทั้งหมด" (บริษัทอื่นจะพักไว้ ถ้าบริษัทที่ยื่นปฏิเสธ กลับมาเลือกได้)'
     : !canAdd && addCompanyBlockText
     ? addCompanyBlockText
-    : `ยื่น Checklist ที่รอผล/อนุมัติแล้วได้พร้อมกันไม่เกิน ${compData.maxActiveCompanies || 5} บริษัท`;
+    : 'ยื่น Checklist ได้ไม่จำกัด แต่ยื่นจริงได้ทีละ 1 ที่ (ฝึกงาน: เลือกบริษัทที่ยื่นจริง · สหกิจ: ส่งใบสมัครในแท็บสหกิจศึกษา)';
   box.style.display = 'block';
   box.innerHTML = `
     <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:16px; padding:14px 18px; margin-bottom:16px;">

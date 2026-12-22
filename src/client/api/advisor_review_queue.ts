@@ -121,7 +121,10 @@
     }
     const companies = item.companies || [];
     return {
-      chips: companies.map((c: any) => `<span class="rq-chip">${esc(c.name)}</span>`).join(''),
+      // Checklist สหกิจ = ป้ายม่วง (SCRUM-173)
+      chips: companies.map((c: any) => c.programType === 'COOP'
+        ? `<span class="rq-chip" style="background:#EDE9FE; color:#5B21B6; border-color:#DDD6FE;">${esc(c.name)} · สหกิจ</span>`
+        : `<span class="rq-chip">${esc(c.name)}</span>`).join(''),
       counts: item.tab === 'pending'
         ? `<span class="rq-count rq-count--wait">รอตรวจ ${companies.length} บริษัท</span>`
         : `<span class="rq-count rq-count--done">ตรวจแล้ว ${companies.length} บริษัท</span>`,
@@ -242,7 +245,13 @@
     const list = $('adv-q-list');
     if (!list || !loaded) return;
     const q = String($('adv-q-search')?.value || '').trim().toLowerCase();
-    const items = data[kind].filter((i) => i.tab === tab && (!q || `${i.student.studentCode} ${i.student.nameTh}`.toLowerCase().includes(q)));
+    // คิว Checklist: กรองประเภท ฝึกงาน / สหกิจ (นิสิตที่มี Checklist ประเภทนั้นอย่างน้อย 1 บริษัท)
+    const ptypeSel = $('adv-q-ptype');
+    if (ptypeSel) ptypeSel.style.display = kind === 'checklist' ? '' : 'none';
+    const ptype = kind === 'checklist' ? String(ptypeSel?.value || '') : '';
+    const items = data[kind].filter((i) => i.tab === tab
+      && (!q || `${i.student.studentCode} ${i.student.nameTh}`.toLowerCase().includes(q))
+      && (!ptype || (i.companies || []).some((c: any) => (c.programType || 'INTERNSHIP') === ptype)));
     if (!items.length) {
       list.innerHTML = `<div class="rq-empty"><span class="material-icons" aria-hidden="true">${q ? 'search_off' : 'task_alt'}</span>${q ? 'ไม่พบนิสิตที่ค้นหา' : esc(meta.empty[tab]())}</div>`;
       return;
@@ -566,7 +575,7 @@
           <div style="display:flex; align-items:center; gap:12px; padding:14px 20px; background:linear-gradient(90deg,#1E3A8A,#2563EB); color:#fff;">
             <span class="material-icons">fact_check</span>
             <div style="flex:1; min-width:0;">
-              <div style="font-size:17px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(comp.name)}</div>
+              <div style="font-size:17px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(comp.name)}${comp.programType === 'COOP' ? ' <span style="font-size:12px; font-weight:800; background:#EDE9FE; color:#5B21B6; padding:2px 9px; border-radius:999px; vertical-align:2px;">สหกิจศึกษา</span>' : ''}</div>
               <div style="font-size:13px; opacity:0.9;">${esc(st.studentCode || '')} ${esc(st.nameTh || '')}${total > 1 ? ` · ยื่น Checklist ${total} บริษัท (ประเมินแยกทีละบริษัท)` : ''}</div>
             </div>
             <a href="/advisor-checklist-review?studentId=${studentId}&companyId=${companyId}&from=queue" style="color:#fff; font-size:13.5px; font-weight:700; text-decoration:none; padding:6px 10px; border:1px solid rgba(255,255,255,0.5); border-radius:8px; white-space:nowrap;">เปิดหน้าตรวจฉบับเต็ม</a>

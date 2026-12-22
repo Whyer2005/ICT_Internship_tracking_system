@@ -11,7 +11,8 @@
   if (!$('coop-student-tbody')) return;
 
   type Round = { term: string; status: string; statusLabel: string; isOpen: boolean; closeDate: string; internStartDate: string; internEndDate: string };
-  type Apply = { canApply: boolean; reasons: string[]; chosenInternship: boolean; cv: { url: string; name: string } | null; windows: { id: number; label: string }[] };
+  // approvedPostingIds = ประกาศที่ Checklist สหกิจของนิสิตอาจารย์อนุมัติแล้ว → สมัครได้เฉพาะประกาศเหล่านี้ (SCRUM-173)
+  type Apply = { canApply: boolean; reasons: string[]; chosenInternship: boolean; approvedPostingIds?: number[]; cv: { url: string; name: string } | null; windows: { id: number; label: string }[] };
 
   let postings: any[] = [];
   let student: { gpa: number | null; minGpax: number; gpaxBelowMin: boolean } = { gpa: null, minGpax: 2, gpaxBelowMin: false };
@@ -164,9 +165,12 @@
     </div>`;
   }
 
+  /** ประกาศที่สมัครได้: เปิดรับ + มี Checklist สหกิจที่อาจารย์อนุมัติแล้ว */
   function openPostings() {
-    return postings.filter((p) => p.status === 'OPEN' && p.positions.length);
+    const approved = apply.approvedPostingIds || [];
+    return postings.filter((p) => p.status === 'OPEN' && p.positions.length && approved.includes(p.id));
   }
+  const isApprovedPosting = (p: any) => (apply.approvedPostingIds || []).includes(p.id);
 
   const COOP_FORM_CSS = `<style>
     #coop-apply-form .cf-step { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:#1E1B4B; margin:0 0 10px; }
@@ -337,7 +341,8 @@
     let main: string;
     if (application) main = applicationCardHtml(application);
     else if (!apply.canApply) main = lockedHtml();
-    else if (!openPostings().length) main = '<div style="padding:12px 14px; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:14px; font-size:13px; color:#475569;">ตอนนี้ยังไม่มีบริษัทที่เปิดรับสมัคร</div>';
+    // Checklist สหกิจผ่านแล้ว แต่ประกาศนั้นปิดรับ/หมดเขตไปแล้ว
+    else if (!openPostings().length) main = '<div style="padding:12px 14px; background:#F8FAFC; border:1px dashed #CBD5E1; border-radius:14px; font-size:13px; color:#475569;">ประกาศที่ Checklist สหกิจของคุณผ่านแล้วปิดรับสมัครไปแล้ว — ยื่น Checklist สหกิจของบริษัทอื่นที่เปิดรับอยู่ หรือติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน</div>';
     else main = formHtml();
     box.innerHTML = main + historyHtml();
     if (!application && apply.canApply) bindForm();
@@ -658,7 +663,7 @@
           <td>${esc(p.province || '-')}</td>
           <td class="text-center" style="white-space:nowrap;">
             <button type="button" class="btn btn-tonal btn-sm" data-coop-detail="${p.id}:${pos.id}">ดูรายละเอียด</button>
-            ${canPick && p.status === 'OPEN' ? `<button type="button" class="btn btn-primary btn-sm" data-coop-pick="${p.id}:${pos.id}" style="margin-left:4px;">สมัคร</button>` : ''}
+            ${canPick && p.status === 'OPEN' && isApprovedPosting(p) ? `<button type="button" class="btn btn-primary btn-sm" data-coop-pick="${p.id}:${pos.id}" style="margin-left:4px;">สมัคร</button>` : ''}
           </td>
         </tr>`)
       .join('');
@@ -696,7 +701,7 @@
       p.province ? `<div>${p.province === 'ต่างประเทศ' ? 'ต่างประเทศ' : `จังหวัด${esc(p.province)}`}</div>` : '',
       p.website ? `<div><a href="${esc(p.website)}" target="_blank" rel="noopener noreferrer">${esc(p.website)}</a></div>` : '',
     ].join('');
-    const canPick = !application && apply.canApply && p.status === 'OPEN';
+    const canPick = !application && apply.canApply && p.status === 'OPEN' && isApprovedPosting(p);
 
     // ปิดรับแล้ว → บอกช่องทางถ้าบริษัทยังมีที่ว่าง (เจ้าหน้าที่เปิดรับใหม่ได้)
     const closedNote = p.status !== 'OPEN'

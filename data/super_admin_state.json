@@ -1369,29 +1369,28 @@
         {
           "round": 1,
           "term": "2/2568",
-          "internshipWindowId": 9,
+          "internshipWindowId": 73,
           "academicYear": "2568",
           "semester": "2",
           "programType": "COOP",
-          "companyName": "บริษัท ซาฮากริดเทส จำกัด",
+          "companyName": "บริษัท เกมเวิร์ส อินเตอร์แอคทีฟ จำกัด",
           "position": "Full-Stack Developer",
-          "companyAddress": "20/52 ถนนกรุงศรี เขตบางกระปิ จังหวัด กรุงเทพมหานคร 11000",
+          "companyAddress": "1 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400",
           "province": "กรุงเทพมหานคร",
           "contactPersonName": "-",
           "phone": "-",
           "email": "-",
           "checklistStatus": "COOP",
-          "requestLetterIssued": true,
-          "companyResponseStatus": "ACCEPTED",
-          "dispatchLetterIssued": true,
-          "coopStatusLabel": "ผ่านการคัดเลือก · ออกหนังสือส่งตัวแล้ว",
-          "coopApplicationId": 6,
-          "coopStatusBefore": "ACCEPTED",
-          "completedAt": "2026-12-21T07:46:51.258Z"
+          "requestLetterIssued": false,
+          "dispatchLetterIssued": false,
+          "coopStatusLabel": "คณะส่งเอกสารให้บริษัทแล้ว",
+          "coopApplicationId": 7,
+          "coopStatusBefore": "SENT_TO_COMPANY",
+          "completedAt": "2026-12-22T03:59:43.708Z"
         }
       ],
       "isSameCompanyAsRound1": false,
-      "round1CompletedAt": "2026-12-21T07:46:51.309Z"
+      "round1CompletedAt": "2026-12-22T03:59:43.759Z"
     },
     "97": {
       "studentId": 97,

@@ -49,7 +49,8 @@ import {
   trainingHoursText,
   hoursSummaryOf,
 } from "../utils/trainingHours";
-import { needsCompanyChoice, withCompanyInfo } from "../utils/multiCompany";
+import { chosenCompanyId, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
+import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
 const router = express.Router();
 
@@ -949,7 +950,9 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
       sections,
       // info = ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัท (นิสิตยื่น Checklist ได้หลายบริษัท — src/utils/multiCompany.ts)
       companies: withCompanyInfo(student.companies, state.companyInfoById, student.placement),
-      needsCompanyChoice: needsCompanyChoice(student.companies),
+      needsCompanyChoice: needsCompanyChoice(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies)),
+      chosenCompanyId: chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies),
+      pausedCompanyIds: pausedInternshipCompanyIds(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies)),
       acceptanceWorkflow,
       archivedApplications: studentArchives,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้นิสิตแก้ไขข้อมูลบริษัท/ผู้ติดต่อ (หลังอนุมัติ Checklist)
@@ -1424,7 +1427,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
           take: 5,
           select: { id: true, authorUserId: true, authorName: true, authorRole: true, message: true, createdAt: true, cvUploadedAt: true },
         },
-        companies: { select: { id: true, name: true, checklistStatus: true, checklistNote: true, reviewedAt: true, createdAt: true } },
+        companies: { select: { id: true, name: true, programType: true, checklistStatus: true, checklistNote: true, reviewedAt: true, createdAt: true } },
       },
       orderBy: { studentCode: "asc" },
     });
@@ -1517,6 +1520,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
           companies: inTab.map((c) => ({
             id: c.id,
             name: c.name,
+            programType: c.programType === "COOP" ? "COOP" : "INTERNSHIP", // ป้าย/ตัวกรอง ฝึกงาน · สหกิจ (SCRUM-173)
             status: c.checklistStatus,
             note: c.checklistNote || "",
             submittedAt: c.createdAt,
@@ -1926,7 +1930,8 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
       });
     } else {
       // อาจารย์ที่ปรึกษาไม่อนุมัติแบบตอบรับ -> ย้ายเข้า Archive ฉบับเต็มและปลดล็อก
-      const activeComp = student.companies.find((c) => c.checklistStatus === "APPROVED") || student.companies[0];
+      // บริษัทที่ยื่นจริง (ไม่ใช่บริษัทที่พักไว้ / Checklist สหกิจ · SCRUM-161)
+      const activeComp = focusInternshipCompany(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies));
       const companyName = student.placement?.companyNameTh || activeComp?.name || wf.companyName || "สถานประกอบการ";
       const position = student.placement?.position || "นิสิตฝึกงาน / สหกิจศึกษา";
 
@@ -2007,10 +2012,17 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
         dispatchLetterIssued: false,
         isLocked: false,
       };
+      // เหลือบริษัทฝึกงานที่พักไว้แห่งเดียว → ย้ายไปดำเนินการบริษัทนั้นต่อ · หลายแห่ง → รอนิสิตเลือกยื่นจริง (SCRUM-161)
+      const refocus = await refocusAfterInternshipCompanyRemoved(state, student, student.placement?.id);
 
       saveSuperAdminState(state);
+      const nextStep = refocus.next
+        ? `ระบบย้ายไปดำเนินการ "${refocus.next}" (บริษัทที่พักไว้) ต่อ`
+        : refocus.pausedCount > 1
+        ? `เลือกบริษัทที่พักไว้ ${refocus.pausedCount} แห่งเพื่อยื่นจริง หรือยื่นบริษัทใหม่`
+        : "กรุณายื่นบริษัทใหม่";
       await notifyStudents([student.id], docWorkflowPayload(student.id, "ACCEPTANCE_ADVISOR_REJECTED", "อาจารย์ที่ปรึกษาไม่อนุมัติแบบตอบรับ",
-        withNote(`${companyName} · ระบบเก็บเข้าประวัติแล้ว กรุณายื่นบริษัทใหม่`, note), "HIGH"));
+        withNote(`${companyName} · ระบบเก็บเข้าประวัติแล้ว ${nextStep}`, note), "HIGH"));
       return res.json({
         success: true,
         message: `บันทึกไม่อนุมัติแบบตอบรับของ ${student.nameTh} เรียบร้อยแล้ว ระบบได้เก็บประวัติเข้า Archive และปลดล็อกให้นิสิตยื่นบริษัทใหม่`,

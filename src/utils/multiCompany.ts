@@ -1,14 +1,23 @@
-// ยื่น Checklist ได้หลายบริษัทพร้อมกัน แต่ยื่นจริง (ขอหนังสือขอความอนุเคราะห์) ได้ 1 บริษัท
+// ยื่น Checklist ได้ไม่จำกัดจำนวน แต่ "ยื่นจริง" ได้ทีละ 1 ที่ (SCRUM-161 + SCRUM-173 · ยืนยันโดยผู้ใช้ 22 ธ.ค. 2569)
 //
-// - นิสิตยื่น Checklist ให้อาจารย์ที่ปรึกษาตรวจได้หลายบริษัท (ไม่เกิน MAX_ACTIVE_CHECKLIST_COMPANIES ที่ยังไม่ถูกปฏิเสธ)
-// - มีบริษัทที่ยังไม่ถูกปฏิเสธ > 1 แห่ง = "รอนิสิตเลือกบริษัทที่ยื่นจริง" → ยังออกหนังสือขอความอนุเคราะห์ไม่ได้
-// - นิสิตกด "เลือกบริษัทนี้ยื่นจริง" (ต้องอนุมัติแล้ว) → บริษัทอื่นถูกปิด (เก็บเข้าประวัติ reason CANCELLED)
-//   เหลือ 1 บริษัท → ขั้นตอนเดิมทั้งหมด (หนังสือ/แบบตอบรับ/ส่งตัว) ทำงานแบบบริษัทเดียวเหมือนเดิม
+// - Checklist มี 2 ประเภท (programType): INTERNSHIP = ฝึกงาน | COOP = สหกิจ (บริษัทต้องมาจากประกาศสหกิจของเจ้าหน้าที่)
+//   ใช้แบบฟอร์ม Checklist เดียวกัน · อาจารย์ที่ปรึกษาตรวจทีละบริษัท
+// - ฝึกงาน: บริษัทที่กำลังดำเนินการ (focus) = บริษัทที่นิสิตกด "เลือกบริษัทนี้ยื่นจริง" · ไม่ได้เลือกและมีบริษัทฝึกงานแห่งเดียว = แห่งนั้น
+//   มีหลายแห่งและยังไม่เลือก = "รอนิสิตเลือกบริษัทที่ยื่นจริง" → ยังออกหนังสือขอความอนุเคราะห์ไม่ได้
+// - เลือกยื่นจริงแล้ว บริษัทอื่น "พักไว้" (ไม่ปิดทิ้ง) — ถ้าบริษัทที่ยื่นปฏิเสธ กลับมาเลือกบริษัทที่พักไว้ได้โดยไม่ต้องตรวจใหม่
+// - สหกิจ: Checklist สหกิจที่อาจารย์อนุมัติ = สมัครประกาศนั้นในแท็บสหกิจได้ · การส่งใบสมัคร = ยื่นจริงของสหกิจ
+// - เลือกได้ทางเดียว: ยื่นจริงทางใดแล้ว (เลือกบริษัทฝึกงาน/ออกหนังสือ หรือมีใบสมัครสหกิจที่ยังไม่จบ) อีกทางล็อก
 //
 // ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัทเก็บใน state.companyInfoById (key = companyId) เพราะ InternshipPlacement
 // มีได้ 1 แถวต่อนิสิต — Placement ยังเป็นข้อมูลของบริษัทที่กำลังโฟกัส (ล่าสุดที่ยื่น / บริษัทที่เลือกยื่นจริง)
 
-export const MAX_ACTIVE_CHECKLIST_COMPANIES = 5;
+/** ประเภท Checklist */
+export type ChecklistProgramType = "INTERNSHIP" | "COOP";
+export const CHECKLIST_PROGRAM_LABEL: Record<ChecklistProgramType, string> = { INTERNSHIP: "ฝึกงาน", COOP: "สหกิจศึกษา" };
+
+export function normalizeProgramType(v: unknown): ChecklistProgramType {
+  return String(v || "").toUpperCase() === "COOP" ? "COOP" : "INTERNSHIP";
+}
 
 export interface CompanyInfo {
   position: string;
@@ -28,7 +37,7 @@ export interface CompanyChoice {
   chosenAt: string;
 }
 
-type CompanyLike = { id: number; name?: string | null; checklistStatus: string };
+type CompanyLike = { id: number; name?: string | null; checklistStatus: string; programType?: string | null; coopPostingId?: number | null };
 type PlacementLike = {
   companyId?: number | null;
   companyNameTh?: string | null;
@@ -49,9 +58,50 @@ export function activeChecklistCompanies<T extends CompanyLike>(companies: T[] |
   return (companies || []).filter((c) => c.checklistStatus !== "REJECTED");
 }
 
-/** มีบริษัทที่ยังไม่ถูกปฏิเสธมากกว่า 1 แห่ง → ต้องให้นิสิตเลือกบริษัทที่ยื่นจริงก่อนออกหนังสือ */
-export function needsCompanyChoice(companies: CompanyLike[] | null | undefined): boolean {
-  return activeChecklistCompanies(companies).length > 1;
+export function isCoopChecklist(c: CompanyLike): boolean {
+  return normalizeProgramType(c.programType) === "COOP";
+}
+
+/** Checklist ฝึกงานที่ยังอยู่ในการพิจารณา */
+export function activeInternshipCompanies<T extends CompanyLike>(companies: T[] | null | undefined): T[] {
+  return activeChecklistCompanies(companies).filter((c) => !isCoopChecklist(c));
+}
+
+/** Checklist สหกิจที่ยังอยู่ในการพิจารณา */
+export function activeCoopCompanies<T extends CompanyLike>(companies: T[] | null | undefined): T[] {
+  return activeChecklistCompanies(companies).filter((c) => isCoopChecklist(c));
+}
+
+/** ประกาศสหกิจที่ Checklist สหกิจของนิสิตผ่านแล้ว = สมัครได้ในแท็บสหกิจ */
+export function approvedCoopPostingIds(companies: CompanyLike[] | null | undefined): number[] {
+  return activeCoopCompanies(companies)
+    .filter((c) => c.checklistStatus === "APPROVED" && c.coopPostingId)
+    .map((c) => Number(c.coopPostingId));
+}
+
+/**
+ * บริษัทฝึกงานที่กำลังดำเนินการ: เลือกยื่นจริงไว้ (ยังอยู่) → บริษัทนั้น · ไม่ได้เลือก + มีบริษัทฝึกงานแห่งเดียว → แห่งนั้น · อื่น ๆ → null
+ * ใช้แทน "บริษัทแรกที่อนุมัติ" ทุกจุด (คิวเอกสาร / ออกหนังสือ / บริษัทปฏิเสธ / แบบตอบรับ)
+ */
+export function focusInternshipCompany<T extends CompanyLike>(companies: T[] | null | undefined, chosenId: number | null = null): T | null {
+  const list = activeInternshipCompanies(companies);
+  if (chosenId) {
+    const chosen = list.find((c) => c.id === chosenId);
+    if (chosen) return chosen;
+  }
+  return list.length === 1 ? list[0] : null;
+}
+
+/** มีบริษัทฝึกงานหลายแห่งและยังไม่ได้เลือกบริษัทที่ยื่นจริง → ต้องให้นิสิตเลือกก่อนออกหนังสือ */
+export function needsCompanyChoice(companies: CompanyLike[] | null | undefined, chosenId: number | null = null): boolean {
+  return activeInternshipCompanies(companies).length > 1 && !focusInternshipCompany(companies, chosenId);
+}
+
+/** บริษัทฝึกงานที่ "พักไว้" (มีบริษัทที่เลือกยื่นจริงแล้ว — บริษัทอื่นที่ยังอยู่) */
+export function pausedInternshipCompanyIds(companies: CompanyLike[] | null | undefined, chosenId: number | null = null): number[] {
+  const focus = chosenId ? focusInternshipCompany(companies, chosenId) : null;
+  if (!focus || focus.id !== chosenId) return [];
+  return activeInternshipCompanies(companies).filter((c) => c.id !== focus.id).map((c) => c.id);
 }
 
 const norm = (v: unknown) => String(v || "").replace(/\s+/g, "").toLowerCase();
@@ -102,7 +152,7 @@ export function withCompanyInfo<T extends CompanyLike>(
   });
 }
 
-/** บริษัทที่นิสิตเลือกยื่นจริง (ยังมีอยู่และยังไม่ถูกปฏิเสธ) — ไม่มี = null */
+/** บริษัทฝึกงานที่นิสิตเลือกยื่นจริง (ยังมีอยู่และยังไม่ถูกปฏิเสธ) — ไม่มี = null */
 export function chosenCompanyId(
   choiceByStudent: Record<string, CompanyChoice> | undefined,
   studentId: number,
@@ -110,5 +160,5 @@ export function chosenCompanyId(
 ): number | null {
   const choice = choiceByStudent?.[String(studentId)];
   if (!choice) return null;
-  return activeChecklistCompanies(companies).some((c) => c.id === choice.companyId) ? choice.companyId : null;
+  return activeInternshipCompanies(companies).some((c) => c.id === choice.companyId) ? choice.companyId : null;
 }

@@ -779,6 +779,7 @@ function renderAdvisorCompanyTabs(companies, needsChoice) {
         class="adv-ctab" style="display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:10px; border:1.5px solid #E2E8F0; background:#FFFFFF; color:#1E1B4B; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer;">
         <span class="material-icons" style="font-size:18px; color:#94A3B8;">business</span>
         <span style="max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtmlText(c.name)}</span>
+        ${c.programType === 'COOP' ? '<span style="background:#EDE9FE; color:#5B21B6; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">สหกิจ</span>' : ''}
         <span id="adv-ctab-status-${c.id}" style="background:${st.bg}; color:${st.fg}; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:999px;">${st.text}</span>
       </button>`;
   }).join('');
@@ -790,7 +791,7 @@ function renderAdvisorCompanyTabs(companies, needsChoice) {
     <div style="display:flex; flex-wrap:wrap; gap:8px;">${tabs}</div>
     <p style="margin:10px 0 0; font-size:12px; color:#64748B; display:flex; gap:6px; align-items:flex-start;">
       <span class="material-icons" style="font-size:16px;">info</span>
-      <span>ประเมินแยกทีละบริษัท — ${needsChoice ? 'นิสิตจะเลือกยื่นจริง 1 แห่งจากบริษัทที่ผ่าน แล้วบริษัทอื่นจะถูกปิดคำขอ' : 'บริษัทที่ไม่ผ่านจะถูกย้ายไปประวัติเมื่อนิสิตยื่นบริษัทใหม่'}</span>
+      <span>ประเมินแยกทีละบริษัท — ${needsChoice ? 'นิสิตจะเลือกยื่นจริง 1 แห่งจากบริษัทที่ผ่าน (บริษัทอื่นพักไว้ ใช้ได้ถ้าบริษัทที่ยื่นปฏิเสธ)' : 'Checklist สหกิจ (ป้ายม่วง) อนุมัติแล้วนิสิตสมัครประกาศนั้นในแท็บสหกิจ'}</span>
     </p>`;
   return box;
 }

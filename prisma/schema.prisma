@@ -379,6 +379,10 @@ model Company {
   checklistVersionId Int?
   checklistVersion   ChecklistVersion? @relation(fields: [checklistVersionId], references: [id])
 
+  // ประเภทของ Checklist (SCRUM-173): INTERNSHIP = ฝึกงาน | COOP = สหกิจศึกษา (บริษัทต้องมาจากประกาศสหกิจของเจ้าหน้าที่)
+  programType        String            @default("INTERNSHIP")
+  coopPostingId      Int?              // COOP: ประกาศสหกิจที่เลือก (ไม่ผูก relation — ประกาศถูกลบได้ก็ยังเก็บประวัติไว้)
+
   checklistStatus    ApprovalStatus    @default(PENDING) // ผ่าน/ไม่ผ่าน/รออนุมัติ (อาจารย์ตรวจ)
   checklistNote      String?           // หมายเหตุ เช่น "ขาดข้อมูล"
 
