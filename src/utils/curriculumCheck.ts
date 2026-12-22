@@ -130,3 +130,27 @@ export function curriculumSummary(check: CurriculumCheckLike | null | undefined)
   const failedCount = storedFailedCourses(check).length;
   return { done: true, hasFailed: Boolean(check.hasFailed), failedCount };
 }
+
+// ---------------------------------------------------------------------
+// แจ้งเตือนอาจารย์เมื่อนิสิตกรอก UP23 ว่าติดวิชา (ผู้ใช้ 22 ธ.ค. 2569) — กระดิ่งอย่างเดียว ไม่ส่งอีเมล
+// ---------------------------------------------------------------------
+const courseKey = (c: FailedCourse) => `${String(c.code).trim().toUpperCase()}|${c.grade}`;
+
+/** ต้องแจ้งไหม: ติดวิชาครั้งแรก (เดิมไม่มีผล/ไม่ติด) หรือรายวิชาที่ติดเปลี่ยน (รหัส+เกรด) · บันทึกซ้ำแบบเดิม = ไม่แจ้งซ้ำ */
+export function up23FailedNeedsNotice(
+  prev: { hasFailed: boolean; courses: FailedCourse[] } | null,
+  nextCourses: FailedCourse[]
+): boolean {
+  if (!nextCourses.length) return false;
+  if (!prev || !prev.hasFailed) return true;
+  const a = prev.courses.map(courseKey).sort().join(",");
+  const b = nextCourses.map(courseKey).sort().join(",");
+  return a !== b;
+}
+
+/** ข้อความรายวิชาในแจ้งเตือน: "CS101 (F), MA102 (W) และอีก 2 วิชา" */
+export function failedCoursesNoticeText(courses: FailedCourse[], max = 4): string {
+  const shown = courses.slice(0, max).map((c) => `${String(c.code).trim()} (${c.grade === "NOT_REGISTERED" ? "ยังไม่ลงทะเบียน" : c.grade})`);
+  const rest = courses.length - shown.length;
+  return shown.join(", ") + (rest > 0 ? ` และอีก ${rest} วิชา` : "");
+}

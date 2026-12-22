@@ -9,6 +9,8 @@ import {
   normalizeFailedCourses,
   storedFailedCourses,
   validateCurriculumCheck,
+  failedCoursesNoticeText,
+  up23FailedNeedsNotice,
 } from "../src/utils/curriculumCheck";
 
 const course = (over: Record<string, unknown> = {}) => ({ code: "205311", name: "Software Engineering Project", grade: "F", term: "1/2568", ...over });
@@ -64,4 +66,21 @@ test("สรุปสำหรับป้าย 'ติดวิชา N' ห�
   assert.deepEqual(storedFailedCourses({ hasFailed: true, failedCourses: "x" }), []);
   assert.equal(gradeLabel("NOT_REGISTERED"), "ยังไม่ได้ลงทะเบียน");
   assert.equal(gradeLabel("F"), "F");
+});
+
+test("แจ้งอาจารย์เมื่อติดวิชาครั้งแรก หรือรายวิชาเปลี่ยน · บันทึกซ้ำแบบเดิมไม่แจ้ง", () => {
+  const c1 = { code: "CS101", name: "Programming", grade: "F" as const, term: "1/2568" };
+  const c2 = { code: "MA102", name: "Calculus", grade: "W" as const, term: "2/2568" };
+  assert.equal(up23FailedNeedsNotice(null, [c1]), true); // ครั้งแรก
+  assert.equal(up23FailedNeedsNotice({ hasFailed: false, courses: [] }, [c1]), true); // เดิมไม่ติด
+  assert.equal(up23FailedNeedsNotice({ hasFailed: true, courses: [c1, c2] }, [c2, { ...c1, code: "cs101 " }]), false); // เหมือนเดิม (ลำดับ/ตัวพิมพ์ต่าง)
+  assert.equal(up23FailedNeedsNotice({ hasFailed: true, courses: [c1] }, [c1, c2]), true); // เพิ่มวิชา
+  assert.equal(up23FailedNeedsNotice({ hasFailed: true, courses: [c1] }, [{ ...c1, grade: "W" }]), true); // เกรดเปลี่ยน
+  assert.equal(up23FailedNeedsNotice(null, []), false);
+});
+
+test("ข้อความรายวิชาในแจ้งเตือน", () => {
+  const mk = (code: string, grade: any) => ({ code, name: "-", grade, term: "1/2568" });
+  assert.equal(failedCoursesNoticeText([mk("CS101", "F"), mk("MA102", "NOT_REGISTERED")]), "CS101 (F), MA102 (ยังไม่ลงทะเบียน)");
+  assert.equal(failedCoursesNoticeText([mk("A1", "F"), mk("A2", "F"), mk("A3", "F"), mk("A4", "F"), mk("A5", "W"), mk("A6", "I")]), "A1 (F), A2 (F), A3 (F), A4 (F) และอีก 2 วิชา");
 });

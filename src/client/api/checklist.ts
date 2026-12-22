@@ -495,14 +495,8 @@ async function loadData() {
     notInterningReasonText = (profStudent && profStudent.notInterningReason) || '';
     isDroppedStudent = Boolean(profStudent && (profStudent.isDropped || profStudent.notInterning));
 
-    // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ) · ชั่วโมงอบรมไม่ล็อกขั้นตอน (มติ 2 ธ.ค. 2569)
-    const hasCvFile = Boolean(cvData.success && cvData.cv && cvData.cv.fileUrl);
-
-    if (!isDroppedStudent && !hasCvFile) {
-      alert('⚠️ ยังไม่สามารถเข้าใช้งานหน้าสถานประกอบการได้ เนื่องจากยังไม่ได้อัปโหลด Resume (CV)');
-      window.location.href = '/status-all';
-      return;
-    }
+    // CV และชั่วโมงอบรมไม่ล็อกหน้าสถานประกอบการ (CV: ผู้ใช้ 22 ธ.ค. 2569 · ชั่วโมง: มติ 2 ธ.ค. 2569)
+    void cvData;
 
     const [tplRes, compRes] = await Promise.all([
       fetch('/api/student/checklist-template'),

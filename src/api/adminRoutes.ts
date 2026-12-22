@@ -3226,6 +3226,8 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         const isOpenRequest = b.type === "REQUEST" && !b.cancelledAt;
         return {
           ...b,
+          // จังหวัด (ปรับรูปแบบแล้ว) ของบริษัทในฉบับ — คิวเอกสารแยกกลุ่ม "บริษัท + จังหวัด" (คนละสาขา = คนละกลุ่ม)
+          provinces: batchProvinces(b, provinceOfLegacy),
           cancelBlock: isOpenRequest ? cancelLetterBlockReason(state, b.batchId) : null,
           activeStudentIds: isOpenRequest ? activeStudentIdsOfBatch(state, b) : [],
           supersededBy: supersededByDocNos(state, b),

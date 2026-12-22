@@ -6858,14 +6858,17 @@ window.renderDocumentQueueTable = function() {
     `;
   };
 
-  // จัดกลุ่มตามบริษัท (นิสิตที่ยังไม่ยื่นบริษัทรวมไว้กลุ่มท้ายสุด)
-  const groupMap = new Map<string, { name: string; isNone: boolean; items: any[] }>();
+  // จัดกลุ่มตาม "บริษัท + จังหวัด" — บริษัทเดียวกันคนละสาขา = คนละกลุ่ม คนละฉบับหนังสือ (นิสิตที่ยังไม่ยื่นบริษัทรวมไว้กลุ่มท้ายสุด)
+  const groupMap = new Map<string, { name: string; isNone: boolean; province: string; provinceKey: string; items: any[] }>();
   list.forEach(d => {
     const isNone = NO_COMPANY_NAMES.includes(d.companyName);
     const name = isNone ? 'ยังไม่ยื่นบริษัท / รอเลือกบริษัทใหม่' : (d.companyName || '-');
-    const key = isNone ? '__NONE__' : name.trim().toLowerCase();
-    if (!groupMap.has(key)) groupMap.set(key, { name, isNone, items: [] });
-    groupMap.get(key)!.items.push(d);
+    const provinceKey = isNone ? '' : docProvinceKey(d.companyProvince);
+    const key = isNone ? '__NONE__' : `${name.trim().toLowerCase()}|${provinceKey}`;
+    if (!groupMap.has(key)) groupMap.set(key, { name, isNone, province: '', provinceKey, items: [] });
+    const g = groupMap.get(key)!;
+    if (!g.province && provinceKey) g.province = docProvinceLabel(d.companyProvince);
+    g.items.push(d);
   });
   const groups = Array.from(groupMap.entries()).sort((a, b) => {
     if (a[1].isNone !== b[1].isNone) return a[1].isNone ? 1 : -1;
@@ -6894,7 +6897,7 @@ window.renderDocumentQueueTable = function() {
     const hoursLackingCount = acceptedItems.length - acceptedIds.length;
     const escapedComp = (g.name || '').replace(/'/g, "\\'");
     const gid = docGroupId(key);
-    const groupBatches = g.isNone ? [] : batchesOfCompany(g.name);
+    const groupBatches = g.isNone ? [] : batchesOfCompany(g.name, g.provinceKey);
 
     // ปุ่มระดับบริษัท: ออกฉบับใหม่ให้เฉพาะคนที่ "รอออก" (คนที่ออกแล้วอยู่ในฉบับเดิม)
     const groupActions = g.isNone ? '' : `
@@ -6975,7 +6978,7 @@ window.renderDocumentQueueTable = function() {
           <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
             <span class="material-icons" style="font-size:20px; color:#64748B; transition:transform .15s; transform:rotate(${isOpen ? 90 : 0}deg);">chevron_right</span>
             <div style="min-width:0;">
-              <div style="font-weight:800; color:${g.isNone ? '#64748B' : '#1E1B4B'}; font-size:14px;">${g.isNone ? '' : '🏢 '}${escapeHtmlText(g.name)}</div>
+              <div style="font-weight:800; color:${g.isNone ? '#64748B' : '#1E1B4B'}; font-size:14px;">${g.isNone ? '' : '🏢 '}${escapeHtmlText(g.name)}${g.isNone ? '' : ` <span title="จังหวัดของสาขานี้ — บริษัทเดียวกันคนละจังหวัดแยกกลุ่มและแยกฉบับหนังสือ" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; background:${g.provinceKey ? '#F0FDF4' : '#F8FAFC'}; color:${g.provinceKey ? '#166534' : '#94A3B8'}; border:1px solid ${g.provinceKey ? '#BBF7D0' : '#E2E8F0'}; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; vertical-align:1px;"><span class="material-icons" style="font-size:13px;">place</span>${escapeHtmlText(g.province || 'ไม่ระบุจังหวัด')}</span>`}</div>
               <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
                 <span style="background:#EEF2FF; color:#4338CA; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">${g.items.length} คน</span>
                 ${!g.isNone && g.items.some(d => !d.inMasterData) ? `
@@ -7550,10 +7553,25 @@ window.cancelRequestLetter = async function(batchId) {
 };
 
 /** ฉบับหนังสือของบริษัท (เก่า → ใหม่) */
-function batchesOfCompany(companyName) {
+/** จังหวัดสำหรับเทียบ — กติกาเดียวกับ normProvince ใน src/utils/companyBranch.ts (server) */
+function docProvinceKey(raw) {
+  const p = String(raw ?? '').replace(/^\s*จังหวัด/, '').replace(/\s+/g, '').toLowerCase();
+  if (['', '-', 'รอระบุจังหวัด', 'ไม่ระบุ'].includes(p)) return '';
+  if (p.startsWith('กรุงเทพ') || p === 'กทม' || p === 'กทม.' || p === 'bangkok') return 'กรุงเทพมหานคร';
+  return p;
+}
+function docProvinceLabel(raw) {
+  const key = docProvinceKey(raw);
+  if (key === 'กรุงเทพมหานคร') return key;
+  return String(raw ?? '').replace(/^\s*จังหวัด\s*/, '').trim();
+}
+
+/** ฉบับหนังสือของบริษัทนี้ (+สาขาจังหวัดนี้) · provinceKey ไม่ส่ง = ทุกสาขา · ฉบับที่ไม่รู้จังหวัด = แสดงทุกสาขาของบริษัท */
+function batchesOfCompany(companyName, provinceKey?) {
   const norm = (s) => String(s || '').trim().toLowerCase();
   return (superAdminData.letterBatches || [])
     .filter(b => norm(b.companyName) === norm(companyName))
+    .filter(b => provinceKey === undefined || !Array.isArray(b.provinces) || b.provinces.length === 0 || b.provinces.includes(provinceKey || '') || !provinceKey)
     .sort((a, b) => String(a.issuedAt || '').localeCompare(String(b.issuedAt || '')));
 }
 

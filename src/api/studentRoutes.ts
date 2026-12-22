@@ -15,7 +15,10 @@ import {
   REG_UP23_URL,
   UP23_LOCKED_MESSAGE,
   curriculumNeedsLockConfirm,
+  failedCoursesNoticeText,
   isCurriculumCheckLocked,
+  storedFailedCourses,
+  up23FailedNeedsNotice,
   validateCurriculumCheck,
 } from "../utils/curriculumCheck";
 import { curriculumCheckView, curriculumGate, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
@@ -994,6 +997,27 @@ router.put("/curriculum-check", upload.single("up23"), async (req: Request, res:
       create: { studentId: student.id, round, ...data },
     });
 
+    // ติดวิชา → แจ้งอาจารย์ที่ปรึกษา + อาจารย์ประจำวิชาของสาขา (กระดิ่งอย่างเดียว · ผู้ใช้ 22 ธ.ค. 2569)
+    // แจ้งเมื่อติดครั้งแรก หรือรายวิชาที่ติดเปลี่ยน — บันทึกซ้ำแบบเดิมไม่แจ้งซ้ำ
+    if (valid.hasFailed && up23FailedNeedsNotice(
+      existing ? { hasFailed: existing.hasFailed, courses: storedFailedCourses(existing) } : null,
+      valid.courses
+    )) {
+      const courses = valid.courses;
+      const notice = (s: { id: number; nameTh: string; studentCode: string }, priority?: "LOW") => ({
+        type: "UP23_FAILED_COURSES",
+        category: "account" as const,
+        ...(priority ? { priority } : {}),
+        title: `${s.nameTh} (${s.studentCode}) ติดวิชา ${courses.length} วิชา จาก UP23`,
+        message: failedCoursesNoticeText(courses),
+        link: `/admin-student-detail?id=${s.id}`,
+        entityType: "Student",
+        entityId: s.id,
+      });
+      await notifyAdvisorsOfStudents([student.id], (s) => notice(s));
+      await notifyCourseAdminsForStudents([student.id], (s) => notice(s, "LOW"));
+    }
+
     const payload = await curriculumCheckPayload(student);
     res.json({ ...payload, message: "บันทึกผลตรวจสอบโครงสร้างหลักสูตร (UP23) แล้ว" });
   } catch (err: any) {
@@ -1765,14 +1789,8 @@ router.post("/companies", async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: resolvedWindow.error, needWindowSelection: true });
     }
 
-    // 🔒 ตรวจสอบว่าอัปโหลด CV แล้ว (อาจารย์คอมเมนต์อย่างเดียว ไม่ต้องรออนุมัติ)
-    // ชั่วโมงอบรมไม่ล็อกการยื่น (มติที่ประชุม 2 ธ.ค. 2569) — แสดงสถานะอย่างเดียว
-    if (!hasCv(student.cv)) {
-      return res.status(400).json({
-        success: false,
-        message: "ยังยื่นสถานประกอบการไม่ได้ เนื่องจากยังไม่ได้อัปโหลด Resume (CV)",
-      });
-    }
+    // CV และชั่วโมงอบรมไม่ล็อกการยื่น Checklist (CV: ผู้ใช้ 22 ธ.ค. 2569 · ชั่วโมง: มติ 2 ธ.ค. 2569) — แสดงสถานะอย่างเดียว
+    // ด่านที่เหลือก่อนยื่น Checklist ใบแรก = ตรวจสอบโครงสร้างหลักสูตร (UP23) ด้านบน
 
     // ยื่น Checklist ได้ไม่จำกัด แต่ยื่นจริงได้ทีละ 1 ที่ — ยื่นเพิ่มไม่ได้เมื่อได้หนังสือส่งตัวแล้ว (src/utils/multiCompany.ts)
     // หากบริษัทเดิมไม่ผ่าน (REJECTED) จะถูกย้ายเข้า Archive อัตโนมัติ
