@@ -11,6 +11,7 @@ import {
   isValidTerm,
   parseYmd,
   partitionRetestRevert,
+  pickRound1ResetWindow,
   resolveSubmissionWindow,
   windowDisplayLabel,
   shiftDate,
@@ -28,6 +29,29 @@ const base = {
   extendedOpen: false,
   isCompleted: false,
 };
+
+describe("pickRound1ResetWindow (Test Toolbar รีเซ็ตกลับรอบ 1)", () => {
+  const windows = [
+    { id: 73, term: "1/2570" },
+    { id: 1, term: "1/2569" },
+    { id: 9, term: "2/2569" },
+  ];
+  test("อยู่รอบล่าสุด = ถอยไปรอบก่อนหน้า และกดซ้ำไม่ถอยต่อ", () => {
+    assert.equal(pickRound1ResetWindow(windows, 73)?.id, 9);
+    assert.equal(pickRound1ResetWindow(windows, 9)?.id, 9);
+  });
+  test("ยังมีรอบถัดไป = อยู่รอบเดิม", () => {
+    assert.equal(pickRound1ResetWindow(windows, 1)?.id, 1);
+  });
+  test("ไม่รู้รอบเดิม = รอบก่อนรอบล่าสุด", () => {
+    assert.equal(pickRound1ResetWindow(windows, null)?.id, 9);
+    assert.equal(pickRound1ResetWindow(windows, 999)?.id, 9);
+  });
+  test("มีรอบเดียว = รอบนั้น / ไม่มีรอบ = null", () => {
+    assert.equal(pickRound1ResetWindow([windows[0]], 73)?.id, 73);
+    assert.equal(pickRound1ResetWindow([], 73), null);
+  });
+});
 
 describe("computeWindowStatus", () => {
   test("locked when staff has not unlocked", () => {

@@ -33,6 +33,7 @@ import {
   getInternshipLock,
   getStudentWindowEligibility,
   usedWindowKeys,
+  pickRound1ResetWindow,
   resolveSubmissionWindow,
   termSortKey,
   windowDisplayLabel,
@@ -264,7 +265,7 @@ async function getStudentByUserId(userId: number) {
         },
       },
       placement: true,
-      internshipWindow: { select: { internStartDate: true, internEndDate: true } }, // ช่วงฝึกงานบน Dashboard + การ์ด Checklist
+      internshipWindow: { select: { term: true, internStartDate: true, internEndDate: true } }, // ช่วงฝึกงานบน Dashboard + การ์ด Checklist
     },
   });
 }
@@ -2738,6 +2739,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       roundInfo: {
         currentRound: roundState.currentRound,
         currentTerm: roundState.currentTerm || defaultTerm,
+        windowTerm: student.internshipWindow?.term || null, // เทอมของรอบออกฝึกที่ผูกอยู่จริง (ป้ายบน Test Toolbar)
         isRound1Completed: roundState.isRound1Completed,
         canCompleteRound1,
         isSameCompanyAsRound1: Boolean(roundState.isSameCompanyAsRound1),
@@ -3028,8 +3030,14 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
       // กลับรอบ 1: ผล UP23 ของรอบ 2 ขึ้นไปไม่ใช้แล้ว (ไม่งั้นรอบ 2 ครั้งถัดไปจะดูเหมือนตรวจแล้ว)
       await prisma.curriculumCheck.deleteMany({ where: { studentId: student.id, round: { gt: 1 } } });
 
+      // รอบออกฝึกของรอบที่ 1 = รอบจริงของรุ่นที่ยังมีรอบถัดไป (ไม่งั้นรีเซ็ตแล้วไม่มีรอบให้เลือกเป็นรอบที่ 2)
+      const { windows: cohortWindows } = await getStudentWindowEligibility(student);
+      const round1Window = pickRound1ResetWindow(cohortWindows, hist?.internshipWindowId ?? student.internshipWindowId);
+      const round1Term = round1Window?.term || "2/2568";
+      const [round1Semester, round1Year] = round1Term.split("/");
+
       roundState.currentRound = 1;
-      roundState.currentTerm = "2/2568";
+      roundState.currentTerm = round1Term;
       roundState.isRound1Completed = false;
       roundState.isSameCompanyAsRound1 = false;
       roundState.round1CompletedAt = undefined;
@@ -3047,6 +3055,14 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
             statusUpdatedAt: new Date(),
             statusUpdatedBy: "Dev: รีเซ็ตรอบ 1",
           },
+        });
+      }
+
+      // ใบสมัครสหกิจที่ยังไม่จบต้องอยู่รอบเดียวกับนิสิต (ตอนขึ้นรอบ 2 ระบบใช้รอบของใบนี้เป็นประวัติรอบ 1)
+      if (round1Window) {
+        await prisma.coopApplication.updateMany({
+          where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES }, windowId: { not: round1Window.id } },
+          data: { windowId: round1Window.id },
         });
       }
 
@@ -3106,15 +3122,14 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
         });
       }
 
-      // คืนรอบออกฝึกของรอบที่ 1 ด้วย (ตอนเข้ารอบ 2 ระบบย้ายนิสิตไปรอบใหม่) — ประวัติเก่าที่ไม่มีค่านี้ = ไม่แตะ
-      const round1WindowId = hist && hist.internshipWindowId !== undefined ? hist.internshipWindowId : undefined;
+      // คืนรอบออกฝึกของรอบที่ 1 ด้วย (ตอนเข้ารอบ 2 ระบบย้ายนิสิตไปรอบใหม่) — สาขานี้ไม่มีรอบในระบบ = ไม่แตะ
       await prisma.student.update({
         where: { id: student.id },
         data: {
-          semester: "2",
-          academicYear: "2568",
+          semester: round1Semester,
+          academicYear: round1Year,
           stage: "READY",
-          ...(round1WindowId !== undefined ? { internshipWindowId: round1WindowId } : {}),
+          ...(round1Window ? { internshipWindowId: round1Window.id } : {}),
         },
       });
 
@@ -3124,7 +3139,7 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
         // สหกิจ: เอกสารอยู่ในใบสมัครสหกิจ — คิวหนังสือฝึกงานกลับเป็นยังไม่เริ่ม
         delete state.docWorkflowMap[String(student.id)];
         saveSuperAdminState(state);
-        return res.json({ success: true, message: "รีเซ็ตกลับรอบที่ 1 และคืนใบสมัครสหกิจเรียบร้อยแล้ว", roundState });
+        return res.json({ success: true, message: `รีเซ็ตกลับรอบที่ 1 (${round1Term}) และคืนใบสมัครสหกิจเรียบร้อยแล้ว`, roundState });
       }
       state.docWorkflowMap[String(student.id)] = {
         studentId: student.id,
@@ -3145,7 +3160,7 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
       };
       saveSuperAdminState(state);
 
-      return res.json({ success: true, message: "รีเซ็ตสถานะและกู้คืนข้อมูลบริษัทกลับสู่รอบที่ 1 เรียบร้อยแล้ว", roundState });
+      return res.json({ success: true, message: `รีเซ็ตสถานะและกู้คืนข้อมูลบริษัทกลับสู่รอบที่ 1 (${round1Term}) เรียบร้อยแล้ว`, roundState });
     }
 
     if (mode === "SIMULATE_COMPLETE") {

@@ -133,8 +133,26 @@
 
   // CV บน Cloudinary แปลงหน้าแรกเป็นรูปได้ (วิธีเดียวกับตัวอย่าง Certificate ใน training_view.ts)
   function cvPreviewUrl(url: string): string {
+    if (/\.(png|jpe?g|gif|webp)($|[?#])/i.test(url)) return url;
     if (!/\.pdf($|[?#])/i.test(url) || !url.includes('cloudinary.com')) return '';
     return url.replace(/\.pdf($|[?#])/i, '.jpg$1');
+  }
+
+  // Popup ดู CV ขนาดใหญ่ (lightbox เดียวกับ Certificate / UP23) — PDF หลายหน้าเรียงลงมา สูงสุด CV_MAX_PAGES หน้า
+  // คืน false = เปิด popup แล้ว (ไม่ต้องตามลิงก์) · true = เปิด popup ไม่ได้ / กด Ctrl → ให้ลิงก์เปิดแท็บใหม่ตามปกติ
+  const CV_MAX_PAGES = 5;
+  function openCvPopup(event: MouseEvent, studentId: number): boolean {
+    if (event && (event.ctrlKey || event.metaKey || event.shiftKey)) return true;
+    const url = String(data.cv.find((i: any) => i.student.id === studentId)?.cv?.fileUrl || '');
+    const preview = cvPreviewUrl(url);
+    const viewer = w.TrainingView;
+    if (!preview || !viewer?.openLightbox) return true;
+    const pages = [preview];
+    if (preview !== url) {
+      for (let p = 2; p <= CV_MAX_PAGES; p++) pages.push(preview.replace('/upload/', `/upload/pg_${p}/`));
+    }
+    viewer.openLightbox(pages, { fitWidth: true, optionalPages: true, label: 'ไฟล์ CV', fileUrl: url });
+    return false;
   }
 
   function cvBody(item: any): string {
@@ -153,10 +171,11 @@
     return `
       <dl class="rq-detail">
         <dt>ไฟล์ CV</dt>
-        <dd>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(item.cv?.fileName || 'เปิดไฟล์ CV')}</a>` : '-'}</dd>
+        <dd>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" onclick="return advQueueOpenCv(event, ${sid})">${esc(item.cv?.fileName || 'เปิดไฟล์ CV')}</a>
+          <a href="${esc(url)}" target="_blank" rel="noopener" title="เปิดไฟล์ต้นฉบับในแท็บใหม่" aria-label="เปิดไฟล์ต้นฉบับในแท็บใหม่" style="margin-left:6px; color:#64748B; text-decoration:none;"><span class="material-icons" style="font-size:16px; vertical-align:middle;" aria-hidden="true">open_in_new</span></a>` : '-'}</dd>
         <dt>อัปโหลดเมื่อ</dt><dd>${esc(fmtDateTime(item.cv?.uploadedAt))}</dd>
       </dl>
-      ${preview ? `<a href="${esc(url)}" target="_blank" rel="noopener" style="display:inline-block; margin-top:10px;" title="เปิด CV ขนาดเต็ม">
+      ${preview ? `<a href="${esc(url)}" target="_blank" rel="noopener" onclick="return advQueueOpenCv(event, ${sid})" style="display:inline-block; margin-top:10px; cursor:zoom-in;" title="กดเพื่อดู CV ขนาดใหญ่">
         <img src="${esc(preview)}" alt="ตัวอย่างหน้าแรกของ CV" style="max-width:220px; max-height:300px; border:1px solid #E2E8F0; border-radius:8px;" onerror="this.parentElement.style.display='none'" />
       </a>` : ''}
       ${comments ? `<ul class="rq-comments" aria-label="คอมเมนต์ล่าสุด">${comments}</ul>` : ''}
@@ -653,6 +672,7 @@
   w.advQueueSaveChecklist = advQueueSaveChecklist;
   w.loadAdvisorQueue = loadAdvisorQueue;
   w.renderAdvisorQueue = renderAdvisorQueue;
+  w.advQueueOpenCv = openCvPopup;
   w.advQueueSendCvComment = advQueueSendCvComment;
   w.advQueueDeleteCvComment = advQueueDeleteCvComment;
   w.advQueueReviewAcceptance = advQueueReviewAcceptance;

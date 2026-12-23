@@ -238,6 +238,8 @@
   // src = รูปเดียว หรือหลายรูป (เช่น PDF หลายหน้า → เรียงลงมา เลื่อนดูได้)
   // ---------- Lightbox ดูรูปขนาดใหญ่ (Certificate / PDF ที่วาดเป็นรูป / ไฟล์ UP23) ----------
   // ซูมได้: ปุ่ม − / + / พอดีจอ · ดับเบิลคลิกที่รูป = ซูม 2 เท่า/กลับ · คีย์บอร์ด + − 0
+  // opts.optionalPages = ไม่รู้จำนวนหน้าจริง (เช่น CV บน Cloudinary): หน้า 2 ขึ้นไปซ่อนไว้จนโหลดได้ โหลดไม่ได้ = ไม่มีหน้านั้น
+  // opts.fileUrl = ไฟล์ต้นฉบับ แสดงเป็นลิงก์แทนเมื่อหน้าแรกโหลดไม่ขึ้น
   // opts.fitWidth = เปิดเต็มความกว้างแม้มีหน้าเดียว (เอกสารตัวหนังสือเยอะ เช่น UP23) · opts.label = ชื่อสำหรับโปรแกรมอ่านหน้าจอ
   const LB_ZOOMS = [1, 1.5, 2, 3, 4];
   let lbZoom = 1;
@@ -291,6 +293,7 @@
     const srcs = (Array.isArray(src) ? src : [src]).filter(Boolean);
     if (!srcs.length) return;
     const options = opts || {};
+    getRoot(); // ตัวดักปุ่ม Esc อยู่ในหน้าต่างกลาง — หน้าที่เปิด lightbox อย่างเดียวก็ต้องปิดด้วย Esc ได้
     let box = document.getElementById('trn-lightbox');
     if (!box) {
       box = document.createElement('div');
@@ -338,8 +341,18 @@
     const multi = srcs.length > 1;
     stage.innerHTML = srcs.map((u, i) => {
       const style = `flex:none; max-width:100%;${wide ? ` ${options.fitWidth ? 'width:100%; ' : ''}height:auto; max-height:none;` : ''}`;
-      return `<img src="${esc(u)}" alt="${esc(options.label || 'Certificate')}${multi ? ` หน้า ${i + 1}` : ''}" data-base-style="${esc(style)}" title="ดับเบิลคลิกเพื่อซูม" style="${style}" />`;
+      return `<img src="${esc(u)}" alt="${esc(options.label || 'Certificate')}${multi ? ` หน้า ${i + 1}` : ''}" data-base-style="${esc(style)}" title="ดับเบิลคลิกเพื่อซูม" style="${style}"${options.optionalPages && i > 0 ? ' hidden' : ''} />`;
     }).join('');
+    Array.from(stage.querySelectorAll('img')).forEach((img, i) => {
+      if (i > 0 && options.optionalPages) {
+        img.addEventListener('load', () => { img.hidden = false; });
+        img.addEventListener('error', () => img.remove());
+      } else if (i === 0 && options.fileUrl) {
+        img.addEventListener('error', () => {
+          stage.innerHTML = `<div style="padding:28px 32px; border-radius:12px; background:#fff; color:#334155; font-size:15px; text-align:center; cursor:default;">แสดงตัวอย่างไฟล์ไม่ได้<br /><a href="${esc(options.fileUrl)}" target="_blank" rel="noopener noreferrer" style="color:#4338CA; font-weight:700;">เปิดไฟล์ในแท็บใหม่</a></div>`;
+        });
+      }
+    });
     lbZoom = 1;
     lbBaseWidth = 0;
     applyLightboxZoom(1);

@@ -512,7 +512,7 @@ updateStageWithDetails(currentStepIdx, data);
       // 1. อัปเดตข้อมูลบน Dev Test Toolbar
       const devStatusBadge = document.getElementById('dev-round-status-badge');
       if (devStatusBadge) {
-        devStatusBadge.textContent = `รอบที่ ${roundInfo.currentRound} (${roundInfo.currentTerm || '-'}) ${roundInfo.isRound1Completed ? '• จบรอบ 1 แล้ว' : '• กำลังฝึกรอบ 1'}`;
+        devStatusBadge.textContent = `รอบที่ ${roundInfo.currentRound} (${roundInfo.windowTerm || roundInfo.currentTerm || '-'}) ${roundInfo.isRound1Completed ? '• จบรอบ 1 แล้ว' : '• กำลังฝึกรอบ 1'}`;
         if (roundInfo.currentRound >= 2) {
           devStatusBadge.className = 'font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300';
         } else {

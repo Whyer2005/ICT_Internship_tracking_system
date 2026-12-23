@@ -28,6 +28,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/sidebar_toggle.js",
   "../components/training_rules.js",
+  "../components/training_view.js",
   "../components/acceptance_review.js",
   "../components/student_overview.js",
   "../components/company_summary.js",

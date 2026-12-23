@@ -316,6 +316,21 @@
   ],
   "companyMasterData": [
     {
+      "id": "COMP-NEW-48845",
+      "nameTh": "google",
+      "nameEn": "-",
+      "province": "เชียงใหม่",
+      "address": "เชียงใหม่ อ.เมือง จ.เชียงใหม่",
+      "hrContactName": "-",
+      "hrPhone": "-",
+      "hrEmail": "googleschaimai@gmail.com",
+      "recommendedPositions": "Full-Stack Developer",
+      "status": "PENDING_REVIEW",
+      "submittedByStudentCode": "67024964",
+      "submittedByStudentName": "นายกันตินันท์ เก่งกล้า",
+      "createdAt": "2026-12-23T08:14:08.845Z"
+    },
+    {
       "id": "COMP-NEW-38",
       "nameTh": "microsoft",
       "nameEn": "-",
@@ -453,9 +468,17 @@
     "1": {
       "studentId": 1,
       "studentCode": "67024964",
-      "companyName": "ยังไม่ยื่นบริษัท",
+      "companyName": "google",
+      "interviewDate": "2026-02-15",
       "requestLetterIssued": false,
+      "requestLetterDocNo": "",
+      "requestLetterDate": "",
       "companyResponseStatus": "NOT_SENT",
+      "companyResponseFileName": "",
+      "companyResponseFileUrl": "",
+      "companyResponseUploadedAt": "",
+      "companyResponseSubmittedByStudent": false,
+      "advisorAcceptanceStatus": "NONE",
       "dispatchLetterIssued": false,
       "isLocked": false
     },
@@ -1368,9 +1391,9 @@
       "historyRounds": [
         {
           "round": 1,
-          "term": "2/2568",
-          "internshipWindowId": 73,
-          "academicYear": "2568",
+          "term": "2/2569",
+          "internshipWindowId": 9,
+          "academicYear": "2569",
           "semester": "2",
           "programType": "COOP",
           "companyName": "บริษัท เกมเวิร์ส อินเตอร์แอคทีฟ จำกัด",
@@ -1386,11 +1409,11 @@
           "coopStatusLabel": "คณะส่งเอกสารให้บริษัทแล้ว",
           "coopApplicationId": 7,
           "coopStatusBefore": "SENT_TO_COMPANY",
-          "completedAt": "2026-12-22T03:59:43.708Z"
+          "completedAt": "2026-12-23T08:11:32.587Z"
         }
       ],
       "isSameCompanyAsRound1": false,
-      "round1CompletedAt": "2026-12-22T03:59:43.759Z"
+      "round1CompletedAt": "2026-12-23T08:11:32.637Z"
     },
     "97": {
       "studentId": 97,
@@ -1756,6 +1779,18 @@
       "companyEmail": "-",
       "latitude": null,
       "longitude": null
+    },
+    "43": {
+      "position": "Full-Stack Developer",
+      "contactPersonName": "ฝ่ายทรัพยากรบุคคล (HR)",
+      "contactPersonPosition": "ผู้จัดการฝ่ายบุคคล",
+      "companyAddress": "เชียงใหม่ อ.เมือง จ.เชียงใหม่",
+      "province": "เชียงใหม่",
+      "companyPhone1": "-",
+      "companyPhone2": "-",
+      "companyEmail": "googleschaimai@gmail.com",
+      "latitude": null,
+      "longitude": null
     }
   },
   "companyChoiceByStudent": {},
@@ -1978,10 +2013,11 @@
           "studentCode": "67024964",
           "nameTh": "นายกันตินันท์ เก่งกล้า",
           "major": "วิศวกรรมซอฟต์แวร์",
-          "position": "Full-Stack Developer",
+          "position": "Frontend Developer",
           "phone": "0676767677",
-          "companyAddress": "กรุงเทพ ตัวเมือง พะราย 7",
-          "year": 3
+          "companyAddress": "46/1 อาคาร KBTG ถ.สาทรเหนือ แขวงสีลม เขตบางรัก",
+          "year": 3,
+          "province": "กรุงเทพมหานคร"
         }
       ],
       "issuedAt": "2026-11-11T00:00:00.000Z",

@@ -142,6 +142,21 @@ export function termSortKey(term: string): number {
   return m ? parseInt(m[2], 10) * 10 + parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
 }
 
+/**
+ * (Test Toolbar) รอบออกฝึกที่ใช้เป็น "รอบที่ 1" ตอนกดรีเซ็ต — ต้องมีรอบถัดไปให้เลือกเป็นรอบที่ 2
+ * - ยังมีรอบหลังจากรอบเดิม -> อยู่รอบเดิม (กดซ้ำแล้วไม่ถอยไปเรื่อย ๆ)
+ * - รอบเดิมเป็นรอบล่าสุดแล้ว / ไม่รู้รอบเดิม -> ถอยไปรอบก่อนรอบล่าสุด (ไม่มีรอบก่อนหน้า = อยู่รอบเดิม)
+ */
+export function pickRound1ResetWindow<T extends { id: number; term: string }>(windows: T[], baseId?: number | null): T | null {
+  const sorted = [...windows].sort((a, b) => termSortKey(a.term) - termSortKey(b.term));
+  const base = sorted.find((w) => w.id === baseId) ?? sorted[sorted.length - 1];
+  if (!base) return null;
+  const baseKey = termSortKey(base.term);
+  if (sorted.some((w) => termSortKey(w.term) > baseKey)) return base;
+  const earlier = sorted.filter((w) => termSortKey(w.term) < baseKey);
+  return earlier[earlier.length - 1] ?? base;
+}
+
 export function isValidTerm(term: string): boolean {
   return /^[123]\/\d{4}$/.test(String(term).trim());
 }
