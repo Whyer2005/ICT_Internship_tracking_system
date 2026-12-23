@@ -3133,6 +3133,9 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         letterRecipientPosition: s.placement?.contactPersonPosition || "",
         contactPersonPhone: s.placement?.companyPhone1 || "-",
         checklistStatus,
+        // วันที่ยื่น / อาจารย์ตรวจ Checklist — ใช้เรียงคิว "รอนานก่อน" (doc_queue_rules.ts)
+        checklistSubmittedAt: activeCompany?.createdAt || "",
+        checklistReviewedAt: activeCompany?.reviewedAt || "",
         interviewDate: wf.interviewDate || "2026-02-15",
         requestLetterIssued: Boolean(wf.requestLetterIssued),
         requestLetterDocNo: wf.requestLetterDocNo || "",

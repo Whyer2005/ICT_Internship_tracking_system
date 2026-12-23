@@ -2845,12 +2845,14 @@ window.loadSuperAdminOverview = async function() {
     }
     if (currentWorkspace === 'companies') renderCompanyMergeLogs();
 
-    const docQueueCount = (data.documentQueue || []).filter(
-      d => d.companyName !== 'ยังไม่ยื่นบริษัท' && !d.dispatchLetterIssued
-    ).length;
+    // คิวงาน = บริษัทที่เจ้าหน้าที่ต้องทำตอนนี้ (ตรงกับปุ่ม "ต้องทำตอนนี้") — ไม่นับที่รอที่ปรึกษา / รอบริษัท / ติด UP23
+    const docQueueCount = groupDocQueue(data.documentQueue || []).filter(g => window.DocQueueRules.groupInfo(g.items).bucket === 'ACTION').length;
     const badgeDocQueue = document.getElementById('badge-doc-queue');
     if (badgeDocQueue) {
       badgeDocQueue.textContent = `${docQueueCount} คิวงาน`;
+      badgeDocQueue.style.background = docQueueCount > 0 ? '#FEF3C7' : '#E2E8F0';
+      badgeDocQueue.style.color = docQueueCount > 0 ? '#B45309' : '#475569';
+      badgeDocQueue.style.borderColor = docQueueCount > 0 ? '#FDE68A' : '#CBD5E1';
       badgeDocQueue.classList.toggle('has-work', docQueueCount > 0);
     }
 
@@ -6542,7 +6544,6 @@ window.rescanCompanyResponseOcr = async function(studentId) {
   }
 };
 
-const NO_COMPANY_NAMES = ['ยังไม่ยื่นบริษัท', 'รอเลือกบริษัทใหม่ (ปลดล็อกแล้ว)'];
 const expandedDocGroups = new Set<string>();
 // บริษัทที่กด "ดูทั้งหมด" ในรายการ "หนังสือที่ออกแล้ว" (จำไว้ระหว่างรีเฟรชข้อมูล)
 const expandedBatchLists = new Set<string>();
@@ -6577,14 +6578,33 @@ function up23BlockedCellHtml(reason: string): string {
   `;
 }
 
-function docStageOf(d: any): 'NONE' | 'CHECKLIST' | 'READY_FOR_REQ' | 'WAITING_RESPONSE' | 'ACCEPTED' | 'DISPATCHED' {
-  if (NO_COMPANY_NAMES.includes(d.companyName)) return 'NONE';
-  if (d.dispatchLetterIssued) return 'DISPATCHED';
-  if (d.companyResponseStatus === 'ACCEPTED') return 'ACCEPTED';
-  if (d.requestLetterIssued) return 'WAITING_RESPONSE';
-  if (d.checklistStatus !== 'APPROVED') return 'CHECKLIST';
-  return 'READY_FOR_REQ';
+/** ขั้นของนิสิตในคิวหนังสือ (กติกา: src/client/components/doc_queue_rules.ts) */
+function docStageOf(d: any): string {
+  return window.DocQueueRules.stageOf(d);
 }
+
+/** จัดกลุ่มคิวตาม "บริษัท + จังหวัด" — บริษัทเดียวกันคนละสาขา = คนละกลุ่ม คนละฉบับหนังสือ (นิสิตที่ยังไม่ยื่นบริษัทรวมเป็นกลุ่มเดียว) */
+function groupDocQueue(list: any[]): { key: string; name: string; isNone: boolean; province: string; provinceKey: string; items: any[] }[] {
+  const groupMap = new Map<string, { key: string; name: string; isNone: boolean; province: string; provinceKey: string; items: any[] }>();
+  list.forEach(d => {
+    const isNone = docStageOf(d) === 'NONE';
+    const name = isNone ? 'ยังไม่ยื่นบริษัท / รอเลือกบริษัทใหม่' : (d.companyName || '-');
+    const provinceKey = isNone ? '' : docProvinceKey(d.companyProvince);
+    const key = isNone ? '__NONE__' : `${name.trim().toLowerCase()}|${provinceKey}`;
+    if (!groupMap.has(key)) groupMap.set(key, { key, name, isNone, province: '', provinceKey, items: [] });
+    const g = groupMap.get(key)!;
+    if (!g.province && provinceKey) g.province = docProvinceLabel(d.companyProvince);
+    g.items.push(d);
+  });
+  return Array.from(groupMap.values());
+}
+
+// ปุ่มกรองเร็วของคิวหนังสือ: ALL | ACTION | BLOCKED | WAITING | DONE
+let docQueueTab = 'ALL';
+window.setDocQueueTab = function(tab: string) {
+  docQueueTab = tab;
+  window.renderDocumentQueueTable();
+};
 
 // ===== ตัวกรอง "รุ่น" / "รอบออกฝึก" ที่ใช้ร่วมกัน (คิวออกหนังสือ, Co-op, ภาพรวม) =====
 function windowTermKey(term: string): number {
@@ -6670,16 +6690,33 @@ window.renderDocumentQueueTable = function() {
     if (majorVal !== 'ALL' && normalizeMajorName(d.major) !== majorVal) return false;
     if (!matchesCohortWindow(d, yearVal, windowVal)) return false;
     if (keyword) {
-      const hay = `${d.companyName} ${d.studentCode} ${d.nameTh} ${d.position}`.toLowerCase();
+      const hay = `${d.companyName} ${docProvinceKey(d.companyProvince)} ${d.studentCode} ${d.nameTh} ${d.position}`.toLowerCase();
       if (!hay.includes(keyword)) return false;
     }
     return true;
   });
 
+  // กลุ่มงานของแต่ละบริษัท → ตัวเลขบนปุ่มกรองเร็ว (นับบริษัท หลังตัวกรองอื่น) แล้วเรียงตามที่เลือก
+  const rules = window.DocQueueRules;
+  const sortMode = (document.getElementById('doc-queue-sort') as HTMLSelectElement | null)?.value || 'WORK';
+  const allGroups = rules.sortGroups(groupDocQueue(list), sortMode).map(g => ({ ...g, ...rules.groupInfo(g.items) }));
+  const companyGroups = allGroups.filter(g => !g.isNone);
+  document.querySelectorAll('[data-doc-tab]').forEach(btn => {
+    const t = btn.getAttribute('data-doc-tab');
+    btn.setAttribute('aria-selected', String(t === docQueueTab));
+    const countEl = btn.querySelector('.rq-tab-count');
+    if (!countEl) return;
+    const n = t === 'ALL' ? companyGroups.length : companyGroups.filter(g => g.bucket === t).length;
+    countEl.textContent = String(n);
+    countEl.classList.toggle('has-work', n > 0);
+  });
+  const groups = docQueueTab === 'ALL' ? allGroups : companyGroups.filter(g => g.bucket === docQueueTab);
+
   const summaryEl = document.getElementById('doc-queue-summary');
-  if (list.length === 0) {
+  if (groups.length === 0) {
     if (summaryEl) summaryEl.textContent = '';
-    container.innerHTML = '<div style="padding:18px; text-align:center; color:#94A3B8; background:#F8FAFC; border-radius:12px;">ไม่มีรายการนิสิตในตัวกรองนี้</div>';
+    const emptyText = docQueueTab === 'ACTION' && companyGroups.length > 0 ? 'ไม่มีงานที่ต้องทำตอนนี้' : 'ไม่มีรายการนิสิตในตัวกรองนี้';
+    container.innerHTML = `<div style="padding:18px; text-align:center; color:#94A3B8; background:#F8FAFC; border-radius:12px;">${emptyText}</div>`;
     return;
   }
 
@@ -6874,26 +6911,18 @@ window.renderDocumentQueueTable = function() {
     `;
   };
 
-  // จัดกลุ่มตาม "บริษัท + จังหวัด" — บริษัทเดียวกันคนละสาขา = คนละกลุ่ม คนละฉบับหนังสือ (นิสิตที่ยังไม่ยื่นบริษัทรวมไว้กลุ่มท้ายสุด)
-  const groupMap = new Map<string, { name: string; isNone: boolean; province: string; provinceKey: string; items: any[] }>();
-  list.forEach(d => {
-    const isNone = NO_COMPANY_NAMES.includes(d.companyName);
-    const name = isNone ? 'ยังไม่ยื่นบริษัท / รอเลือกบริษัทใหม่' : (d.companyName || '-');
-    const provinceKey = isNone ? '' : docProvinceKey(d.companyProvince);
-    const key = isNone ? '__NONE__' : `${name.trim().toLowerCase()}|${provinceKey}`;
-    if (!groupMap.has(key)) groupMap.set(key, { name, isNone, province: '', provinceKey, items: [] });
-    const g = groupMap.get(key)!;
-    if (!g.province && provinceKey) g.province = docProvinceLabel(d.companyProvince);
-    g.items.push(d);
-  });
-  const groups = Array.from(groupMap.entries()).sort((a, b) => {
-    if (a[1].isNone !== b[1].isNone) return a[1].isNone ? 1 : -1;
-    return b[1].items.length - a[1].items.length || a[1].name.localeCompare(b[1].name, 'th');
-  });
-
   if (summaryEl) {
-    summaryEl.textContent = `พบ ${groups.filter(g => !g[1].isNone).length} บริษัท • นิสิต ${list.length} คน`;
+    summaryEl.textContent = `พบ ${groups.filter(g => !g.isNone).length} บริษัท • นิสิต ${groups.reduce((n, g) => n + g.items.length, 0)} คน`;
   }
+
+  // หัวข้อคั่นกลุ่มงาน — เฉพาะตอนดู "ทั้งหมด" และเรียงตามงานที่ต้องทำก่อน
+  const BUCKET_COLOR = { ACTION: '#B45309', BLOCKED: '#B91C1C', WAITING: '#64748B', DONE: '#166534', NONE: '#94A3B8' };
+  const sectionHeadingHtml = (g, i: number) => {
+    if (docQueueTab !== 'ALL' || sortMode !== 'WORK' || (i > 0 && groups[i - 1].bucket === g.bucket)) return '';
+    const color = BUCKET_COLOR[g.bucket];
+    const count = g.isNone ? '' : ` <span style="font-weight:600; color:#64748B;">${groups.filter(x => x.bucket === g.bucket).length} บริษัท</span>`;
+    return `<h3 data-doc-section="${g.bucket}" style="display:flex; align-items:center; gap:7px; margin:${i > 0 ? '10px' : '0'} 0 0; font-size:13px; font-weight:800; color:${color};"><span aria-hidden="true" style="width:9px; height:9px; border-radius:50%; background:${color};"></span>${rules.BUCKET_LABEL[g.bucket]}${count}</h3>`;
+  };
 
   // ค้นหาด้วยคำค้น → เปิดทุกกลุ่มที่ตรงอัตโนมัติ
   const autoExpand = keyword.length > 0;
@@ -6902,7 +6931,9 @@ window.renderDocumentQueueTable = function() {
     ? `<span style="background:${bg}; color:${color}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;">${label} ${count}</span>`
     : '';
 
-  container.innerHTML = groups.map(([key, g]) => {
+  container.innerHTML = groups.map((g, groupIndex) => {
+    const key = g.key;
+    const waitedDays = g.bucket === 'ACTION' ? rules.daysWaiting(g.since) : 0;
     const isOpen = autoExpand || expandedDocGroups.has(docGroupId(key));
     const stages = g.items.map(docStageOf);
     const countOf = (s: string) => stages.filter(x => x === s).length;
@@ -6997,6 +7028,7 @@ window.renderDocumentQueueTable = function() {
     `;
 
     return `
+      ${sectionHeadingHtml(g, groupIndex)}
       <div data-doc-group="${gid}" style="border:1px solid ${isOpen ? '#C7D2FE' : '#E2E8F0'}; border-radius:14px; background:#FFFFFF; overflow:hidden;">
         <div onclick="window.toggleDocGroup('${gid}')" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:12px 16px; cursor:pointer; background:${isOpen ? '#F5F7FF' : (g.isNone ? '#F8FAFC' : '#FFFFFF')};">
           <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
@@ -7011,8 +7043,10 @@ window.renderDocumentQueueTable = function() {
                 ${stageChip(countOf('CHECKLIST'), 'รอที่ปรึกษา', '#F1F5F9', '#475569')}
                 ${stageChip(countOf('READY_FOR_REQ'), 'รอออกหนังสือ', '#FEF3C7', '#B45309')}
                 ${stageChip(countOf('WAITING_RESPONSE'), 'รอผลตอบรับ', '#E0F2FE', '#0369A1')}
+                ${stageChip(countOf('CONFIRM_RESPONSE'), 'รอยืนยันแบบตอบรับ', '#FEF3C7', '#B45309')}
                 ${stageChip(countOf('ACCEPTED'), 'รอออกหนังสือส่งตัว', '#DCFCE7', '#166534')}
                 ${stageChip(countOf('DISPATCHED'), 'ส่งตัวแล้ว', '#DBEAFE', '#1E40AF')}
+                ${waitedDays > 0 ? `<span title="นับจากวันที่ถึงขั้นที่เจ้าหน้าที่ต้องทำ (คนที่รอนานที่สุด)" style="color:#B45309; padding:2px 4px; font-size:11px; font-weight:700; white-space:nowrap;">รอมา ${waitedDays} วัน</span>` : ''}
                 ${groupBatches.length > 0 ? `<span style="background:#F8FAFC; color:#475569; border:1px solid #E2E8F0; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;">📚 ${groupBatches.length} ฉบับ</span>` : ''}
               </div>
             </div>
@@ -7042,7 +7076,7 @@ window.renderDocumentQueueTable = function() {
 
   const expandBtn = document.getElementById('doc-queue-expand-btn');
   if (expandBtn) {
-    const allOpen = groups.length > 0 && groups.every(([k]) => autoExpand || expandedDocGroups.has(docGroupId(k)));
+    const allOpen = groups.length > 0 && groups.every(g => autoExpand || expandedDocGroups.has(docGroupId(g.key)));
     expandBtn.textContent = allOpen ? 'ย่อทั้งหมด' : 'ขยายทั้งหมด';
   }
 };

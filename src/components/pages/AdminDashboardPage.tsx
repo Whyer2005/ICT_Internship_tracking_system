@@ -1253,6 +1253,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/official_letter.js",
   "../components/student_overview.js",
   "../components/company_summary.js",
+  "../components/doc_queue_rules.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
@@ -2551,7 +2552,7 @@ ${majorOptionsHtml("                    ")}
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
             <div style="flex:1; min-width:200px; position:relative;">
               <span class="material-icons" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:18px; color:#94A3B8; pointer-events:none;">search</span>
-              <input type="text" id="doc-queue-keyword" class="input-field" oninput="renderDocumentQueueTable()" placeholder="ค้นหาบริษัท / รหัส / ชื่อนิสิต" style="padding-left:36px !important; margin:0; font-size:12.5px;" />
+              <input type="text" id="doc-queue-keyword" class="input-field" oninput="renderDocumentQueueTable()" placeholder="ค้นหาบริษัท / จังหวัด / รหัส / ชื่อนิสิต" style="padding-left:36px !important; margin:0; font-size:12.5px;" />
             </div>
             <select id="doc-queue-major" class="input-field" onchange="renderDocumentQueueTable()" style="width:auto; min-width:150px; margin:0; font-size:12.5px;">
               <option value="ALL">ทุกสาขา</option>
@@ -2566,6 +2567,7 @@ ${majorOptionsHtml("                    ")}
               <option value="ALL">ทุกสถานะ</option>
               <option value="READY_FOR_REQ">รอออกหนังสือขอความอนุเคราะห์</option>
               <option value="WAITING_RESPONSE">รอผลใบตอบรับจากบริษัท</option>
+              <option value="CONFIRM_RESPONSE">รอยืนยันแบบตอบรับ</option>
               <option value="ACCEPTED">ตอบรับแล้ว / รอออกหนังสือส่งตัว</option>
               <option value="DISPATCHED">ออกหนังสือส่งตัวแล้ว</option>
             </select>
@@ -2574,6 +2576,24 @@ ${majorOptionsHtml("                    ")}
               ซ่อนนิสิตที่ยังไม่ยื่นบริษัท
             </label>
             <button type="button" onclick="window.toggleAllDocGroups()" id="doc-queue-expand-btn" style="background:#F1F5F9; border:1px solid #CBD5E1; color:#475569; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;">ขยายทั้งหมด</button>
+          </div>
+          <!-- ปุ่มกรองเร็วตามงาน (นับเป็นบริษัท) + การเรียง · กติกา: src/client/components/doc_queue_rules.ts -->
+          <div class="rq-toolbar">
+            <div class="rq-tabs" role="tablist" aria-label="กลุ่มงานในคิวออกหนังสือ" style="flex-wrap:wrap;">
+              <button type="button" class="rq-tab" role="tab" data-doc-tab="ALL" aria-selected="true" onclick="setDocQueueTab('ALL')">ทั้งหมด <span class="rq-tab-count">0</span></button>
+              <button type="button" class="rq-tab rq-tab--wait" role="tab" data-doc-tab="ACTION" aria-selected="false" onclick="setDocQueueTab('ACTION')" title="รอออกหนังสือขอความอนุเคราะห์ / รอยืนยันแบบตอบรับ / รอออกหนังสือส่งตัว">ต้องทำตอนนี้ <span class="rq-tab-count">0</span></button>
+              <button type="button" class="rq-tab" role="tab" data-doc-tab="BLOCKED" aria-selected="false" onclick="setDocQueueTab('BLOCKED')" title="ติด UP23 หรือชั่วโมงอบรมไม่ครบ ยังออกหนังสือไม่ได้">ติดปัญหา <span class="rq-tab-count">0</span></button>
+              <button type="button" class="rq-tab" role="tab" data-doc-tab="WAITING" aria-selected="false" onclick="setDocQueueTab('WAITING')" title="รออาจารย์ที่ปรึกษา นิสิต หรือบริษัท">รอคนอื่น <span class="rq-tab-count">0</span></button>
+              <button type="button" class="rq-tab" role="tab" data-doc-tab="DONE" aria-selected="false" onclick="setDocQueueTab('DONE')" title="ออกหนังสือส่งตัวครบทุกคนแล้ว">เสร็จแล้ว <span class="rq-tab-count">0</span></button>
+            </div>
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:#475569; white-space:nowrap;">
+              เรียงตาม
+              <select id="doc-queue-sort" class="input-field" onchange="renderDocumentQueueTable()" style="width:auto; min-width:170px; margin:0; font-size:12.5px;">
+                <option value="WORK">งานที่ต้องทำก่อน</option>
+                <option value="NAME">ชื่อบริษัท ก-ฮ</option>
+                <option value="COUNT">จำนวนนิสิต</option>
+              </select>
+            </label>
           </div>
           <div id="doc-queue-summary" style="font-size:12px; color:#64748B; margin-bottom:8px;"></div>
           <div id="doc-workflow-groups" style="display:flex; flex-direction:column; gap:10px;">

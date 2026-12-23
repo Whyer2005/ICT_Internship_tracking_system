@@ -325,10 +325,13 @@
       "hrPhone": "-",
       "hrEmail": "googleschaimai@gmail.com",
       "recommendedPositions": "Full-Stack Developer",
-      "status": "PENDING_REVIEW",
+      "status": "VERIFIED",
       "submittedByStudentCode": "67024964",
       "submittedByStudentName": "นายกันตินันท์ เก่งกล้า",
-      "createdAt": "2026-12-23T08:14:08.845Z"
+      "createdAt": "2026-12-23T08:14:08.845Z",
+      "verifiedAt": "2026-12-23T09:03:48.049Z",
+      "verifiedByRole": "STAFF",
+      "verifiedByName": "นางสาวเมธยา ราชคมน์"
     },
     {
       "id": "COMP-NEW-38",
