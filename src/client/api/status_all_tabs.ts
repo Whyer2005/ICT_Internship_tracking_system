@@ -69,6 +69,9 @@ type UrlMode = "push" | "replace" | null;
   let up23Done: boolean | null = null;
   const UP23_REASON = "ยังไม่ได้ตรวจสอบโครงสร้างหลักสูตร (UP23)";
   const up23Locked = (): TabInfo => ({ done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [UP23_REASON] });
+  // ติดวิชาและอาจารย์ที่ปรึกษายังไม่อนุญาต = ยื่น Checklist ใบแรกไม่ได้ (CV / ชั่วโมงอบรมไม่ล็อก)
+  let up23Blocked = false;
+  const UP23_BLOCKED_REASON = "ติดวิชาใน UP23 — รออาจารย์ที่ปรึกษาอนุญาต";
   let activeTab: string | null = null;
   let pendingUrlTab: string | null = null;
   let viewingLockInfo = false;
@@ -134,6 +137,9 @@ type UrlMode = "push" | "replace" | null;
         if (!s.isChecklistUnlocked) return { done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [] };
         // ยังไม่เคยยื่น Checklist + ยังไม่ตรวจ UP23 = ยื่นใบแรกไม่ได้ (คนที่ยื่นไปแล้วยังดูสถานะได้ตามเดิม)
         if (up23Done === false && s.companyCount === 0) return up23Locked();
+        if (up23Blocked && s.companyCount === 0) {
+          return { done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [UP23_BLOCKED_REASON] };
+        }
         if (s.isChecklistApproved) return { done: true, locked: false, badge: "ผ่านแล้ว", tone: "done", reasons: [] };
         if (s.hasPendingChecklist) return { done: false, locked: false, badge: "กำลังรอตรวจ", tone: "pending", reasons: [] };
         return { done: false, locked: false, badge: "ยังไม่ครบ", tone: "todo", reasons: [] };
@@ -399,8 +405,9 @@ type UrlMode = "push" | "replace" | null;
   });
 
   window.addEventListener("status-all:up23-state", (event) => {
-    const d = (event as CustomEvent<{ done: boolean }>).detail || ({} as { done: boolean });
+    const d = (event as CustomEvent<{ done: boolean; blocked?: boolean }>).detail || ({} as { done: boolean; blocked?: boolean });
     up23Done = Boolean(d.done);
+    up23Blocked = Boolean(d.blocked);
     render();
     // อยู่ในแท็บที่เพิ่งถูกล็อก (เช่นเปิด ?tab=cv มาก่อนตรวจ UP23) → พากลับไปแท็บที่ต้องทำ
     if (state && state.ready && activeTab && describe(activeTab).locked && !viewingLockInfo) {

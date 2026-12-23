@@ -1809,7 +1809,11 @@ function dispatchPendingTagsHtml(s) {
 function up23TagHtml(c) {
   if (!c || !c.hasFailed) return '';
   const n = Number(c.failedCount) || 0;
-  return ` <span title="นิสิตแจ้งว่ามีวิชาที่ตก / ไม่ผ่านตามแผน (ตรวจสอบโครงสร้างหลักสูตร UP23) — ดูรายวิชาในหน้ารายละเอียดนิสิต" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">warning</span>ติดวิชา${n ? ` ${n}` : ''}</span>`;
+  // แดง = รออาจารย์ที่ปรึกษาพิจารณา (ล็อกตั้งแต่ Checklist) · ส้ม = อนุญาตแล้ว
+  const allowed = c.status === 'ALLOWED';
+  const tone = allowed ? 'background:#FFEDD5; color:#C2410C; border:1px solid #FED7AA;' : 'background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA;';
+  const title = `นิสิตแจ้งว่ามีวิชาที่ได้ F, I หรือ U (UP23) — ${allowed ? 'อาจารย์ที่ปรึกษาอนุญาตให้ทำต่อแล้ว' : 'ยื่น Checklist ไม่ได้จนกว่าอาจารย์ที่ปรึกษาจะอนุญาต'} · ดูรายวิชาในหน้ารายละเอียดนิสิต`;
+  return ` <span title="${title}" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; ${tone} font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">${allowed ? 'check_circle' : 'lock'}</span>ติดวิชา${n ? ` ${n}` : ''} · ${allowed ? 'ที่ปรึกษาอนุญาตแล้ว' : 'รอที่ปรึกษา'}</span>`;
 }
 
 function programPathTagHtml(path) {
@@ -6565,6 +6569,14 @@ function docGroupId(key: string): string {
 }
 
 
+/** ช่องหนังสือของคนที่ออกให้ไม่ได้เพราะ UP23 (เหตุผลจาก server: up23LetterBlocks) */
+function up23BlockedCellHtml(reason: string): string {
+  return `
+    <div style="font-size:11.5px; color:#B91C1C; font-weight:700;">🔒 ยังออกหนังสือไม่ได้</div>
+    <div style="font-size:10.5px; color:#991B1B; margin-top:2px;">${escapeHtmlText(reason)}</div>
+  `;
+}
+
 function docStageOf(d: any): 'NONE' | 'CHECKLIST' | 'READY_FOR_REQ' | 'WAITING_RESPONSE' | 'ACCEPTED' | 'DISPATCHED' {
   if (NO_COMPANY_NAMES.includes(d.companyName)) return 'NONE';
   if (d.dispatchLetterIssued) return 'DISPATCHED';
@@ -6709,6 +6721,8 @@ window.renderDocumentQueueTable = function() {
       reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">นิสิตยื่น Checklist หลายบริษัท — รอเลือกบริษัทที่ยื่นจริงก่อน</span>`;
     } else if (d.checklistStatus !== 'APPROVED') {
       reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">รอ อ.ที่ปรึกษาอนุมัติ Checklist ก่อน</span>`;
+    } else if (d.up23Blocked) {
+      reqColHtml = up23BlockedCellHtml(d.up23Blocked);
     } else {
       const cancelledBatch = latestCancelledBatchOf(d.studentId);
       reqColHtml = `
@@ -6815,6 +6829,8 @@ window.renderDocumentQueueTable = function() {
           📄 พิมพ์หนังสือส่งตัว (PDF)
         </button>
       `;
+    } else if (d.companyResponseStatus === 'ACCEPTED' && d.up23Blocked) {
+      dispColHtml = up23BlockedCellHtml(d.up23Blocked);
     } else if (d.companyResponseStatus === 'ACCEPTED' && d.hoursShortfall) {
       // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ออกหนังสือส่งตัวไม่ได้ (SCRUM-168)
       dispColHtml = `
@@ -6890,8 +6906,10 @@ window.renderDocumentQueueTable = function() {
     const isOpen = autoExpand || expandedDocGroups.has(docGroupId(key));
     const stages = g.items.map(docStageOf);
     const countOf = (s: string) => stages.filter(x => x === s).length;
-    const readyIds = g.items.filter(d => docStageOf(d) === 'READY_FOR_REQ').map(d => d.studentId);
-    const acceptedItems = g.items.filter(d => docStageOf(d) === 'ACCEPTED');
+    const readyIds = g.items.filter(d => docStageOf(d) === 'READY_FOR_REQ' && !d.up23Blocked).map(d => d.studentId);
+    // ติดวิชา / ยังไม่ตรวจ UP23 รอบนี้ → ใส่ในหนังสือไม่ได้ (นับเฉพาะคนที่ถึงขั้นออกหนังสือแล้ว)
+    const up23BlockedCount = g.items.filter(d => d.up23Blocked && ['READY_FOR_REQ', 'ACCEPTED'].includes(docStageOf(d))).length;
+    const acceptedItems = g.items.filter(d => docStageOf(d) === 'ACCEPTED' && !d.up23Blocked);
     // หนังสือส่งตัวใส่ได้เฉพาะคนที่ชั่วโมงอบรมที่ผ่านการตรวจครบ (SCRUM-168)
     const acceptedIds = acceptedItems.filter(d => !d.hoursShortfall).map(d => d.studentId);
     const hoursLackingCount = acceptedItems.length - acceptedIds.length;
@@ -6923,6 +6941,12 @@ window.renderDocumentQueueTable = function() {
             style="background:#FFFBEB; color:#B45309; border:1px solid #FDE68A; padding:5px 9px; border-radius:8px; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
             <span class="material-icons" style="font-size:14px;">hourglass_top</span>
             ชั่วโมงไม่ครบ ${hoursLackingCount} คน (ยังออกหนังสือส่งตัวไม่ได้)
+          </span>` : ''}
+        ${up23BlockedCount > 0 ? `
+          <span title="ติดวิชา (UP23) และอาจารย์ที่ปรึกษายังไม่อนุญาต หรือยังไม่ได้ตรวจ UP23 ของรอบนี้ — ยังใส่ในหนังสือไม่ได้"
+            style="background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; padding:5px 9px; border-radius:8px; font-size:11px; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+            <span class="material-icons" style="font-size:14px;">lock</span>
+            ติด UP23 ${up23BlockedCount} คน (ยังออกหนังสือไม่ได้)
           </span>` : ''}
       </div>
     `;

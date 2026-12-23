@@ -440,26 +440,33 @@ window.clearNotInterning = async function() {
   }
 };
 
-// ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง — อาจารย์ที่ปรึกษา / อาจารย์ประจำวิชา / เจ้าหน้าที่ ดูอย่างเดียว (SCRUM-159 / 160)
-// cc = { round, current, history } จาก curriculumCheckDetail (src/utils/curriculumCheckDb.ts)
+// ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง (SCRUM-159 / 160)
+// ติดวิชา: อาจารย์ที่ปรึกษาของนิสิตอนุญาตให้ทำต่อ / เปิดให้แก้ได้ (cc.canManage) · อาจารย์ประจำวิชา / เจ้าหน้าที่ ดูอย่างเดียว
+// cc = { round, current, history, canManage, hasAdvisor, editLocked } จาก curriculumCheckDetail (src/utils/curriculumCheckDb.ts)
 const SD_UP23_GRADE_LABEL = { F: 'F', W: 'W', I: 'I', U: 'U', NOT_REGISTERED: 'ยังไม่ได้ลงทะเบียน' };
 function sdUp23Esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 function sdUp23CheckHtml(c) {
+  const file = c.fileUrl
+    ? `<a href="${sdUp23Esc(c.fileUrl)}" target="_blank" rel="noopener noreferrer" style="color:#1541D2; font-weight:600;">${sdUp23Esc(c.fileName || 'ไฟล์ UP23')}</a>`
+    : '<span style="color:#94A3B8;">ไม่มีไฟล์ (บันทึกก่อนระบบบังคับแนบ)</span>';
   if (!c.hasFailed) {
-    const file = c.fileUrl
-      ? `<a href="${sdUp23Esc(c.fileUrl)}" target="_blank" rel="noopener noreferrer" style="color:#1541D2; font-weight:600;">${sdUp23Esc(c.fileName || 'ไฟล์ UP23')}</a>`
-      : '-';
-    return `<div style="color:#166534;">✓ ไม่มีวิชาที่ตก / ไม่ผ่านตามแผน · หลักฐาน: ${file}</div>`;
+    return `<div style="color:#166534;">✓ ไม่มีวิชาติด · หลักฐาน: ${file}</div>`;
   }
+  // ภาคเรียนเก็บรวมเป็น "1/2568" (3 = ภาคฤดูร้อน) → แสดงแยก 2 คอลัมน์
+  const termCells = (term) => {
+    const [semester = '', year = ''] = String(term || '').split('/');
+    return [semester === '3' ? 'ฤดูร้อน' : semester || '-', year || '-']
+      .map((v) => `<td style="padding:5px 8px; color:#475569; white-space:nowrap;">${sdUp23Esc(v)}</td>`).join('');
+  };
   const rows = (c.failedCourses || []).map((x) => `<tr style="border-top:1px solid #F1F5F9;">
       <td style="padding:5px 8px; font-weight:600; color:#1E293B; white-space:nowrap;">${sdUp23Esc(x.code)}</td>
       <td style="padding:5px 8px; color:#334155;">${sdUp23Esc(x.name)}</td>
       <td style="padding:5px 8px; color:#B91C1C; font-weight:700; white-space:nowrap;">${sdUp23Esc(SD_UP23_GRADE_LABEL[x.grade] || x.grade)}</td>
-      <td style="padding:5px 8px; color:#475569; white-space:nowrap;">${sdUp23Esc(x.term)}</td>
+      ${termCells(x.term)}
     </tr>`).join('');
-  return `<div style="color:#B91C1C; font-weight:700; margin-bottom:4px;">⚠️ ติดวิชา ${(c.failedCourses || []).length} วิชา (ตก / ไม่ผ่านตามแผน)</div>
+  return `<div style="color:#B91C1C; font-weight:700; margin-bottom:4px;">⚠️ ติดวิชา ${(c.failedCourses || []).length} วิชา <span style="font-weight:400; color:#475569;">· หลักฐาน: ${file}</span></div>
     <div style="overflow-x:auto; border:1px solid #FECACA; border-radius:10px;">
       <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
         <thead style="background:#FEF2F2;"><tr>
@@ -467,6 +474,7 @@ function sdUp23CheckHtml(c) {
           <th style="padding:5px 8px; text-align:left; color:#991B1B;">ชื่อวิชา</th>
           <th style="padding:5px 8px; text-align:left; color:#991B1B;">เกรด</th>
           <th style="padding:5px 8px; text-align:left; color:#991B1B;">ภาคเรียน</th>
+          <th style="padding:5px 8px; text-align:left; color:#991B1B;">ปีการศึกษา</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
@@ -496,6 +504,84 @@ function renderProfileEditHistory(list) {
     </details>`;
 }
 
+const SD_UP23_ACTION_LABEL = { ALLOW: 'อนุญาตให้ทำต่อ', UNLOCK_EDIT: 'เปิดให้แก้ UP23 (1 ครั้ง)', RELOCK: 'ล็อกใหม่', CHANGED_TO_PASSED: 'แก้เป็น "ไม่ติดวิชา"' };
+function sdUp23Date(iso) {
+  return iso ? new Date(iso).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+}
+
+// สถานะการพิจารณา + ปุ่มของอาจารย์ที่ปรึกษา + ประวัติ
+function sdUp23ReviewHtml(cc) {
+  const c = cc.current;
+  if (!c) return '';
+  const box = (bg, border, fg, html) => `<div style="margin-top:8px; padding:9px 12px; background:${bg}; border:1px solid ${border}; border-radius:10px; font-size:12.5px; color:${fg}; line-height:1.6;">${html}</div>`;
+  let html = '';
+  if (c.status === 'WAITING_ADVISOR') {
+    const lockText = '🔒 <b>ล็อกตั้งแต่ Checklist เป็นต้นไป</b> — ';
+    if (cc.canManage) {
+      html += box('#FEF2F2', '#FECACA', '#991B1B', `${lockText}นิสิตยื่น Checklist / สมัครสหกิจไม่ได้จนกว่าคุณจะอนุญาต
+        <textarea id="sd-up23-reason" rows="2" maxlength="500" aria-label="เหตุผลที่อนุญาต" placeholder="เหตุผลที่อนุญาต (จำเป็น) เช่น วางแผนลงเรียนซ้ำเทอมหน้าแล้ว" style="display:block; width:100%; box-sizing:border-box; margin-top:8px; padding:8px 10px; border:1px solid #CBD5E1; border-radius:8px; font:inherit; color:#1E293B; background:#fff; resize:vertical;"></textarea>
+        <div style="font-size:11.5px; color:#64748B; margin-top:2px;">นิสิตไม่เห็นเหตุผลนี้ · อาจารย์ประจำวิชาและเจ้าหน้าที่เห็น</div>
+        <button type="button" id="sd-up23-allow" onclick="sdUp23Review('allow')" class="btn btn-primary btn-sm" style="margin-top:8px; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:16px;">lock_open</span> อนุญาตให้ทำขั้นตอนต่อไป</button>`);
+    } else {
+      html += box('#FEF2F2', '#FECACA', '#991B1B', lockText + (cc.hasAdvisor ? 'รออาจารย์ที่ปรึกษาพิจารณา' : 'นิสิตยังไม่มีอาจารย์ที่ปรึกษา ต้องตั้งอาจารย์ที่ปรึกษาก่อนจึงจะพิจารณาได้'));
+    }
+  } else if (c.status === 'ALLOWED') {
+    html += box('#F0FDF4', '#BBF7D0', '#166534', `✓ <b>อาจารย์ที่ปรึกษาอนุญาตให้ทำต่อแล้ว</b> · ${sdUp23Esc(c.allowedBy || '-')} · ${sdUp23Esc(sdUp23Date(c.allowedAt))}<br>เหตุผล: ${sdUp23Esc(c.allowedReason || '-')}`);
+  }
+  if (c.editUnlockedAt) {
+    html += box('#FFFBEB', '#FDE68A', '#92400E', `🔓 เปิดให้นิสิตแก้ UP23 ไว้ 1 ครั้ง · ${sdUp23Esc(c.editUnlockedBy || '-')} · ${sdUp23Esc(sdUp23Date(c.editUnlockedAt))} — รอนิสิตบันทึก`);
+  } else if (cc.canManage && cc.editLocked) {
+    html += `<div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button type="button" id="sd-up23-unlock" onclick="sdUp23Review('unlock-edit')" class="btn btn-outline btn-sm" style="display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:16px;">edit</span> เปิดให้แก้ UP23</button>
+      <span style="font-size:11.5px; color:#64748B;">ใช้เมื่อนิสิตกรอกผิดหรือผลเปลี่ยน · นิสิตแก้ได้ 1 ครั้ง</span>
+    </div>`;
+  }
+  const log = (c.reviewLog || []).slice().reverse();
+  if (log.length) {
+    html += `<details style="margin-top:8px;"><summary style="cursor:pointer; color:#475569; font-weight:600; font-size:12.5px;">ประวัติการพิจารณา (${log.length})</summary>
+      <div style="margin-top:4px; font-size:12.5px; color:#475569;">${log.map((e) => `<div style="padding:5px 0; border-top:1px dashed #E2E8F0;"><b style="color:#334155;">${sdUp23Esc(SD_UP23_ACTION_LABEL[e.action] || e.action)}</b> · ${sdUp23Esc(e.by || '-')} · ${sdUp23Esc(sdUp23Date(e.at))}${e.reason ? `<div>${sdUp23Esc(e.reason)}${e.courses ? ` — ${sdUp23Esc(e.courses)}` : ''}</div>` : ''}</div>`).join('')}</div>
+    </details>`;
+  }
+  return html;
+}
+
+window.sdUp23Review = async function(action) {
+  const cur = sdCurriculumCheck && sdCurriculumCheck.current;
+  if (!cur) return;
+  let reason = '';
+  if (action === 'allow') {
+    const input = document.getElementById('sd-up23-reason');
+    reason = ((input && input.value) || '').trim();
+    if (!reason) {
+      alert('กรุณาใส่เหตุผลที่อนุญาต');
+      if (input) input.focus();
+      return;
+    }
+  } else if (!confirm('เปิดให้นิสิตแก้ผล UP23 ได้ 1 ครั้ง?\n• ถ้านิสิตเปลี่ยนเป็น "ไม่ติดวิชา" จะยื่น Checklist ได้ทันที (ระบบแจ้งให้คุณตรวจไฟล์)\n• ถ้านิสิตแก้รายวิชาที่ติด ต้องพิจารณาอนุญาตใหม่')) {
+    return;
+  }
+  const btn = document.getElementById(action === 'allow' ? 'sd-up23-allow' : 'sd-up23-unlock');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/advisor/students/${studentId}/curriculum-check/${action}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason, updatedAt: cur.updatedAt }),
+    });
+    const data = await res.json();
+    alert((data.success ? '✅ ' : '⚠️ ') + (data.message || (data.success ? 'บันทึกแล้ว' : 'บันทึกไม่สำเร็จ')));
+    if (data.success || res.status === 409) {
+      const fresh = await (await fetch(`/api/admin/students/${studentId}`)).json();
+      if (fresh.success) renderCurriculumCheck(fresh.curriculumCheck);
+      return;
+    }
+  } catch (err) {
+    console.error('UP23 review error:', err);
+    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  }
+  if (btn) btn.disabled = false;
+};
+
 let sdCurriculumCheck = null;
 function renderCurriculumCheck(cc) {
   sdCurriculumCheck = cc || null;
@@ -507,7 +593,7 @@ function renderCurriculumCheck(cc) {
   }
   const when = (c) => (c.updatedAt ? ` · บันทึกเมื่อ ${new Date(c.updatedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}` : '');
   const current = cc.current
-    ? `${sdUp23CheckHtml(cc.current)}<div style="font-size:11.5px; color:#94A3B8; margin-top:4px;">รอบที่ ${sdUp23Esc(cc.round)}${when(cc.current)} · นิสิตตรวจเองใน REG (ไม่ต้องรออาจารย์ตรวจ)</div>`
+    ? `${sdUp23CheckHtml(cc.current)}<div style="font-size:11.5px; color:#94A3B8; margin-top:4px;">รอบที่ ${sdUp23Esc(cc.round)}${when(cc.current)} · นิสิตตรวจเองใน REG</div>${sdUp23ReviewHtml(cc)}`
     : `<div style="color:#B91C1C; font-weight:600;">ยังไม่ได้ตรวจสอบในรอบที่ ${sdUp23Esc(cc.round)}</div>`;
   const history = (cc.history || []).filter(Boolean);
   const historyHtml = history.length

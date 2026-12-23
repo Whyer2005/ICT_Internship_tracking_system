@@ -578,7 +578,7 @@ model Notification {
 }
 
 /// ผลตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเองใน REG — 1 แถวต่อนิสิตต่อรอบออกฝึก (SCRUM-159 · ประชุม 15 ธ.ค. 2569)
-/// ไม่ติดวิชา = แนบไฟล์ UP23 เป็นหลักฐาน · ติดวิชา = กรอกรายวิชาเอง (ไม่ต้องแนบไฟล์) · ไม่ต้องรออาจารย์ตรวจ
+/// แนบไฟล์ UP23 ทุกกรณี (SCRUM-184) · ติดวิชา (F/I/U) = กรอกรายวิชาเพิ่ม · ไม่ต้องรออาจารย์ตรวจ
 /// กติกาอยู่ที่ src/utils/curriculumCheck.ts
 model CurriculumCheck {
   id            Int      @id @default(autoincrement())
@@ -587,8 +587,16 @@ model CurriculumCheck {
   round         Int      @default(1) // รอบที่ (studentRoundsMap.currentRound) — รอบใหม่ต้องตรวจใหม่ รอบเก่าเก็บเป็นประวัติ
   hasFailed     Boolean // true = มีวิชาที่ตก / ไม่ผ่านตามแผน
   failedCourses Json? // [{ code, name, grade, term }] เฉพาะกรณีติดวิชา
-  fileUrl       String? // ไฟล์ UP23 (กรณีไม่ติดวิชา)
+  fileUrl       String? // ไฟล์ UP23 (แนบทุกกรณี)
   fileName      String?
+  // ติดวิชา = ล็อกตั้งแต่ Checklist จนกว่าอาจารย์ที่ปรึกษาจะอนุญาตให้ทำต่อ (ต้องใส่เหตุผล)
+  allowedAt      DateTime?
+  allowedBy      String?
+  allowedReason  String?
+  // อาจารย์ที่ปรึกษาเปิดให้นิสิตแก้ผลหลังยื่น Checklist แล้ว (ใช้ได้ 1 ครั้ง — บันทึกแล้วล้างค่า)
+  editUnlockedAt DateTime?
+  editUnlockedBy String?
+  reviewLog      Json? // ประวัติการพิจารณา [{ action: ALLOW | UNLOCK_EDIT | RELOCK | CHANGED_TO_PASSED, at, by, reason?, courses? }]
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

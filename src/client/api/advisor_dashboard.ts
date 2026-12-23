@@ -1610,7 +1610,11 @@ function advisorProgramTagHtml(path) {
 function advisorUp23TagHtml(c) {
   if (!c || !c.hasFailed) return '';
   const n = Number(c.failedCount) || 0;
-  return ` <span title="นิสิตแจ้งว่ามีวิชาที่ตก / ไม่ผ่านตามแผน (ตรวจสอบโครงสร้างหลักสูตร UP23) — ดูรายวิชาในหน้ารายละเอียดนิสิต" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">warning</span>ติดวิชา${n ? ` ${n}` : ''}</span>`;
+  // แดง = รอคุณพิจารณา (ล็อกตั้งแต่ Checklist) · ส้ม = อนุญาตแล้ว
+  const allowed = c.status === 'ALLOWED';
+  const tone = allowed ? 'background:#FFEDD5; color:#C2410C; border:1px solid #FED7AA;' : 'background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA;';
+  const title = `นิสิตแจ้งว่ามีวิชาที่ได้ F, I หรือ U (UP23) — ${allowed ? 'อนุญาตให้ทำต่อแล้ว' : 'ยื่น Checklist ไม่ได้จนกว่าอาจารย์ที่ปรึกษาจะอนุญาต'} · ดูรายวิชาในหน้ารายละเอียดนิสิต`;
+  return ` <span title="${title}" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; padding:1px 8px; border-radius:999px; ${tone} font-size:11px; font-weight:700; white-space:nowrap; vertical-align:middle;"><span class="material-icons" style="font-size:13px;">${allowed ? 'check_circle' : 'lock'}</span>ติดวิชา${n ? ` ${n}` : ''} · ${allowed ? 'อนุญาตแล้ว' : 'รอพิจารณา'}</span>`;
 }
 
 /** escape ข้อความในป้ายสหกิจ (ชื่อบริษัทมาจากประกาศ/นิสิต) */

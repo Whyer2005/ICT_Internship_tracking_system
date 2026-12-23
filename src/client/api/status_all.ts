@@ -1839,7 +1839,7 @@ function syncChecklistAddButton() {
       ? 'ยื่น Checklist บริษัทเพิ่ม (ไม่จำกัดจำนวน · ยื่นจริงได้ทีละ 1 ที่)'
       : currentCompanyMeta.blockReason
     : '';
-  btn.onclick = hasCompanies && !currentCompanyMeta.canAdd
+  btn.onclick = !currentCompanyMeta.canAdd && (hasCompanies || currentCompanyMeta.blockReason)
     ? (e) => { e.preventDefault(); alert('⚠️ ' + (currentCompanyMeta.blockReason || 'ยังยื่น Checklist บริษัทเพิ่มไม่ได้')); }
     : null;
 }

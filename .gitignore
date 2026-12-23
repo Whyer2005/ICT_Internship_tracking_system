@@ -38,3 +38,6 @@ data/*.xlsx
 data/*.xls
 data/*.csv
 data/acceptance_forms/
+
+# ไฟล์เสียง/ถอดเสียงการประชุม (ข้อมูลภายใน — repo เป็นสาธารณะ ห้าม commit)
+ถอดเสียงการประชุม/

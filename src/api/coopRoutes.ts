@@ -21,7 +21,7 @@ import {
 } from "../utils/internshipWindows";
 import { uploadToCloudinary } from "../utils/cloudinary";
 import { activeCoopCompanies, approvedCoopPostingIds, chosenCompanyId, focusInternshipCompany } from "../utils/multiCompany";
-import { curriculumGate } from "../utils/curriculumCheckDb";
+import { up23ChecklistGate } from "../utils/curriculumCheckDb";
 import { sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
 import { coopPayload, withNote } from "../utils/notificationRules";
@@ -645,9 +645,9 @@ async function getStudentCoopContext(userId: number) {
   }
   // CV: อัปโหลดแล้วพอ (อาจารย์คอมเมนต์อย่างเดียว ไม่อนุมัติ)
   if (!student.cv?.fileUrl) reasons.push("ยังไม่ได้อัปโหลด Resume (CV)");
-  // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → สมัครสหกิจไม่ได้ (SCRUM-159)
-  const up23 = await curriculumGate(student);
-  if (!up23.done) reasons.push(up23.message);
+  // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ / ติดวิชาและที่ปรึกษายังไม่อนุญาต → สมัครสหกิจไม่ได้ (SCRUM-159)
+  const up23 = await up23ChecklistGate(student);
+  if (up23.message) reasons.push(up23.message);
   // ชั่วโมงอบรม (ที่ผ่านการตรวจ) ยังไม่ครบ = สมัครสหกิจไม่ได้ — ดูประกาศได้ตามปกติ
   // (ผู้ใช้ 18 ธ.ค. 2569 · SCRUM-168: ในระบบไม่มีขั้นหนังสือของสหกิจ จึงล็อกที่การสมัครแทน · เดิมมติ 2 ธ.ค. ไม่ล็อก → แก้ BR-73)
   const hoursShort = trainingShortfallText(sumTrainingHours(student.trainingRecords));

@@ -631,6 +631,10 @@ async function loadData() {
     lastCompData = compData;
     // บริษัทที่แสดง: ?companyId → บริษัทนั้น / ไม่ระบุ → บริษัทล่าสุดที่ยังไม่ถูกปฏิเสธ (ไม่มี → ล่าสุด)
     showChecklistCompany(wantNew && canAddCompanyFlag ? 'new' : wantId);
+    // ยังไม่มี Checklist และยื่นใบแรกไม่ได้ (เช่น ติดวิชาใน UP23 รออาจารย์ที่ปรึกษา) → แจ้งเหตุผลและปิดปุ่มยื่น ไม่ให้กรอกแล้วเสียเปล่า
+    if (allCompanies.length === 0 && !canAddCompanyFlag && addCompanyBlockText && !isDroppedStudent) {
+      showFirstChecklistBlocked(addCompanyBlockText);
+    }
   } catch (err) {
     console.error('Error loading checklist data:', err);
     document.getElementById('companies-container').innerHTML = '<div class="text-center text-red-500 font-medium">เกิดข้อผิดพลาดในการโหลดข้อมูล</div>';
@@ -1536,6 +1540,24 @@ const CKL_SWITCH_STATUS = {
   REJECTED: { text: 'ไม่อนุมัติ', bg: '#FEE2E2', fg: '#991B1B' },
   PENDING: { text: 'รอตรวจ', bg: '#FEF3C7', fg: '#92400E' },
 };
+
+function showFirstChecklistBlocked(text) {
+  const box = document.getElementById('companies-container');
+  if (box && box.parentElement && !document.getElementById('checklist-blocked-banner')) {
+    const banner = document.createElement('div');
+    banner.id = 'checklist-blocked-banner';
+    banner.style.cssText = 'display:flex; align-items:flex-start; gap:10px; margin-bottom:24px; padding:14px 16px; background:#FEF2F2; border:1px solid #FECACA; border-left:4px solid #DC2626; border-radius:12px; color:#991B1B; font-size:13.5px; line-height:1.6;';
+    banner.innerHTML = `<span class="material-icons" style="color:#DC2626;">lock</span><div><b>ยังยื่น Checklist ไม่ได้</b><br>${escapeHtml(text)}</div>`;
+    box.parentElement.insertBefore(banner, box);
+  }
+  const saveBtn = document.getElementById('save-all-btn');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.style.opacity = '0.55';
+    saveBtn.style.cursor = 'not-allowed';
+    saveBtn.innerHTML = '<span class="material-icons text-2xl">lock</span> <span>ยังยื่น Checklist ไม่ได้</span>';
+  }
+}
 
 function setSubmitButtonLabel(text) {
   const saveBtn = document.getElementById('save-all-btn');

@@ -1531,7 +1531,7 @@ ${thaiProvincesDataScript()}
                   
                     <!-- ด่านแรก: ตรวจสอบโครงสร้างหลักสูตร (UP23) ที่นิสิตตรวจเอง (SCRUM-159/160) -->
                     <div class="status-group-header">🧾 ตรวจสอบโครงสร้างหลักสูตร (UP23)</div>
-                    <div class="status-option" data-val="up23_failed" onclick="window.selectStatusFilter('up23_failed', '🔴 UP23: ติดวิชา')">🔴 ติดวิชา (ตก / ไม่ผ่านตามแผน)</div>
+                    <div class="status-option" data-val="up23_failed" onclick="window.selectStatusFilter('up23_failed', '🔴 UP23: ติดวิชา')">🔴 ติดวิชา (F / I / U)</div>
                     <div class="status-option" data-val="up23_not_checked" onclick="window.selectStatusFilter('up23_not_checked', '⏳ UP23: ยังไม่ตรวจสอบ')">⏳ ยังไม่ตรวจสอบ</div>
                     <div class="status-option" data-val="up23_passed" onclick="window.selectStatusFilter('up23_passed', '🟢 UP23: ไม่มีวิชาติด')">🟢 ไม่มีวิชาติด</div>
 

@@ -13,15 +13,20 @@ import {
   MAX_FAILED_COURSES,
   REG_UP23_PATH,
   REG_UP23_URL,
-  UP23_LOCKED_MESSAGE,
+  courseYearOptions,
   curriculumNeedsLockConfirm,
   failedCoursesNoticeText,
   isCurriculumCheckLocked,
   storedFailedCourses,
+  up23BlockedMessage,
+  up23EditLockedMessage,
   up23FailedNeedsNotice,
+  up23ReviewAfterSave,
+  isUp23Blocked,
   validateCurriculumCheck,
 } from "../utils/curriculumCheck";
-import { curriculumCheckView, curriculumGate, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
+import { curriculumCheckView, curriculumGate, findCurrentCurriculumCheck, up23ChecklistGate } from "../utils/curriculumCheckDb";
+import { currentAcademicTerm } from "../utils/studentPhase";
 import { findMajor, ICT_DEGREES } from "../utils/majors";
 import {
   excludeUsedWindows,
@@ -315,6 +320,13 @@ async function curriculumGateResponse(res: Response, student: { id: number; seme
   const gate = await curriculumGate(student);
   if (gate.done) return null;
   return res.status(403).json({ success: false, curriculumCheckRequired: true, message: gate.message });
+}
+
+/** ด่าน UP23 ตั้งแต่ Checklist: ยังไม่ตรวจ หรือติดวิชาและที่ปรึกษายังไม่อนุญาต → ยื่น Checklist / เลือกยื่นจริงไม่ได้ */
+async function up23ChecklistGateResponse(res: Response, student: StudentWithRelations) {
+  const gate = await up23ChecklistGate(student);
+  if (!gate.message) return null;
+  return res.status(403).json({ success: false, curriculumCheckRequired: !gate.done, up23Blocked: gate.blocked, message: gate.message });
 }
 
 /**
@@ -929,10 +941,15 @@ async function curriculumCheckPayload(student: StudentWithRelations) {
     success: true,
     round,
     check: curriculumCheckView(check),
-    locked: isCurriculumCheckLocked(Boolean(check), companyCount),
+    locked: isCurriculumCheckLocked(check, companyCount),
+    lockedMessage: isCurriculumCheckLocked(check, companyCount) ? up23EditLockedMessage(check) : "",
+    editUnlocked: Boolean(check?.editUnlockedAt), // อาจารย์ที่ปรึกษาเปิดให้แก้ 1 ครั้ง
+    blocked: isUp23Blocked(check), // ติดวิชา รออาจารย์ที่ปรึกษาอนุญาต
+    blockedMessage: isUp23Blocked(check) ? up23BlockedMessage(Boolean(student.advisorId)) : "",
     needsConfirm: curriculumNeedsLockConfirm(Boolean(check), companyCount),
     history: history.map((h) => curriculumCheckView(h)),
     grades: CURRICULUM_GRADES,
+    yearOptions: courseYearOptions(student.studentCode, currentAcademicTerm().year), // dropdown ปีที่เรียนวิชานั้น
     maxCourses: MAX_FAILED_COURSES,
     regUrl: REG_UP23_URL,
     regPath: REG_UP23_PATH,
@@ -942,7 +959,7 @@ async function curriculumCheckPayload(student: StudentWithRelations) {
 router.get("/curriculum-check", async (req: Request, res: Response) => {
   try {
     const student = await getStudentByUserId(req.session.user!.id);
-    if (!student) return res.json({ success: true, noStudent: true, check: null, locked: false, needsConfirm: false, history: [], grades: CURRICULUM_GRADES, maxCourses: MAX_FAILED_COURSES, regUrl: REG_UP23_URL, regPath: REG_UP23_PATH });
+    if (!student) return res.json({ success: true, noStudent: true, check: null, locked: false, needsConfirm: false, history: [], grades: CURRICULUM_GRADES, yearOptions: [], maxCourses: MAX_FAILED_COURSES, regUrl: REG_UP23_URL, regPath: REG_UP23_PATH });
     res.json(await curriculumCheckPayload(student));
   } catch (err: any) {
     console.error("GET /api/student/curriculum-check error:", err);
@@ -950,7 +967,7 @@ router.get("/curriculum-check", async (req: Request, res: Response) => {
   }
 });
 
-// multipart: hasFailed ("true" / "false") · courses (JSON) · up23 (ไฟล์ — กรณีไม่ติดวิชา)
+// multipart: hasFailed ("true" / "false") · courses (JSON — กรณีติดวิชา) · up23 (ไฟล์ — ต้องมีทุกกรณี ไม่ส่งใหม่ = ใช้ไฟล์เดิมของรอบนี้)
 router.put("/curriculum-check", upload.single("up23"), async (req: Request, res: Response) => {
   try {
     const student = await getStudentByUserId(req.session.user!.id);
@@ -959,30 +976,27 @@ router.put("/curriculum-check", upload.single("up23"), async (req: Request, res:
     }
 
     const { round, check: existing } = await findCurrentCurriculumCheck(student);
-    if (isCurriculumCheckLocked(Boolean(existing), student.companies.length)) {
-      return res.status(409).json({ success: false, message: UP23_LOCKED_MESSAGE });
+    if (isCurriculumCheckLocked(existing, student.companies.length)) {
+      return res.status(409).json({ success: false, message: up23EditLockedMessage(existing) });
     }
 
     const valid = validateCurriculumCheck({
       hasFailed: req.body?.hasFailed,
       courses: req.body?.courses,
-      hasFile: Boolean(req.file) || Boolean(existing && !existing.hasFailed && existing.fileUrl),
+      hasFile: Boolean(req.file || existing?.fileUrl),
+      years: courseYearOptions(student.studentCode, currentAcademicTerm().year),
     });
     if (!valid.ok) return res.status(400).json({ success: false, message: valid.error });
 
-    let fileUrl: string | null = null;
-    let fileName: string | null = null;
-    if (!valid.hasFailed) {
-      if (req.file) {
-        // multer อ่านชื่อไฟล์เป็น latin1 → แปลงกลับเป็น UTF-8 เพื่อให้ชื่อภาษาไทยไม่เพี้ยน
-        fileName = req.file.originalname;
-        const utf8Name = Buffer.from(fileName, "latin1").toString("utf8");
-        if (!utf8Name.includes("\uFFFD")) fileName = utf8Name;
-        fileUrl = await uploadToCloudinary(req.file.buffer, fileName, "up23");
-      } else {
-        fileUrl = existing?.fileUrl || null;
-        fileName = existing?.fileName || null;
-      }
+    // ไม่ส่งไฟล์ใหม่ = ใช้ไฟล์เดิมของรอบนี้ (แม้เปลี่ยนคำตอบ ติด ↔ ไม่ติด)
+    let fileUrl: string | null = existing?.fileUrl || null;
+    let fileName: string | null = existing?.fileName || null;
+    if (req.file) {
+      // multer อ่านชื่อไฟล์เป็น latin1 → แปลงกลับเป็น UTF-8 เพื่อให้ชื่อภาษาไทยไม่เพี้ยน
+      fileName = req.file.originalname;
+      const utf8Name = Buffer.from(fileName, "latin1").toString("utf8");
+      if (!utf8Name.includes("\uFFFD")) fileName = utf8Name;
+      fileUrl = await uploadToCloudinary(req.file.buffer, fileName, "up23");
     }
 
     const data = {
@@ -991,31 +1005,71 @@ router.put("/curriculum-check", upload.single("up23"), async (req: Request, res:
       fileUrl,
       fileName,
     };
-    await prisma.curriculumCheck.upsert({
-      where: { studentId_round: { studentId: student.id, round } },
-      update: data,
-      create: { studentId: student.id, round, ...data },
-    });
+    if (existing) {
+      // การเปิดให้แก้ใช้ได้ 1 ครั้ง · รายวิชาที่ติดเปลี่ยน = การอนุญาตเดิมใช้ไม่ได้ (ล็อกใหม่)
+      const review = up23ReviewAfterSave(existing, { hasFailed: valid.hasFailed, courses: valid.courses });
+      const saved = await prisma.curriculumCheck.updateMany({
+        // กันบันทึกทับตอนที่อาจารย์เพิ่งกดอนุญาต / เปิดให้แก้ หรือบันทึกพร้อมกันสองหน้าจอ
+        where: { id: existing.id, updatedAt: existing.updatedAt, allowedAt: existing.allowedAt, editUnlockedAt: existing.editUnlockedAt },
+        data: {
+          ...data,
+          editUnlockedAt: null,
+          editUnlockedBy: null,
+          ...(review.keepAllowed ? {} : { allowedAt: null, allowedBy: null, allowedReason: null }),
+          ...(review.reviewLog ? { reviewLog: review.reviewLog as any } : {}),
+        },
+      });
+      if (saved.count === 0) {
+        return res.status(409).json({ success: false, message: "ข้อมูล UP23 มีการเปลี่ยนแปลงระหว่างบันทึก — โหลดหน้าใหม่แล้วลองอีกครั้ง" });
+      }
+    } else {
+      await prisma.curriculumCheck.upsert({
+        where: { studentId_round: { studentId: student.id, round } },
+        update: data,
+        create: { studentId: student.id, round, ...data },
+      });
+    }
 
-    // ติดวิชา → แจ้งอาจารย์ที่ปรึกษา + อาจารย์ประจำวิชาของสาขา (กระดิ่งอย่างเดียว · ผู้ใช้ 22 ธ.ค. 2569)
+    // ติดวิชา → แจ้งอาจารย์ที่ปรึกษา (ต้องพิจารณา) + อาจารย์ประจำวิชาของสาขา (รับทราบ) — กระดิ่งอย่างเดียว · ผู้ใช้ 22 ธ.ค. 2569
+    // ไม่มีอาจารย์ที่ปรึกษา → อาจารย์ประจำวิชาต้องตั้งให้ก่อน จึงแจ้งเป็นเรื่องปกติ (ไม่ใช่รับทราบเฉย ๆ)
     // แจ้งเมื่อติดครั้งแรก หรือรายวิชาที่ติดเปลี่ยน — บันทึกซ้ำแบบเดิมไม่แจ้งซ้ำ
     if (valid.hasFailed && up23FailedNeedsNotice(
       existing ? { hasFailed: existing.hasFailed, courses: storedFailedCourses(existing) } : null,
       valid.courses
     )) {
       const courses = valid.courses;
-      const notice = (s: { id: number; nameTh: string; studentCode: string }, priority?: "LOW") => ({
+      const coursesText = failedCoursesNoticeText(courses);
+      const notice = (s: { id: number; nameTh: string; studentCode: string }, tail: string, message: string, priority?: "LOW") => ({
         type: "UP23_FAILED_COURSES",
         category: "account" as const,
         ...(priority ? { priority } : {}),
-        title: `${s.nameTh} (${s.studentCode}) ติดวิชา ${courses.length} วิชา จาก UP23`,
-        message: failedCoursesNoticeText(courses),
+        title: `${s.nameTh} (${s.studentCode}) ติดวิชา ${courses.length} วิชา${tail}`,
+        message,
         link: `/admin-student-detail?id=${s.id}`,
         entityType: "Student",
         entityId: s.id,
       });
-      await notifyAdvisorsOfStudents([student.id], (s) => notice(s));
-      await notifyCourseAdminsForStudents([student.id], (s) => notice(s, "LOW"));
+      await notifyAdvisorsOfStudents([student.id], (s) =>
+        notice(s, " — รอคุณพิจารณา", `${coursesText} · นิสิตยื่น Checklist ไม่ได้จนกว่าคุณจะอนุญาต`)
+      );
+      await notifyCourseAdminsForStudents([student.id], (s) =>
+        student.advisorId
+          ? notice(s, " จาก UP23", coursesText, "LOW")
+          : notice(s, " และยังไม่มีอาจารย์ที่ปรึกษา", `ตั้งอาจารย์ที่ปรึกษาให้นิสิตก่อน จึงจะพิจารณาได้ · ${coursesText}`)
+      );
+    }
+
+    // ที่ปรึกษาเปิดให้แก้ แล้วนิสิตเปลี่ยนเป็น "ไม่ติด" = ปลดล็อกทันที → แจ้งที่ปรึกษาให้ตรวจไฟล์ได้
+    if (existing?.hasFailed && !valid.hasFailed) {
+      await notifyAdvisorsOfStudents([student.id], (s) => ({
+        type: "UP23_CHANGED_TO_PASSED",
+        category: "account",
+        title: `${s.nameTh} (${s.studentCode}) แก้ UP23 เป็น "ไม่ติดวิชา"`,
+        message: `เดิมแจ้งว่าติด: ${failedCoursesNoticeText(storedFailedCourses(existing))} · ตรวจไฟล์ UP23 ได้ในหน้ารายละเอียดนิสิต`,
+        link: `/admin-student-detail?id=${s.id}`,
+        entityType: "Student",
+        entityId: s.id,
+      }));
     }
 
     const payload = await curriculumCheckPayload(student);
@@ -1369,7 +1423,10 @@ router.get("/companies", async (req: Request, res: Response) => {
     };
 
     const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
-    const addBlockReason = addCompanyBlockReason(state, student, companies);
+    // ติดวิชาใน UP23 และที่ปรึกษายังไม่อนุญาต → ยื่นใหม่ / เลือกยื่นจริงไม่ได้ (Checklist ที่ยื่นไปแล้วยังดูและแก้ได้)
+    const up23Gate = await up23ChecklistGate(student);
+    const up23BlockReason = up23Gate.blocked ? up23Gate.message : "";
+    const addBlockReason = addCompanyBlockReason(state, student, companies) || up23BlockReason || null;
     // เลือกบริษัทฝึกงานที่ยื่นจริงได้: ยังไม่ออกหนังสือ + ไม่มีใบสมัครสหกิจค้าง (เลือกได้ทางเดียว · SCRUM-161/173)
     const activeCoopApp = await prisma.coopApplication.findFirst({
       where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
@@ -1380,7 +1437,7 @@ router.get("/companies", async (req: Request, res: Response) => {
       ? "ออกหนังสือขอความอนุเคราะห์แล้ว จึงเปลี่ยนบริษัทที่ยื่นจริงไม่ได้ (ถ้าบริษัทปฏิเสธ ระบบจะปลดล็อกให้เลือกบริษัทที่พักไว้)"
       : activeCoopApp
       ? `คุณสมัครสหกิจ "${activeCoopApp.companyName}" อยู่ (เลือกได้ทางเดียว) — ไม่ผ่านหรือยกเลิกใบสมัครแล้วจึงเลือกบริษัทฝึกงานได้`
-      : "";
+      : up23BlockReason;
     // ประกาศสหกิจที่เปิดรับ — ใช้เป็นรายชื่อบริษัทของ Checklist ประเภทสหกิจ (บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
     const coopPostings = (
       await prisma.coopPosting.findMany({
@@ -1644,6 +1701,11 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
     if (student.notInterning) {
       return res.status(403).json({ success: false, message: NOT_INTERNING_SUBMIT_BLOCK_MESSAGE });
     }
+    // ติดวิชาใน UP23 และที่ปรึกษายังไม่อนุญาต → เลือกยื่นจริงไม่ได้ · ยังไม่มีผล UP23 = ยื่น Checklist มาก่อนมีระบบ UP23 จึงไม่กัน
+    const up23Gate = await up23ChecklistGate(student);
+    if (up23Gate.blocked) {
+      return res.status(403).json({ success: false, up23Blocked: true, message: up23Gate.message });
+    }
     const companyId = parseInt(req.params.id as string, 10);
     const chosen = (student.companies || []).find((c) => c.id === companyId);
     if (!chosen) {
@@ -1758,8 +1820,8 @@ router.post("/companies", async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: NOT_INTERNING_SUBMIT_BLOCK_MESSAGE });
     }
 
-    // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ → ยื่น Checklist ไม่ได้ (SCRUM-159)
-    if (await curriculumGateResponse(res, student)) return;
+    // ยังไม่ตรวจสอบโครงสร้างหลักสูตร (UP23) ในรอบนี้ / ติดวิชาและที่ปรึกษายังไม่อนุญาต → ยื่น Checklist ไม่ได้ (SCRUM-159)
+    if (await up23ChecklistGateResponse(res, student)) return;
 
     // Checklist ฝึกงาน/สหกิจมีพร้อมกันได้ — "เลือกได้ทางเดียว" ล็อกตอนยื่นจริง (เลือกบริษัทฝึกงาน / ส่งใบสมัครสหกิจ · SCRUM-173)
 

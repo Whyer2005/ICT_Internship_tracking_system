@@ -2,8 +2,8 @@ import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
-import { curriculumSummary } from "../utils/curriculumCheck";
-import { currentRoundOf } from "../utils/curriculumCheckDb";
+import { curriculumSummary, up23AllowError, up23ReviewLog, up23UnlockEditError } from "../utils/curriculumCheck";
+import { currentRoundOf, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
 import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { systemStatusText } from "../utils/notInterning";
@@ -310,7 +310,7 @@ router.get("/students", async (req: Request, res: Response) => {
         companies: { include: { submission: true } },
         placement: true,
         coopApplications: true,
-        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true } }, // UP23 (SCRUM-160)
+        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true, allowedAt: true } }, // UP23 (SCRUM-160)
       },
       orderBy: { studentCode: "desc" },
     });
@@ -1125,6 +1125,109 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
     });
   } catch (err) {
     console.error("PUT /api/advisor/companies/:id/allow-info-edit error:", err);
+    res.status(500).json({ success: false, message: "บันทึกไม่สำเร็จ" });
+  }
+});
+
+// ==========================================
+// 5.1.1 UP23: นิสิตติดวิชา → อนุญาตให้ทำต่อ / เปิดให้แก้ UP23 ที่ล็อกแล้ว (ประชุม 22 ธ.ค. 2569)
+// เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนั้น — อาจารย์ประจำวิชา / เจ้าหน้าที่ดูอย่างเดียว · กติกา src/utils/curriculumCheck.ts
+// ==========================================
+async function loadOwnAdviseeUp23(req: Request, res: Response) {
+  const studentId = parseInt(req.params.studentId as string, 10);
+  const student = Number.isInteger(studentId)
+    ? await prisma.student.findUnique({
+        where: { id: studentId },
+        select: { id: true, nameTh: true, semester: true, academicYear: true, advisorId: true, _count: { select: { companies: true } } },
+      })
+    : null;
+  if (!student) {
+    res.status(404).json({ success: false, message: "ไม่พบนิสิต" });
+    return null;
+  }
+  if (!isAdvisorActiveRole(req) || !student.advisorId || student.advisorId !== req.staff!.id) {
+    res.status(403).json({ success: false, message: "เฉพาะอาจารย์ที่ปรึกษาที่ดูแลนิสิตคนนี้เท่านั้นที่พิจารณา UP23 ได้" });
+    return null;
+  }
+  const { check } = await findCurrentCurriculumCheck(student);
+  // นิสิตแก้ผลหลังจากอาจารย์เปิดหน้านี้ → ให้ดูข้อมูลล่าสุดก่อนตัดสินใจ
+  if (check && String(req.body?.updatedAt || "") !== check.updatedAt.toISOString()) {
+    res.status(409).json({ success: false, message: "นิสิตเพิ่งแก้ผล UP23 — โหลดหน้าใหม่เพื่อดูข้อมูลล่าสุดก่อน" });
+    return null;
+  }
+  return { student, check, by: req.staff?.name || req.session.user?.username || "" };
+}
+
+const UP23_CHANGED_MESSAGE = "ข้อมูล UP23 มีการเปลี่ยนแปลงระหว่างบันทึก — โหลดหน้าใหม่แล้วลองอีกครั้ง";
+
+router.put("/students/:studentId/curriculum-check/allow", async (req: Request, res: Response) => {
+  try {
+    const ctx = await loadOwnAdviseeUp23(req, res);
+    if (!ctx) return;
+    const error = up23AllowError(ctx.check, req.body?.reason);
+    if (error || !ctx.check) return res.status(400).json({ success: false, message: error });
+
+    const now = new Date();
+    const reason = String(req.body.reason).trim();
+    const saved = await prisma.curriculumCheck.updateMany({
+      where: { id: ctx.check.id, updatedAt: ctx.check.updatedAt, allowedAt: null },
+      data: {
+        allowedAt: now,
+        allowedBy: ctx.by,
+        allowedReason: reason,
+        reviewLog: [...up23ReviewLog(ctx.check.reviewLog), { action: "ALLOW", at: now.toISOString(), by: ctx.by, reason }] as any,
+        updatedAt: ctx.check.updatedAt, // คงวันที่นิสิตตรวจไว้ (หน้าเว็บแสดงเป็น "ตรวจเมื่อ")
+      },
+    });
+    if (saved.count === 0) return res.status(409).json({ success: false, message: UP23_CHANGED_MESSAGE });
+
+    await notifyStudents([ctx.student.id], {
+      type: "UP23_ALLOWED",
+      category: "account",
+      title: "อาจารย์ที่ปรึกษาอนุญาตให้ทำขั้นตอนต่อไปได้ (UP23)",
+      message: "คุณยื่น Checklist / สมัครสหกิจได้แล้ว แม้มีวิชาติดอยู่",
+      link: "/status-all",
+      entityType: "Student",
+      entityId: ctx.student.id,
+    });
+    res.json({ success: true, message: `อนุญาตให้ ${ctx.student.nameTh} ทำขั้นตอนต่อไปได้แล้ว` });
+  } catch (err) {
+    console.error("PUT /api/advisor/students/:id/curriculum-check/allow error:", err);
+    res.status(500).json({ success: false, message: "บันทึกไม่สำเร็จ" });
+  }
+});
+
+router.put("/students/:studentId/curriculum-check/unlock-edit", async (req: Request, res: Response) => {
+  try {
+    const ctx = await loadOwnAdviseeUp23(req, res);
+    if (!ctx) return;
+    const error = up23UnlockEditError(ctx.check, ctx.student._count.companies);
+    if (error || !ctx.check) return res.status(400).json({ success: false, message: error });
+
+    const now = new Date();
+    const saved = await prisma.curriculumCheck.updateMany({
+      where: { id: ctx.check.id, updatedAt: ctx.check.updatedAt, editUnlockedAt: null },
+      data: {
+        editUnlockedAt: now,
+        editUnlockedBy: ctx.by,
+        reviewLog: [...up23ReviewLog(ctx.check.reviewLog), { action: "UNLOCK_EDIT", at: now.toISOString(), by: ctx.by }] as any,
+        updatedAt: ctx.check.updatedAt,
+      },
+    });
+    if (saved.count === 0) return res.status(409).json({ success: false, message: UP23_CHANGED_MESSAGE });
+
+    await notifyStudents([ctx.student.id], {
+      type: "UP23_EDIT_UNLOCKED",
+      category: "account",
+      title: "อาจารย์ที่ปรึกษาเปิดให้แก้ผลตรวจสอบโครงสร้างหลักสูตร (UP23)",
+      message: "แก้ได้ 1 ครั้ง — บันทึกแล้วระบบจะล็อกอีกครั้ง",
+      link: "/status-all",
+      entityType: "Student",
+      entityId: ctx.student.id,
+    });
+    res.json({ success: true, message: `เปิดให้ ${ctx.student.nameTh} แก้ UP23 ได้ 1 ครั้งแล้ว` });
+  } catch (err) {
+    console.error("PUT /api/advisor/students/:id/curriculum-check/unlock-edit error:", err);
     res.status(500).json({ success: false, message: "บันทึกไม่สำเร็จ" });
   }
 });

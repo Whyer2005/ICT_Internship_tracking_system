@@ -56,8 +56,8 @@ import {
 } from "../utils/letterBatches";
 import { findMajor, normalizeMajor } from "../utils/majors";
 import { withCompanyFilterFields } from "../utils/companyMasterFilters";
-import { curriculumCheckDetail } from "../utils/curriculumCheckDb";
-import { curriculumSummary } from "../utils/curriculumCheck";
+import { curriculumCheckDetail, up23LetterBlocks } from "../utils/curriculumCheckDb";
+import { curriculumSummary, isCurriculumCheckLocked } from "../utils/curriculumCheck";
 import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
 import { profileEditSummary } from "../utils/profileEditHistory";
 import {
@@ -681,7 +681,7 @@ router.get("/students", async (req: Request, res: Response) => {
         advisor: { include: { user: true } },
         supervisor: { include: { user: true } },
         coopApplications: { select: { status: true, docStep: true, windowId: true, createdAt: true } },
-        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true } }, // UP23 (SCRUM-159/160)
+        curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true, allowedAt: true } }, // UP23 (SCRUM-159/160)
       },
       orderBy: { studentCode: "desc" },
     });
@@ -1094,6 +1094,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
 
     const state = loadSuperAdminState();
     const roundInfo = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`, state);
+    const up23Detail = await curriculumCheckDetail(student, state);
     // ขั้นเอกสารหลัง Checklist (ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว) — Lightbox ภาพรวมการฝึกงาน
     const windowStarts = await prisma.internshipWindow.findMany({
       select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
@@ -1192,7 +1193,16 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       // สหกิจศึกษา (อ่านอย่างเดียว — เจ้าหน้าที่จัดการในแท็บประกาศสหกิจ)
       coop: coopSummaryForProfile(student.coopApplications),
       // ตรวจสอบโครงสร้างหลักสูตร (UP23) รอบปัจจุบัน + ประวัติรอบก่อน — ดูอย่างเดียว (SCRUM-159 / 160)
-      curriculumCheck: await curriculumCheckDetail(student, state),
+      curriculumCheck: {
+        ...up23Detail,
+        editLocked: isCurriculumCheckLocked(up23Detail.current, student.companies.length), // นิสิตแก้เองไม่ได้ (ต้องให้ที่ปรึกษาเปิดให้แก้)
+        // อนุญาต / เปิดให้แก้ UP23 ได้เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนี้ (advisorRoutes /students/:id/curriculum-check/*)
+        canManage:
+          (req.session.user?.activeRole || req.session.user?.role) === "ADVISOR" &&
+          Boolean(student.advisorId) &&
+          student.advisorId === req.staff?.id,
+        hasAdvisor: Boolean(student.advisorId),
+      },
       // ประวัติการแก้ข้อมูลที่ล็อกตาม REG (SCRUM-166) — เก่า → ใหม่ · ใหม่สุดอยู่ท้าย
       profileEditHistory: state.profileEditHistory?.[String(student.id)] || [],
     });
@@ -3046,6 +3056,8 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         names: (b.students || []).map((x) => x.nameTh),
       };
     };
+    // ติดวิชา (UP23) และที่ปรึกษายังไม่อนุญาต / รอบ 2 ยังไม่ตรวจ UP23 → ออกหนังสือไม่ได้
+    const up23Blocks = await up23LetterBlocks(allStudents, state);
     const documentQueue = allStudents.map((s) => {
       const cat = categorizeStudent(s);
       // บริษัทฝึกงานที่ดำเนินการอยู่ = เลือกยื่นจริง / มีแห่งเดียว (บริษัทที่พักไว้และ Checklist สหกิจไม่เข้าคิวหนังสือ · SCRUM-161/173)
@@ -3143,6 +3155,8 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         dispatchLetterDate: wf.dispatchLetterDate || "",
         // ชั่วโมงอบรมที่ผ่านการตรวจ (SCRUM-168): ไม่ครบ = ออกหนังสือส่งตัวไม่ได้ · "" = ครบแล้ว
         hoursShortfall: trainingShortfallText(sumTrainingHours(s.trainingRecords)),
+        // เหตุผลที่ออกหนังสือไม่ได้เพราะ UP23 · "" = ออกได้
+        up23Blocked: up23Blocks.get(s.id) || "",
         // หนังสือฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171)
         appendRequestBatch:
           !wf.requestLetterIssued && checklistStatus === "APPROVED" ? appendableInfo("REQUEST", s, companyName) : null,
@@ -4419,6 +4433,18 @@ async function studentsNotAppendableTo<
   });
 }
 
+/** ข้อความที่แจ้งเจ้าหน้าที่เมื่อมีนิสิตที่ออกหนังสือให้ไม่ได้เพราะ UP23 (null = ออกได้ทุกคน) */
+async function up23LetterBlockError(
+  students: Array<{ id: number; nameTh: string; studentCode: string; semester: string | null; academicYear: string | null }>,
+  state: ReturnType<typeof loadSuperAdminState>,
+  letterLabel: string
+): Promise<string | null> {
+  const blocks = await up23LetterBlocks(students, state);
+  if (!blocks.size) return null;
+  const names = students.filter((s) => blocks.has(s.id)).map((s) => `${s.nameTh} (${s.studentCode}) — ${blocks.get(s.id)}`);
+  return `ออก${letterLabel}ให้นิสิตต่อไปนี้ไม่ได้:\n${names.join("\n")}`;
+}
+
 router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
@@ -4452,6 +4478,9 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
         .join("\n");
       return res.status(400).json({ success: false, message: `ออกหนังสือให้นิสิตต่อไปนี้ไม่ได้:\n${names}` });
     }
+
+    const up23Error = await up23LetterBlockError(students, state, "หนังสือขอความอนุเคราะห์");
+    if (up23Error) return res.status(400).json({ success: false, message: up23Error });
 
     // ฉบับใหม่ออกได้เฉพาะนิสิตที่ยังไม่มีหนังสือ (คนที่ออกแล้วอยู่ในฉบับเดิม — กันการล้างสถานะแบบตอบรับโดยไม่ตั้งใจ)
     const ineligible = findIneligibleForLetter(state, ids, "REQUEST");
@@ -4869,6 +4898,9 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
         include: { companies: true, placement: true, internshipWindow: true, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
       })
     ).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+
+    const up23Error = await up23LetterBlockError(students, state, "หนังสือส่งตัว");
+    if (up23Error) return res.status(400).json({ success: false, message: up23Error });
 
     // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ออกหนังสือส่งตัวไม่ได้ (SCRUM-168 · OI-19 ข้อ 2 — กรณีพิเศษยังรอเคาะ)
     const lackingHours = students

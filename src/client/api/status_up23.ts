@@ -13,6 +13,8 @@
     fileUrl: string | null;
     fileName: string | null;
     updatedAt: string;
+    allowedAt?: string | null; // อาจารย์ที่ปรึกษาอนุญาตให้ทำต่อแม้ติดวิชา
+    allowedBy?: string | null;
   };
   type Payload = {
     success: boolean;
@@ -20,10 +22,15 @@
     noStudent?: boolean;
     round: number;
     check: CheckView | null;
-    locked: boolean;
+    locked: boolean; // แก้เองไม่ได้: ติดวิชา หรือยื่น Checklist แล้ว
+    lockedMessage?: string;
+    editUnlocked?: boolean; // อาจารย์ที่ปรึกษาเปิดให้แก้ 1 ครั้ง
+    blocked?: boolean; // ติดวิชา รออาจารย์ที่ปรึกษาอนุญาต → ยื่น Checklist / สมัครสหกิจไม่ได้
+    blockedMessage?: string;
     needsConfirm: boolean;
     history: CheckView[];
     grades: Array<{ code: string; label: string }>;
+    yearOptions?: number[]; // ปีการศึกษาที่เลือกได้ (ปีที่เข้าเรียน–ปัจจุบัน) เรียงปีล่าสุดก่อน
     maxCourses: number;
     regUrl: string;
     regPath: string;
@@ -44,13 +51,22 @@
     String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
   const el = (id: string) => document.getElementById(id);
   const emptyCourse = (): Course => ({ code: "", name: "", grade: "", term: "" });
-  const gradeLabel = (code: string) => data?.grades.find((g) => g.code === code)?.label || code || "-";
+  // เกรดที่เลิกใช้แล้ว (W / ยังไม่ได้ลงทะเบียน) ไม่อยู่ในรายการ แต่ข้อมูลเดิมยังต้องแสดงได้
+  const gradeLabel = (code: string) =>
+    data?.grades.find((g) => g.code === code)?.label || (code === "NOT_REGISTERED" ? "ยังไม่ได้ลงทะเบียน" : code) || "-";
+  // ภาคเรียนเก็บรวมเป็น "1/2568" — แยกเป็น 2 ช่องตอนแสดงและกรอก (3 = ภาคฤดูร้อน)
+  const SEMESTERS = [{ code: "1", label: "1" }, { code: "2", label: "2" }, { code: "3", label: "ฤดูร้อน" }];
+  const splitTerm = (term: string): [string, string] => {
+    const [semester = "", year = ""] = String(term || "").split("/");
+    return [semester, year];
+  };
+  const semesterLabel = (code: string) => SEMESTERS.find((s) => s.code === code)?.label || code || "-";
 
   function emitState(): void {
     const c = data?.check || null;
     window.dispatchEvent(
       new CustomEvent("status-all:up23-state", {
-        detail: { done: Boolean(c), hasFailed: Boolean(c?.hasFailed), failedCount: c?.failedCourses?.length || 0 },
+        detail: { done: Boolean(c), hasFailed: Boolean(c?.hasFailed), failedCount: c?.failedCourses?.length || 0, blocked: Boolean(data?.blocked) },
       })
     );
   }
@@ -64,23 +80,27 @@
     const c = data.check;
     if (!c) return pill("#FEE2E2", "#B91C1C", "ยังไม่ตรวจสอบ");
     const lock = data.locked ? " · 🔒 ล็อกแล้ว" : "";
-    return c.hasFailed
-      ? pill("#FFEDD5", "#C2410C", `ติดวิชา ${c.failedCourses.length} วิชา${lock}`)
-      : pill("#DCFCE7", "#15803D", `ไม่มีวิชาติด${lock}`);
+    if (c.hasFailed) {
+      return data.blocked
+        ? pill("#FEE2E2", "#B91C1C", `ติดวิชา ${c.failedCourses.length} วิชา · รออาจารย์ที่ปรึกษาอนุญาต`)
+        : pill("#FFEDD5", "#C2410C", `ติดวิชา ${c.failedCourses.length} วิชา · อาจารย์ที่ปรึกษาอนุญาตแล้ว${lock}`);
+    }
+    return pill("#DCFCE7", "#15803D", `ไม่มีวิชาติด${lock}`);
   }
 
   function coursesTable(courses: Course[]): string {
     const th = (t: string) => `<th style="padding:6px 8px; text-align:left; color:#475569; font-weight:700; white-space:nowrap;">${t}</th>`;
     return `<div style="overflow-x:auto; border:1px solid #E2E8F0; border-radius:10px;">
       <table style="width:100%; border-collapse:collapse; font-size:12.5px;">
-        <thead style="background:#F8FAFC;"><tr>${th("รหัสวิชา")}${th("ชื่อวิชา")}${th("เกรด")}${th("ภาคเรียน")}</tr></thead>
+        <thead style="background:#F8FAFC;"><tr>${th("รหัสวิชา")}${th("ชื่อวิชา")}${th("เกรด")}${th("ภาคเรียน")}${th("ปีการศึกษา")}</tr></thead>
         <tbody>${courses
           .map(
             (c) => `<tr style="border-top:1px solid #F1F5F9;">
               <td style="padding:6px 8px; font-weight:600; color:#1E293B; white-space:nowrap;">${esc(c.code)}</td>
               <td style="padding:6px 8px; color:#334155;">${esc(c.name)}</td>
               <td style="padding:6px 8px; color:#B91C1C; font-weight:700; white-space:nowrap;">${esc(gradeLabel(c.grade))}</td>
-              <td style="padding:6px 8px; color:#475569; white-space:nowrap;">${esc(c.term)}</td>
+              <td style="padding:6px 8px; color:#475569; white-space:nowrap;">${esc(semesterLabel(splitTerm(c.term)[0]))}</td>
+              <td style="padding:6px 8px; color:#475569; white-space:nowrap;">${esc(splitTerm(c.term)[1] || "-")}</td>
             </tr>`
           )
           .join("")}</tbody>
@@ -104,11 +124,25 @@
   }
 
   function summaryHtml(c: CheckView): string {
+    const file = c.fileUrl ? previewButton(c.fileUrl, c.fileName || "ไฟล์ UP23") : "-";
     if (!c.hasFailed) {
-      const file = c.fileUrl ? previewButton(c.fileUrl, c.fileName || "ไฟล์ UP23") : "-";
-      return `<p style="margin:0; font-size:13px; color:#166534;">✓ ไม่มีวิชาที่ตก / ไม่ผ่านตามแผน · หลักฐาน: ${file}</p>`;
+      return `<p style="margin:0; font-size:13px; color:#166534;">✓ ไม่มีวิชาติด · หลักฐาน: ${file}</p>`;
     }
-    return `<p style="margin:0 0 6px; font-size:13px; color:#C2410C; font-weight:600;">มีวิชาที่ตก / ไม่ผ่านตามแผน ${c.failedCourses.length} วิชา</p>${coursesTable(c.failedCourses)}`;
+    return `<p style="margin:0 0 6px; font-size:13px; color:#C2410C; font-weight:600;">ติดวิชา ${c.failedCourses.length} วิชา <span style="font-weight:400; color:#475569;">· หลักฐาน: ${file}</span></p>${coursesTable(c.failedCourses)}`;
+  }
+
+  function noteBox(bg: string, border: string, fg: string, html: string): string {
+    return `<div style="margin-top:10px; padding:8px 12px; background:${bg}; border:1px solid ${border}; border-radius:10px; font-size:12.5px; color:${fg}; line-height:1.6;">${html}</div>`;
+  }
+
+  // ผลการพิจารณาของอาจารย์ที่ปรึกษา (เฉพาะคนที่ติดวิชา)
+  function reviewNote(c: CheckView): string {
+    if (!c.hasFailed || !data) return "";
+    if (data.blocked) {
+      return noteBox("#FEF2F2", "#FECACA", "#991B1B", `🔒 <b>ยื่น Checklist และสมัครสหกิจยังไม่ได้</b><br>${esc(data.blockedMessage || "")}`);
+    }
+    const when = c.allowedAt ? new Date(c.allowedAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" }) : "";
+    return noteBox("#F0FDF4", "#BBF7D0", "#166534", `✓ อาจารย์ที่ปรึกษาอนุญาตให้ทำขั้นตอนต่อไปได้${c.allowedBy ? ` · ${esc(c.allowedBy)}` : ""}${when ? ` · ${esc(when)}` : ""}`);
   }
 
   function radioCard(value: "false" | "true", title: string, sub: string): string {
@@ -122,7 +156,7 @@
 
   function fileArea(): string {
     const c = data?.check;
-    const old = c && !c.hasFailed && c.fileUrl ? c : null;
+    const old = c && c.fileUrl ? c : null; // ใช้ไฟล์เดิมได้แม้เปลี่ยนคำตอบ ติด ↔ ไม่ติด
     const chips = draftFile
       ? fileChip("ไฟล์ที่เลือก (ยังไม่อัปโหลด)", draftFile.name, "preview-draft")
       : old
@@ -142,16 +176,23 @@
   function courseRows(): string {
     const max = data?.maxCourses || 30;
     const grades = data?.grades || [];
+    const years = data?.yearOptions || [];
+    // หัวคอลัมน์กับแถวใช้ grid เดียวกัน → ตรงแนวกันทุกขนาดจอ (จอแคบเลื่อนซ้าย-ขวาได้)
+    const grid = "display:grid; grid-template-columns:120px minmax(170px,1fr) 96px 124px 116px 36px; gap:6px; align-items:center; min-width:700px;";
+    const selectStyle = `style="padding-right:30px !important; background-position:right 10px center;"`;
+    const options = (list: Array<{ code: string; label: string }>, value: string) =>
+      `<option value="">เลือก</option>${list.map((o) => `<option value="${esc(o.code)}" ${value === o.code ? "selected" : ""}>${esc(o.label)}</option>`).join("")}`;
+    const head = `<div aria-hidden="true" style="${grid} font-size:12px; font-weight:700; color:#475569;">
+        ${["รหัสวิชา", "ชื่อวิชา", "เกรด", "ภาคเรียน", "ปีการศึกษา", ""].map((t) => `<span style="padding-left:2px;">${t}</span>`).join("")}
+      </div>`;
     const rows = draftCourses
       .map(
-        (c, i) => `<div class="up23-course-row" data-idx="${i}" style="display:grid; grid-template-columns:minmax(90px,120px) minmax(160px,1fr) minmax(140px,180px) minmax(90px,110px) 36px; gap:6px; align-items:center; min-width:560px;">
-          <input class="input-field" data-field="code" value="${esc(c.code)}" placeholder="รหัสวิชา" maxlength="20" aria-label="รหัสวิชา" />
+        (c, i) => `<div class="up23-course-row" data-idx="${i}" style="${grid}">
+          <input class="input-field" data-field="code" value="${esc(c.code)}" placeholder="เช่น 205311" maxlength="20" aria-label="รหัสวิชา" />
           <input class="input-field" data-field="name" value="${esc(c.name)}" placeholder="ชื่อวิชา" maxlength="200" aria-label="ชื่อวิชา" />
-          <select class="input-field" data-field="grade" aria-label="เกรด" style="padding-right:30px !important; background-position:right 10px center;">
-            <option value="">— เกรด —</option>
-            ${grades.map((g) => `<option value="${esc(g.code)}" ${c.grade === g.code ? "selected" : ""}>${esc(g.label)}</option>`).join("")}
-          </select>
-          <input class="input-field" data-field="term" value="${esc(c.term)}" placeholder="1/2568" maxlength="6" aria-label="ภาคเรียน" />
+          <select class="input-field" data-field="grade" aria-label="เกรด" ${selectStyle}>${options(grades, c.grade)}</select>
+          <select class="input-field" data-field="semester" aria-label="ภาคเรียน" ${selectStyle}>${options(SEMESTERS, splitTerm(c.term)[0])}</select>
+          <select class="input-field" data-field="year" aria-label="ปีการศึกษา" ${selectStyle}>${options(years.map((y) => ({ code: String(y), label: String(y) })), splitTerm(c.term)[1])}</select>
           <button type="button" data-action="remove" title="ลบวิชานี้" aria-label="ลบวิชานี้" style="width:36px; height:36px; border:1px solid #FECACA; background:#FEF2F2; color:#DC2626; border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center;" ${draftCourses.length <= 1 ? "disabled" : ""}>
             <span class="material-icons" style="font-size:18px;">delete</span>
           </button>
@@ -159,28 +200,36 @@
       )
       .join("");
     return `<div style="margin-top:10px;">
-      <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px;">รายวิชาที่ตก / ไม่ผ่านตามแผน <span class="student-profile-required">*</span></div>
-      <div style="overflow-x:auto; padding-bottom:2px;"><div style="display:flex; flex-direction:column; gap:6px;">${rows}</div></div>
+      <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px;">รายวิชาที่ติด <span class="student-profile-required">*</span></div>
+      <div style="overflow-x:auto; padding-bottom:2px;"><div style="display:flex; flex-direction:column; gap:6px;">${head}${rows}</div></div>
       <div style="display:flex; align-items:center; gap:10px; margin-top:6px; flex-wrap:wrap;">
         <button type="button" data-action="add" class="btn btn-tonal btn-sm" ${draftCourses.length >= max ? "disabled" : ""} style="display:inline-flex; align-items:center; gap:4px;">
           <span class="material-icons" style="font-size:16px;">add</span> เพิ่มวิชา
         </button>
-        <span class="student-profile-hint" style="margin:0;">ภาคเรียนเขียนแบบ 1/2568 (3 = ภาคฤดูร้อน) · ข้อมูลดูได้จาก UP23 ใน REG</span>
+        <span class="student-profile-hint" style="margin:0;">ภาคเรียนและปีการศึกษา = เทอมที่เรียนวิชานั้น · ข้อมูลดูได้จาก UP23 ใน REG</span>
       </div>
     </div>`;
   }
 
   function formHtml(): string {
     const hasCheck = Boolean(data?.check);
-    const confirmNote = data?.needsConfirm
-      ? `<div style="margin-top:10px; padding:8px 12px; background:#FFFBEB; border:1px solid #FDE68A; border-radius:10px; font-size:12.5px; color:#92400E;">⚠️ คุณยื่น Checklist ไปแล้ว — บันทึกครั้งนี้แล้วจะ<strong>แก้ไขไม่ได้</strong> ตรวจข้อมูลให้ถูกต้องก่อนกดบันทึก</div>`
-      : "";
+    const notes: string[] = [];
+    if (data?.needsConfirm && !draftFailed) notes.push(`⚠️ คุณยื่น Checklist ไปแล้ว — บันทึกครั้งนี้แล้วจะ<strong>แก้ไขไม่ได้</strong> ตรวจข้อมูลให้ถูกต้องก่อนกดบันทึก`);
+    if (data?.editUnlocked) notes.push(`🔓 อาจารย์ที่ปรึกษาเปิดให้แก้ได้ <strong>1 ครั้ง</strong> — บันทึกแล้วจะล็อกอีกครั้ง ตรวจข้อมูลให้ถูกต้องก่อนกดบันทึก`);
+    if (draftFailed === true) {
+      notes.push(
+        data?.check?.allowedAt
+          ? "ถ้าแก้รายวิชาหรือเกรดที่ติด ต้องให้อาจารย์ที่ปรึกษา<strong>อนุญาตใหม่</strong>"
+          : "⚠️ บันทึกว่าติดวิชาแล้วจะ<strong>แก้เองไม่ได้</strong> และยื่น Checklist / สมัครสหกิจไม่ได้จนกว่า<strong>อาจารย์ที่ปรึกษาจะอนุญาต</strong> (ระบบแจ้งอาจารย์ให้หลังบันทึก)"
+      );
+    }
+    const confirmNote = notes.map((n) => noteBox("#FFFBEB", "#FDE68A", "#92400E", n)).join("");
     return `<div style="display:flex; gap:10px; flex-wrap:wrap;">
-        ${radioCard("false", "ไม่มีวิชาติด", "ไม่มีวิชาที่ตก / ไม่ผ่านตามแผน — แนบไฟล์ UP23")}
-        ${radioCard("true", "มีวิชาที่ตก / ไม่ผ่านตามแผน", "กรอกรายวิชา (ไม่ต้องแนบไฟล์)")}
+        ${radioCard("false", "ไม่มีวิชาติด", "ไม่มีวิชาที่ได้ F, I หรือ U · ถ้าได้ W หรือยังไม่ได้ลงทะเบียนวิชาไหน ให้เลือกข้อนี้")}
+        ${radioCard("true", "ติดวิชา", "มีวิชาที่ได้ F, I หรือ U — กรอกรายวิชา")}
       </div>
-      ${draftFailed === false ? fileArea() : ""}
       ${draftFailed === true ? courseRows() : ""}
+      ${draftFailed !== null ? fileArea() : ""}
       ${confirmNote}
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
         ${hasCheck ? `<button type="button" data-action="cancel" class="btn btn-outline btn-sm">ยกเลิก</button>` : ""}
@@ -195,7 +244,7 @@
       <span class="material-icons" style="color:#1541D2; font-size:20px;">touch_app</span>
       <div style="font-size:13px; color:#1E3A8A; line-height:1.6;">
         กดปุ่ม <b>"ตรวจสอบโครงสร้างหลักสูตร"</b> ด้านบนเพื่อเปิด REG ดูผล UP23 ของคุณก่อน แล้วกลับมาตอบที่นี่
-        <div style="font-size:12px; color:#64748B;">ตัวเลือก "ไม่มีวิชาติด / มีวิชาที่ตก" จะขึ้นหลังกดปุ่ม · ต้องกดทุกครั้งก่อนบันทึกหรือแก้ไข</div>
+        <div style="font-size:12px; color:#64748B;">ตัวเลือก "ไม่มีวิชาติด / ติดวิชา" จะขึ้นหลังกดปุ่ม · ต้องกดทุกครั้งก่อนบันทึกหรือแก้ไข</div>
       </div>
     </div>`;
   }
@@ -240,10 +289,10 @@
     const c = data.check;
     if (c && (data.locked || !editing)) {
       const action = data.locked
-        ? `<p class="student-profile-hint" style="margin:8px 0 0;">🔒 ล็อกแล้ว เพราะยื่น Checklist ของรอบนี้ไปแล้ว — ถ้าข้อมูลผิด ติดต่ออาจารย์ประจำวิชา</p>`
+        ? `<p class="student-profile-hint" style="margin:8px 0 0;">🔒 ${esc(data.lockedMessage || "ล็อกแล้ว — ถ้าต้องแก้ ให้ติดต่ออาจารย์ที่ปรึกษาเปิดให้แก้")}</p>`
         : `<div style="display:flex; justify-content:flex-end; margin-top:8px;"><button type="button" data-action="edit" class="btn btn-outline btn-sm" style="display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:16px;">edit</span> แก้ไข</button></div>
-           <p class="student-profile-hint" style="margin:4px 0 0;">แก้ไขได้จนกว่าจะยื่น Checklist ใบแรกของรอบนี้</p>`;
-      body.innerHTML = `${flashHtml}${summaryHtml(c)}${action}${historyHtml()}`;
+           <p class="student-profile-hint" style="margin:4px 0 0;">${data.editUnlocked ? "🔓 อาจารย์ที่ปรึกษาเปิดให้แก้ได้ 1 ครั้ง" : "แก้ไขได้จนกว่าจะยื่น Checklist ใบแรกของรอบนี้"}</p>`;
+      body.innerHTML = `${flashHtml}${summaryHtml(c)}${reviewNote(c)}${action}${historyHtml()}`;
       return;
     }
     body.innerHTML = `${flashHtml}${regOpened ? formHtml() : regGateHtml()}${historyHtml()}`;
@@ -342,7 +391,7 @@
     if (!rows.length) return;
     draftCourses = Array.from(rows).map((row) => {
       const v = (f: string) => (row.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-field="${f}"]`)?.value || "").trim();
-      return { code: v("code"), name: v("name"), grade: v("grade"), term: v("term") };
+      return { code: v("code"), name: v("name"), grade: v("grade"), term: `${v("semester")}/${v("year")}` };
     });
   }
 
@@ -372,18 +421,15 @@
 
   function clientError(): string {
     if (draftFailed === null) return "กรุณาเลือกผลการตรวจสอบ (ติดวิชา / ไม่ติดวิชา)";
-    if (draftFailed === false) {
-      const hasOld = Boolean(data?.check && !data.check.hasFailed && data.check.fileUrl);
-      if (!draftFile && !hasOld) return "กรุณาแนบไฟล์ UP23 เป็นหลักฐาน";
-      if (draftFile && draftFile.size > 10 * 1024 * 1024) return "ไฟล์ต้องไม่เกิน 10MB";
-      return "";
+    if (draftFailed) {
+      if (!draftCourses.length) return "กรุณากรอกรายวิชาที่ติดอย่างน้อย 1 วิชา";
+      for (let i = 0; i < draftCourses.length; i++) {
+        const c = draftCourses[i];
+        if (!c.code || !c.name || !c.grade || !/^[123]\/25\d{2}$/.test(c.term)) return `วิชาที่ ${i + 1}: กรุณากรอกให้ครบทุกช่อง`;
+      }
     }
-    if (!draftCourses.length) return "กรุณากรอกรายวิชาที่ติดอย่างน้อย 1 วิชา";
-    for (let i = 0; i < draftCourses.length; i++) {
-      const c = draftCourses[i];
-      if (!c.code || !c.name || !c.grade || !c.term) return `วิชาที่ ${i + 1}: กรุณากรอกให้ครบทุกช่อง`;
-      if (!/^[123]\/25\d{2}$/.test(c.term)) return `วิชาที่ ${i + 1}: ภาคเรียนต้องเป็นรูปแบบ 1/2568`;
-    }
+    if (!draftFile && !data?.check?.fileUrl) return "กรุณาแนบไฟล์ UP23 เป็นหลักฐาน";
+    if (draftFile && draftFile.size > 10 * 1024 * 1024) return "ไฟล์ต้องไม่เกิน 10MB";
     return "";
   }
 
@@ -395,12 +441,20 @@
       alert(error);
       return;
     }
-    if (data.needsConfirm && !confirm("คุณยื่น Checklist ไปแล้ว — บันทึกผล UP23 ครั้งนี้แล้วจะแก้ไขไม่ได้\nตรวจข้อมูลถูกต้องแล้ว ยืนยันบันทึก?")) return;
+    // บันทึกแล้วแก้เองไม่ได้ใน 3 กรณี → ถามยืนยันครั้งเดียว
+    const lockReason = draftFailed
+      ? "คุณกำลังแจ้งว่าติดวิชา — บันทึกแล้วจะแก้เองไม่ได้ ต้องให้อาจารย์ที่ปรึกษาเปิดให้แก้"
+      : data.needsConfirm
+        ? "คุณยื่น Checklist ไปแล้ว — บันทึกผล UP23 ครั้งนี้แล้วจะแก้ไขไม่ได้"
+        : data.editUnlocked
+          ? "อาจารย์ที่ปรึกษาเปิดให้แก้ได้ 1 ครั้ง — ตรวจให้แน่ใจก่อนบันทึก"
+          : "";
+    if (lockReason && !confirm(`${lockReason}\nตรวจข้อมูลถูกต้องแล้ว ยืนยันบันทึก?`)) return;
 
     const fd = new FormData();
     fd.append("hasFailed", draftFailed ? "true" : "false");
     if (draftFailed) fd.append("courses", JSON.stringify(draftCourses));
-    if (!draftFailed && draftFile) fd.append("up23", draftFile);
+    if (draftFile) fd.append("up23", draftFile);
 
     saving = true;
     render();
