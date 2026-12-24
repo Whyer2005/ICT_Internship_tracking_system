@@ -1764,16 +1764,23 @@ router.put("/students/batch-supervisor", async (req: Request, res: Response) => 
 });
 
 // ==========================================
-// 8.1 ดรอปนิสิต (Drop Student)
+// 8.1 ดรอปนิสิต (Drop Student) — อาจารย์ประจำวิชาเท่านั้น เฉพาะนิสิตในสาขาตน (FR-USR-05)
 // ==========================================
+/** คัดนิสิตที่ดรอป (wantDropped=false) หรือกู้คืน (true) ได้จริง — คนนอกสาขาของอาจารย์ถูกข้ามและนับไว้บอกผู้ใช้ */
+async function pickDropTargets(req: Request, rawIds: unknown[], wantDropped: boolean): Promise<{ ids: number[]; outOfScope: number }> {
+  const wanted = [...new Set(rawIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const rows = await prisma.student.findMany({ where: { id: { in: wanted }, isDropped: wantDropped }, select: { id: true, major: true } });
+  const ids = rows.filter((s) => inCourseAdminScope(req, s.major)).map((s) => s.id);
+  return { ids, outOfScope: rows.length - ids.length };
+}
+
+function outOfScopeText(n: number): string {
+  return n > 0 ? ` · ข้ามนิสิตนอกสาขาของคุณ ${n} คน` : "";
+}
+
 router.put("/students/drop", async (req: Request, res: Response) => {
-  const isPureStaff = Boolean(
-    (req.staff?.isStaff || req.session.user!.role === "STAFF") &&
-      !req.staff?.isCourseAdmin &&
-      req.session.user!.role !== "ADMIN"
-  );
-  if (isPureStaff) {
-    return res.status(403).json({ success: false, message: "เจ้าหน้าที่ไม่มีสิทธิ์ดรอปนิสิต" });
+  if (!isCourseAdminRequest(req)) {
+    return res.status(403).json({ success: false, message: "เฉพาะอาจารย์ประจำวิชาเท่านั้นที่ดรอปนิสิตได้" });
   }
   try {
     const { studentIds, reason } = req.body;
@@ -1783,14 +1790,14 @@ router.put("/students/drop", async (req: Request, res: Response) => {
 
     const dropReason = (reason && reason.trim()) ? reason.trim() : "ถอนรายวิชาฝึกงาน";
 
-    // แจ้งเฉพาะคนที่เปลี่ยนจากปกติ → ดรอปจริง (คนที่ดรอปอยู่แล้วไม่ต้องแจ้งซ้ำ)
-    const toDrop = await prisma.student.findMany({
-      where: { id: { in: studentIds.map(Number) }, isDropped: false },
-      select: { id: true },
-    });
+    // เฉพาะคนที่ยังไม่ดรอป และอยู่ในสาขาของอาจารย์ (คนที่ดรอปอยู่แล้วคงเหตุผล/วันที่เดิม ไม่แจ้งซ้ำ)
+    const { ids: droppedIds, outOfScope } = await pickDropTargets(req, studentIds, false);
+    if (droppedIds.length === 0) {
+      return res.status(400).json({ success: false, message: `ไม่มีนิสิตที่ดรอปได้${outOfScopeText(outOfScope) || " (ดรอปอยู่แล้ว)"}` });
+    }
 
     const result = await prisma.student.updateMany({
-      where: { id: { in: studentIds.map(Number) } },
+      where: { id: { in: droppedIds } },
       data: {
         isDropped: true,
         dropReason,
@@ -1798,7 +1805,6 @@ router.put("/students/drop", async (req: Request, res: Response) => {
       },
     });
 
-    const droppedIds = toDrop.map((s) => s.id);
     await notifyStudents(droppedIds, {
       type: "STUDENT_DROPPED",
       category: "account",
@@ -1814,7 +1820,7 @@ router.put("/students/drop", async (req: Request, res: Response) => {
 
     res.json({
       success: true,
-      message: `ดรอปนิสิตสำเร็จ (${result.count} คน)`,
+      message: `ดรอปนิสิตสำเร็จ (${result.count} คน)${outOfScopeText(outOfScope)}`,
       updatedCount: result.count,
     });
   } catch (err) {
@@ -1827,13 +1833,8 @@ router.put("/students/drop", async (req: Request, res: Response) => {
 // 8.2 กู้คืนสถานะนิสิตที่ถูกดรอป (Restore Student)
 // ==========================================
 router.put("/students/restore", async (req: Request, res: Response) => {
-  const isPureStaff = Boolean(
-    (req.staff?.isStaff || req.session.user!.role === "STAFF") &&
-      !req.staff?.isCourseAdmin &&
-      req.session.user!.role !== "ADMIN"
-  );
-  if (isPureStaff) {
-    return res.status(403).json({ success: false, message: "เจ้าหน้าที่ไม่มีสิทธิ์กู้คืนสถานะนิสิต" });
+  if (!isCourseAdminRequest(req)) {
+    return res.status(403).json({ success: false, message: "เฉพาะอาจารย์ประจำวิชาเท่านั้นที่กู้คืนนิสิตได้" });
   }
   try {
     const { studentIds } = req.body;
@@ -1841,14 +1842,14 @@ router.put("/students/restore", async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: "กรุณาเลือกนิสิตอย่างน้อย 1 คน" });
     }
 
-    // แจ้งเฉพาะคนที่ถูกดรอปอยู่จริงก่อนกู้คืน
-    const toRestore = await prisma.student.findMany({
-      where: { id: { in: studentIds.map(Number) }, isDropped: true },
-      select: { id: true },
-    });
+    // เฉพาะคนที่ถูกดรอปอยู่จริง และอยู่ในสาขาของอาจารย์
+    const { ids: restoredIds, outOfScope } = await pickDropTargets(req, studentIds, true);
+    if (restoredIds.length === 0) {
+      return res.status(400).json({ success: false, message: `ไม่มีนิสิตที่กู้คืนได้${outOfScopeText(outOfScope) || " (ไม่ได้ดรอปอยู่)"}` });
+    }
 
     const result = await prisma.student.updateMany({
-      where: { id: { in: studentIds.map(Number) } },
+      where: { id: { in: restoredIds } },
       data: {
         isDropped: false,
         dropReason: null,
@@ -1856,7 +1857,7 @@ router.put("/students/restore", async (req: Request, res: Response) => {
       },
     });
 
-    await notifyStudents(toRestore.map((s) => s.id), {
+    await notifyStudents(restoredIds, {
       type: "STUDENT_RESTORED",
       category: "account",
       title: "กู้คืนสถานะนิสิตฝึกงานของคุณแล้ว",
@@ -1867,7 +1868,7 @@ router.put("/students/restore", async (req: Request, res: Response) => {
 
     res.json({
       success: true,
-      message: `กู้คืนสถานะนิสิตสำเร็จ (${result.count} คน)`,
+      message: `กู้คืนสถานะนิสิตสำเร็จ (${result.count} คน)${outOfScopeText(outOfScope)}`,
       updatedCount: result.count,
     });
   } catch (err) {

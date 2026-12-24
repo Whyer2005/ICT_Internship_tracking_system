@@ -57,7 +57,6 @@ const PAGE_STYLES: string[] = [`
 
   /* หน้า /course-dashboard: ปุ่มงานเจ้าหน้าที่ซ่อนตั้งแต่โหลดหน้า (ไม่กะพริบเป็นหน้าแอดมินก่อน) */
   #admin-dashboard.is-course-admin #btn-set-supervisor,
-  #admin-dashboard.is-course-admin #btn-drop-student,
   #admin-dashboard.is-course-admin #btn-manage-staff-roles,
   #admin-dashboard.is-course-admin #btn-import-student {
     display: none !important;
@@ -1409,7 +1408,7 @@ ${thaiProvincesDataScript()}
             <button id="btn-profile-edit-unlock" class="btn btn-sm" onclick="toggleProfileEditUnlock()" title="เปิดให้นิสิตที่เลือกแก้ ชื่อ-สกุล (ไทย/อังกฤษ) และ GPAX ได้ 1 ครั้ง (บันทึกแล้วล็อกกลับอัตโนมัติ)" style="background:#FFFFFF; color:#7C3AED; border:1px solid #DDD6FE; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
               <span class="material-icons" style="font-size:15px;">lock_open</span> เปิดแก้ข้อมูลส่วนตัว
             </button>
-            <button id="btn-drop-student" class="btn btn-sm" onclick="openDropStudentModal()" style="background:#FFFFFF; color:#BE123C; border:1px solid #FDA4AF; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+            <button id="btn-drop-student" class="btn btn-sm course-admin-only" onclick="openDropStudentModal()" style="background:#FFFFFF; color:#BE123C; border:1px solid #FDA4AF; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
               <span class="material-icons" style="font-size:14px;">person_remove</span> ดรอปนิสิต
             </button>
             <button id="btn-export-student" class="btn btn-sm" onclick="exportStudents()" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; font-size:12px; padding:7px 12px; border-radius:8px; cursor:pointer;">
@@ -1417,7 +1416,7 @@ ${thaiProvincesDataScript()}
             </button>
           </div>
           <div id="dropped-action-buttons" style="display:none; gap:8px; flex-wrap:wrap;">
-            <button id="btn-restore-student" class="btn btn-sm" onclick="openRestoreStudentModal()" style="background:#047857; color:white; border:1px solid #047857; font-size:12px; padding:7px 14px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
+            <button id="btn-restore-student" class="btn btn-sm course-admin-only" onclick="openRestoreStudentModal()" style="background:#047857; color:white; border:1px solid #047857; font-size:12px; padding:7px 14px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;">
               <span class="material-icons" style="font-size:14px;">restore</span> กู้คืนสถานะนิสิต
             </button>
             <button class="btn btn-sm" onclick="exportStudents()" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; font-size:12px; padding:7px 14px; border-radius:8px; cursor:pointer;">

@@ -112,7 +112,6 @@ async function initAdminDashboard() {
       const adminSidebar = document.getElementById('admin-sidebar');
       const adminLayout = document.getElementById('admin-layout');
       const btnSetSupervisor = document.getElementById('btn-set-supervisor');
-      const btnDropStudent = document.getElementById('btn-drop-student');
       const btnManageStaffRoles = document.getElementById('btn-manage-staff-roles');
       const btnSetAdvisor = document.getElementById('btn-set-advisor');
       const btnSetStatus = document.getElementById('btn-set-status');
@@ -146,7 +145,6 @@ async function initAdminDashboard() {
 
         // 2. ซ่อนปุ่มเฉพาะงานส่วนกลางของ Super Admin / เจ้าหน้าที่คณะ (พี่จอม)
         if (btnSetSupervisor) btnSetSupervisor.style.display = 'none';
-        if (btnDropStudent) btnDropStudent.style.display = 'none';
         if (btnManageStaffRoles) btnManageStaffRoles.style.display = 'none';
 
         // 3. แสดงปุ่มหน้าที่หลักของอาจารย์ประจำวิชา
@@ -160,8 +158,8 @@ async function initAdminDashboard() {
         if (adminLayout) adminLayout.classList.remove('no-sidebar');
 
         if (btnSetSupervisor) btnSetSupervisor.style.display = 'inline-flex';
-        if (btnDropStudent) btnDropStudent.style.display = 'inline-flex';
         if (btnManageStaffRoles) btnManageStaffRoles.style.display = 'inline-flex';
+        // ดรอป / กู้คืนนิสิต: ปุ่มมี class course-admin-only (เจ้าหน้าที่ไม่เห็น — API ก็ไม่ให้สิทธิ์)
         // ตั้งอาจารย์ที่ปรึกษา / ตั้งสถานะนิสิต เป็นงานของอาจารย์ประจำวิชา — เจ้าหน้าที่ไม่ใช้ (ผู้ใช้ขอเอาออก 1 ธ.ค. 2569)
         if (btnSetAdvisor) btnSetAdvisor.style.display = 'none';
         if (btnSetStatus) btnSetStatus.style.display = 'none';

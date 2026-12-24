@@ -13,6 +13,7 @@ import fs from "fs";
 import path from "path";
 import { appBaseUrl, buildNotificationEmail, EmailStudentInfo, shouldEmailNotification } from "./notificationEmail";
 import { isMailConfigured, MailAttachment, MailMessage, sendMails } from "./mailer";
+import { isDemoStudentEmail } from "./demoAccounts";
 
 // =====================================================================
 // ระบบแจ้งเตือน — สร้าง/อ่าน/อ่านแล้ว
@@ -76,6 +77,7 @@ export async function emailNotifications(
       const user = userOf.get(input.userId);
       const to = user?.email;
       if (!n || !to || !to.includes("@")) continue;
+      if (isDemoStudentEmail(to)) continue; // นิสิตจำลองสำหรับสาธิต — อีเมลสมมติ ห้ามส่งออกไป
       const key = `${to}|${n.type}|${n.entityType}|${n.entityId}`; // คนเดียวได้รับซ้ำจากหลายโรล → ส่งฉบับเดียว
       if (seen.has(key)) continue;
       seen.add(key);
