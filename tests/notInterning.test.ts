@@ -10,9 +10,10 @@ import {
   systemStatusText,
 } from "../src/utils/notInterning";
 
-test("buildNotInterningReason: ตัวเลือกปกติ ไม่มีรายละเอียด = ชื่อตัวเลือก", () => {
-  assert.deepEqual(buildNotInterningReason("FAILED_COURSE", ""), { reason: "ติด F / ต้องลงเรียนซ้ำ" });
-  assert.deepEqual(buildNotInterningReason("POSTPONED", undefined), { reason: "เลื่อนแผนการฝึก" });
+test("buildNotInterningReason: ต้องกรอกรายละเอียดทุกเหตุผล", () => {
+  assert.ok("error" in buildNotInterningReason("FAILED_COURSE", ""));
+  assert.ok("error" in buildNotInterningReason("POSTPONED", undefined));
+  assert.ok("error" in buildNotInterningReason("PERSONAL", "   "));
 });
 
 test("buildNotInterningReason: ตัวเลือกปกติ + รายละเอียด = ต่อท้ายด้วยขีด และยุบช่องว่าง", () => {

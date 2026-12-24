@@ -365,8 +365,7 @@ window.updateNiDetailHint = function() {
     }
   }
   if (hint) {
-    hint.textContent = (code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)') + (filled ? ' · เติมรายวิชาจาก UP23 แล้ว (แก้ไขได้)' : '');
-    hint.style.color = code === 'OTHER' ? '#DC2626' : '#94A3B8';
+    hint.textContent = filled ? '· เติมรายวิชาจาก UP23 แล้ว (แก้ไขได้)' : '';
   }
 };
 
@@ -401,7 +400,7 @@ window.saveNotInterning = async function() {
   const reasonCode = document.getElementById('ni-reason-code')?.value || '';
   const reasonDetail = (document.getElementById('ni-reason-detail')?.value || '').trim();
   if (!reasonCode) return niShowError('กรุณาเลือกเหตุผล');
-  if (reasonCode === 'OTHER' && !reasonDetail) return niShowError('เลือก "อื่น ๆ" ต้องระบุรายละเอียดเหตุผล');
+  if (!reasonDetail) return niShowError('กรุณาระบุรายละเอียดเหตุผล');
   const btn = document.getElementById('ni-save-btn');
   if (btn) btn.disabled = true;
   try {

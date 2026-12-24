@@ -870,12 +870,6 @@ window.updateBatchNiFields = function() {
   show('batch-status-note-wrap', !isNi);
   show('batch-ni-fields', isNi);
   show('batch-ni-reason-wrap', isNi && isSet);
-  const code = (document.getElementById('batch-ni-reason') as HTMLSelectElement | null)?.value;
-  const hint = document.getElementById('batch-ni-detail-hint');
-  if (hint) {
-    hint.textContent = code === 'OTHER' ? '(บังคับ)' : '(ไม่บังคับ)';
-    hint.style.color = code === 'OTHER' ? '#DC2626' : '#94A3B8';
-  }
 };
 
 // ตั้ง / ยกเลิก "ยังไม่ไปฝึกงาน" ให้นิสิตที่เลือกทั้งหมด — server ข้ามคนที่ตั้งไม่ได้แล้วสรุปจำนวนกลับมา
@@ -887,8 +881,8 @@ async function submitBatchNotInterning() {
     alert('กรุณาเลือกเหตุผลที่ยังไม่ไปฝึกงาน');
     return;
   }
-  if (enable && reasonCode === 'OTHER' && !reasonDetail) {
-    alert('เลือก "อื่น ๆ" ต้องระบุรายละเอียดเหตุผล');
+  if (enable && !reasonDetail) {
+    alert('กรุณาระบุรายละเอียดเหตุผล');
     return;
   }
   const count = selectedStudentIds.size;

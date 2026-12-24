@@ -533,8 +533,8 @@ ${trainingRulesDataScript()}
         ${NOT_INTERNING_OPTIONS_HTML}
       </select>
 
-      <label for="ni-reason-detail" style="display:block; margin-top:12px; font-size:13px; font-weight:700; color:#334155;">รายละเอียด <span id="ni-detail-hint" style="font-weight:600; color:#94A3B8;">(ไม่บังคับ)</span></label>
-      <textarea id="ni-reason-detail" class="input-field" rows="3" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="width:100%; margin-top:6px; resize:vertical;"></textarea>
+      <label for="ni-reason-detail" style="display:block; margin-top:12px; font-size:13px; font-weight:700; color:#334155;">รายละเอียด <span style="color:#DC2626;">*</span> <span id="ni-detail-hint" style="font-weight:600; color:#94A3B8;"></span></label>
+      <textarea id="ni-reason-detail" class="input-field" required aria-required="true" rows="3" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="width:100%; margin-top:6px; resize:vertical;"></textarea>
 
       <div style="margin-top:12px; padding:10px 12px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:10px; font-size:12px; color:#9A3412; line-height:1.55;">
         ระหว่างสถานะนี้ นิสิตยื่น Checklist และสมัครสหกิจไม่ได้ แต่ยังสะสมชั่วโมงอบรมและแก้ CV ได้ · นิสิตและอาจารย์ที่ปรึกษาจะได้รับแจ้งเตือน · ปิดรุ่นแล้วระบบตั้งเป็น "ตกค้าง" ให้อัตโนมัติ

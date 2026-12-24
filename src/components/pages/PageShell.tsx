@@ -1,6 +1,21 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
+import { Timeline } from "../../app/timeline/Timeline";
+
+function DashboardTimeline({ compact }: { compact: boolean }) {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const main = document.querySelector("main.main-content");
+    if (!main) return;
+    const slot = document.createElement("div");
+    main.prepend(slot);
+    setHost(slot);
+    return () => slot.remove();
+  }, []);
+  return host ? createPortal(<Timeline compact={compact} />, host) : null;
+}
 
 export interface PageShellProps {
   pageKey: string;
@@ -220,6 +235,7 @@ export default function PageShell({
       ))}
       <div className={STUDENT_PAGE_KEYS.has(pageKey) ? "student-scale" : undefined}>
         <div dangerouslySetInnerHTML={{ __html: bodyRef.current }} />
+        {pageKey === "dashboard" && <DashboardTimeline compact={false} />}
         {children}
       </div>
     </>

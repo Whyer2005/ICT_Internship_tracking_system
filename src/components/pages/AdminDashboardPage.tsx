@@ -3101,8 +3101,8 @@ ${ICT_MAJORS.map((m) => `            <label style="display:flex; align-items:cen
               </select>
             </div>
             <div style="margin-bottom:12px;">
-              <label for="batch-ni-detail" style="font-size:13px; font-weight:600; color:#475569;">รายละเอียด <span id="batch-ni-detail-hint" style="font-weight:600; color:#94A3B8;">(ไม่บังคับ)</span></label>
-              <input type="text" id="batch-ni-detail" class="input-field" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="margin-top:4px;" />
+              <label for="batch-ni-detail" style="font-size:13px; font-weight:600; color:#475569;">รายละเอียด <span style="color:#DC2626;">*</span></label>
+              <input type="text" id="batch-ni-detail" class="input-field" required aria-required="true" maxlength="${NOT_INTERNING_DETAIL_MAX}" placeholder="เช่น วิชาที่ต้องลงเรียนซ้ำ / แผนการฝึกใหม่" style="margin-top:4px;" />
             </div>
           </div>
           <div style="margin-bottom:16px; padding:10px 12px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:10px; font-size:12px; color:#9A3412; line-height:1.55;">

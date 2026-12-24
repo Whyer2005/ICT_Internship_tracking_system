@@ -31,8 +31,8 @@ export function isNotInterningReasonCode(v: unknown): v is NotInterningReasonCod
 
 /**
  * รวมเหตุผลจากตัวเลือก + รายละเอียด เป็นข้อความเดียวที่เก็บใน Student.notInterningReason
- * - "อื่น ๆ" ต้องพิมพ์รายละเอียด และเก็บเฉพาะรายละเอียด
- * - ตัวเลือกอื่น: มีรายละเอียด = "ตัวเลือก — รายละเอียด" / ไม่มี = ชื่อตัวเลือก
+ * - ต้องพิมพ์รายละเอียดทุกเหตุผล
+ * - "อื่น ๆ" เก็บเฉพาะรายละเอียด · ตัวเลือกอื่น = "ตัวเลือก — รายละเอียด"
  */
 export function buildNotInterningReason(code: unknown, detail: unknown): { reason: string } | { error: string } {
   if (!isNotInterningReasonCode(code)) return { error: "กรุณาเลือกเหตุผลที่ยังไม่ไปฝึกงาน" };
@@ -40,11 +40,10 @@ export function buildNotInterningReason(code: unknown, detail: unknown): { reaso
   if (text.length > NOT_INTERNING_DETAIL_MAX) {
     return { error: `รายละเอียดเหตุผลยาวได้ไม่เกิน ${NOT_INTERNING_DETAIL_MAX} ตัวอักษร` };
   }
-  if (code === "OTHER") {
-    return text ? { reason: text } : { error: 'เลือก "อื่น ๆ" ต้องระบุรายละเอียดเหตุผล' };
-  }
+  if (!text) return { error: "กรุณาระบุรายละเอียดเหตุผล" };
+  if (code === "OTHER") return { reason: text };
   const label = NOT_INTERNING_REASONS.find((r) => r.code === code)!.label;
-  return { reason: text ? `${label} — ${text}` : label };
+  return { reason: `${label} — ${text}` };
 }
 
 /** ขั้นเอกสารที่ถือว่าออกหนังสือส่งตัวแล้ว (DispatchStage.key ใน src/utils/dispatchStage.ts) */

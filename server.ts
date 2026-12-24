@@ -11,6 +11,8 @@ import studentRoutes from "./src/api/studentRoutes";
 import adminRoutes from "./src/api/adminRoutes";
 import advisorRoutes from "./src/api/advisorRoutes";
 import notificationRoutes from "./src/api/notificationRoutes";
+import { timeline } from "./src/api/timeline";
+import { globalDashboard } from "./src/api/globalDashboard";
 
 const app = express();
 
@@ -58,6 +60,8 @@ app.use("/api/advisor", advisorRoutes);
 
 // route การแจ้งเตือน (ใช้ร่วมทุกโรล) อยู่ใต้ /api/notifications/...
 app.use("/api/notifications", notificationRoutes);
+app.get("/api/timeline", timeline);
+app.get("/api/global-dashboard", globalDashboard);
 
 // เสิร์ฟ static uploads
 app.use("/uploads", express.static(path.join(process.cwd(), "public", "uploads")));
