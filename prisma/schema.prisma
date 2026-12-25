@@ -602,3 +602,31 @@ model CurriculumCheck {
 
   @@unique([studentId, round])
 }
+
+// ปฏิทินการฝึกงานของคณะ (SCRUM-181 · CR-070 · FR-WIN-08) — รายการที่เจ้าหน้าที่ใส่เอง / นำเข้าจาก Excel
+// วันจากรอบออกฝึก (ปิดยื่น Checklist, แบบตอบรับ, เริ่ม/จบฝึก) ไม่เก็บซ้ำที่นี่ — ดึงจาก InternshipWindow ตอนแสดง
+model CalendarItem {
+  id        Int       @id @default(autoincrement())
+  term      String    // เทอมที่ออกฝึก เช่น "2/2569"
+  startDate DateTime  @db.Date
+  endDate   DateTime? @db.Date // ว่าง = วันเดียว
+  title     String
+  owners    String[]  @default([]) // ใครต้องทำ: STUDENT | TEACHER | STAFF | COMPANY (src/utils/facultyCalendar.ts)
+  target    String?   // กลุ่มเป้าหมาย เช่น "นิสิตทุกหลักสูตร"
+  note      String?
+  kind      String    @default("OTHER") // ขั้นที่ตรงกับวันในรอบออกฝึก (ใช้เทียบว่าวันตรงกันไหม)
+  updatedBy String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([term, startDate])
+}
+
+// ไฟล์กลางของคณะที่เจ้าหน้าที่อัปโหลดเอง 1 ไฟล์ต่อ key (SCRUM-187 · CR-076) เช่น STUDENT_GUIDE = คู่มือเตรียมฝึกงาน
+model FacultyFile {
+  key        String   @id
+  url        String
+  fileName   String
+  uploadedBy String?
+  uploadedAt DateTime @default(now())
+}

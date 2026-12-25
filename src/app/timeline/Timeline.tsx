@@ -45,6 +45,7 @@ export function Timeline({compact=false}:{compact?:boolean}) {
       </>}
       {current && (compact || data?.personal) && <span>{current.major} · {current.label}</span>}
       {compact && <a href="/timeline">เปิด Timeline →</a>}
+      <a href="/calendar">ดูปฏิทินคณะ →</a>
     </div>
     {error ? <a href={error===401?"/login":"/timeline"}>{error===401?"เข้าสู่ระบบ":error===403?"ไม่มีสิทธิ์ในบทบาทนี้":"โหลดเส้นเวลาไม่สำเร็จ · ลองอีกครั้ง"}</a>
       : !data ? "กำลังโหลด…" : current ? <Track key={current.id} round={current} today={data.today} personal={data.personal} compact={compact}/>

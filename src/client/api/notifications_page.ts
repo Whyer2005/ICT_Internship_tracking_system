@@ -28,38 +28,6 @@
     return window.__ictNotifBell;
   }
 
-  // ===== แถบเมนูด้านซ้าย: สร้างใน HTML ตั้งแต่แรก (src/components/pages/notificationsSideNav.ts) จากผู้ใช้ใน PageShell =====
-  // ที่นี่ตรวจซ้ำกับ /auth/me: บทบาท/สาขาไม่ตรงกับเมนูที่แสดง (data-nav-sig) → เก็บผู้ใช้ล่าสุดแล้วโหลดหน้าใหม่ (เมนูถูกชุด)
-  /** ต้องตรงกับ notificationSideNavKey ใน notificationsSideNav.ts */
-  function sideNavKey(user) {
-    const r = String(user.activeRole || user.role || '').toUpperCase();
-    if (r === 'SUPERVISOR' || r === 'ADVISOR') return r;
-    if (r === 'STAFF' || r === 'FACULTY_STAFF') return 'STAFF';
-    if (r === 'COURSE_ADMIN' || r === 'COURSE_INSTRUCTOR') return 'COURSE_ADMIN';
-    if (r === 'ADMIN') return user.department ? 'COURSE_ADMIN' : 'STAFF';
-    return 'STUDENT';
-  }
-
-  async function verifySideNav() {
-    const aside = document.getElementById('ntf-sidebar');
-    if (!aside) return;
-    let user = null;
-    try {
-      const res = await fetch('/auth/me');
-      const data = await res.json();
-      if (data && data.authenticated) user = data.user;
-    } catch (_) {
-      return;
-    }
-    if (!user) return;
-    const sig = `${sideNavKey(user)}|${user.department || ''}`;
-    if (aside.dataset.navSig === sig) return;
-    try {
-      window.sessionStorage.setItem('ict:auth-me', JSON.stringify(user));
-    } catch (_) {}
-    window.location.reload();
-  }
-
   // ตัวเลือก "ประเภท" = หมวดของโรลที่กำลังใช้งาน (จาก API) พร้อมจำนวน
   function renderCategories(categories, counts) {
     const H = helpers();
@@ -198,7 +166,6 @@
   }
 
   function init() {
-    verifySideNav();
     if (!helpers()) {
       // notification_bell.js ยังไม่พร้อม (โหลดตามลำดับ ปกติไม่ควรเกิด)
       setTimeout(init, 100);

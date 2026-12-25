@@ -1373,6 +1373,11 @@ ${thaiProvincesDataScript()}
             <span>แจ้งปัญหาจากนิสิต</span>
             <span id="badge-issue-open" class="admin-nav-badge" style="display:none;">0 ใหม่</span>
           </button>
+          <!-- ปฏิทินฝึกงาน: หน้าเดียวกันทุกบทบาท (เจ้าหน้าที่แก้ได้ · SCRUM-181) -->
+          <button type="button" id="ws-tab-calendar" aria-current="false" onclick="window.location.href='/calendar'">
+            <span class="material-icons" aria-hidden="true">event_note</span>
+            <span>ปฏิทินฝึกงาน</span>
+          </button>
           <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน · กดเมนูอื่นกลับมาหน้านี้) -->
           <button type="button" id="ws-tab-notifications" aria-current="false" onclick="window.location.href='/notifications'">
             <span class="material-icons" aria-hidden="true">notifications</span>

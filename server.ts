@@ -11,6 +11,7 @@ import studentRoutes from "./src/api/studentRoutes";
 import adminRoutes from "./src/api/adminRoutes";
 import advisorRoutes from "./src/api/advisorRoutes";
 import notificationRoutes from "./src/api/notificationRoutes";
+import calendarRoutes from "./src/api/calendarRoutes";
 import { timeline } from "./src/api/timeline";
 import { globalDashboard } from "./src/api/globalDashboard";
 
@@ -60,6 +61,8 @@ app.use("/api/advisor", advisorRoutes);
 
 // route การแจ้งเตือน (ใช้ร่วมทุกโรล) อยู่ใต้ /api/notifications/...
 app.use("/api/notifications", notificationRoutes);
+// ปฏิทินการฝึกงานของคณะ + คู่มือเตรียมฝึกงาน (ใช้ร่วมทุกโรล)
+app.use("/api/calendar", calendarRoutes);
 app.get("/api/timeline", timeline);
 app.get("/api/global-dashboard", globalDashboard);
 

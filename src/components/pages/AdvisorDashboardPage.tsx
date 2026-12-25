@@ -83,6 +83,11 @@ ${trainingRulesDataScript()}
             <span class="material-icons" aria-hidden="true">leaderboard</span>
             <span>สรุปรายบริษัท</span>
           </button>
+          <!-- ปฏิทินฝึกงาน: หน้าเดียวกันทุกบทบาท (SCRUM-181) -->
+          <button type="button" id="adv-nav-calendar" aria-current="false" onclick="window.location.href='/calendar'">
+            <span class="material-icons" aria-hidden="true">event_note</span>
+            <span>ปฏิทินฝึกงาน</span>
+          </button>
           <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน) — โหมดอาจารย์นิเทศก์ก็เห็น -->
           <button type="button" id="adv-nav-notifications" aria-current="false" onclick="window.location.href='/notifications'">
             <span class="material-icons" aria-hidden="true">notifications</span>

@@ -1,4 +1,4 @@
-// แถบเมนูด้านซ้ายของหน้า /notifications — ชุดเดียวกับหน้า Dashboard ของบทบาทที่ใช้งาน (ไม่มีตัวเลขงานค้าง)
+// แถบเมนูด้านซ้ายของหน้าที่ใช้ร่วมกัน (/notifications, /calendar) — ชุดเดียวกับหน้า Dashboard ของบทบาทที่ใช้งาน (ไม่มีตัวเลขงานค้าง)
 // สร้างเป็น HTML ตั้งแต่ตอนแสดงหน้า (NotificationsPage) จากข้อมูลผู้ใช้ใน PageShell → ไม่ต้องรอสคริปต์จนจอขาว
 // ลิงก์ ?ws= เปิดเมนูนั้นในหน้า Dashboard (admin_dashboard.ts / advisor_dashboard.ts)
 // notifications_page.ts ตรวจซ้ำกับ /auth/me: บทบาทไม่ตรงกับ data-nav-sig → โหลดหน้าใหม่
@@ -78,15 +78,21 @@ export function notificationSideNavSig(user: any): string {
   return `${notificationSideNavKey(user)}|${user?.department || ""}`;
 }
 
-/** HTML ของแถบเมนู · null = ไม่มีแถบเมนู (นิสิต ใช้ปุ่ม "กลับ Dashboard") */
-export function notificationSideNavHtml(user: any): string | null {
+/** เมนูที่ทุกบทบาทมีเหมือนกัน (หน้าใช้ร่วม) — ต่อท้ายเมนูของบทบาท */
+const SHARED_ITEMS: NavItem[] = [
+  ["event_note", "ปฏิทินฝึกงาน", "/calendar"],
+  ["notifications", "การแจ้งเตือน", "/notifications"],
+];
+
+/** HTML ของแถบเมนู · current = หน้าที่เปิดอยู่ · null = ไม่มีแถบเมนู (นิสิต ใช้ปุ่ม "กลับ Dashboard") */
+export function notificationSideNavHtml(user: any, current = "/notifications"): string | null {
   const key = notificationSideNavKey(user);
   const nav = NOTIFICATION_SIDE_NAV[key];
   if (!nav) return null;
   // อาจารย์ประจำวิชา: หัวเมนูแสดงสาขา แบบเดียวกับหน้า /course-dashboard
   const subtitle = key === "COURSE_ADMIN" && user?.department ? `อาจารย์ประจำวิชา · ${user.department}` : nav.subtitle;
   const link = ([icon, label, href]: NavItem) =>
-    `<a href="${esc(href)}"><span class="material-icons" aria-hidden="true">${esc(icon)}</span><span>${esc(label)}</span></a>`;
+    `<a href="${esc(href)}"${href === current ? ' aria-current="page"' : ""}><span class="material-icons" aria-hidden="true">${esc(icon)}</span><span>${esc(label)}</span></a>`;
   return `
       <div class="role-brand">
         <div class="role-brand-mark" aria-hidden="true">ICT</div>
@@ -97,8 +103,7 @@ export function notificationSideNavHtml(user: any): string | null {
       </div>
       <div class="role-nav-label">${esc(nav.label)}</div>
       <nav class="role-nav" aria-label="เมนูหลัก">
-        ${nav.items.map(link).join("")}
-        <a href="/notifications" aria-current="page"><span class="material-icons" aria-hidden="true">notifications</span><span>การแจ้งเตือน</span></a>
+        ${[...nav.items, ...SHARED_ITEMS].map(link).join("")}
       </nav>
-      <div class="role-sidebar-note"><strong>การแจ้งเตือน</strong>กดเมนูด้านบนเพื่อกลับไปทำงานที่หน้า Dashboard</div>`;
+      <div class="role-sidebar-note"><strong>${esc(SHARED_ITEMS.find((i) => i[2] === current)?.[1])}</strong>กดเมนูด้านบนเพื่อกลับไปทำงานที่หน้า Dashboard</div>`;
 }

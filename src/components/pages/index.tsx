@@ -16,6 +16,7 @@ import AdvisorChecklistReviewPage from "./AdvisorChecklistReviewPage";
 import AdminStudentDetailPage from "./AdminStudentDetailPage";
 import ReportIssuePage from "./ReportIssuePage";
 import NotificationsPage from "./NotificationsPage";
+import CalendarPage from "./CalendarPage";
 
 export const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
   // Clean Routes (แบบที่ 1: มาตรฐาน Clean URL สากล)
@@ -35,6 +36,7 @@ export const PAGE_COMPONENTS: Record<string, React.ComponentType> = {
   "submission-status": SubmissionStatusPage,
   "report-issue": ReportIssuePage,
   "notifications": NotificationsPage,
+  "calendar": CalendarPage,
 
   // PascalCase aliases
   "AdminDashboard": AdminDashboardPage,
@@ -108,6 +110,7 @@ export const CLEAN_ROUTE_MAP: Record<string, string> = {
   "report-issue": "/report-issue",
   "report_issue": "/report-issue",
   "notifications": "/notifications",
+  "calendar": "/calendar",
   "login": "/login",
 };
 

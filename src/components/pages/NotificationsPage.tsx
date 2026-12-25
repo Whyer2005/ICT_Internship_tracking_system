@@ -96,6 +96,7 @@ const PAGE_STYLES: string[] = [`
 const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/sidebar_toggle.js",
+  "../components/shared_side_nav.js",
   "../components/notification_bell.js",
   "../api/notifications_page.js"
 ];
