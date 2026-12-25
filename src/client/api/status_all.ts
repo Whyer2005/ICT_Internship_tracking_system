@@ -1380,6 +1380,8 @@ async function loadCompanies() {
         pausedIds: Array.isArray(data.pausedCompanyIds) ? data.pausedCompanyIds : [],
         canChoose: data.canChooseCompany !== false,
         chooseBlock: data.chooseCompanyBlockReason || '',
+        // บริษัทฝึกงานที่อยู่ในประกาศสหกิจ เลือกยื่นจริงไม่ได้ (BR-74.1) — companyId → เหตุผล
+        coopLocks: data.coopLockByCompanyId || {},
         canAdd: data.canAddCompany !== false,
         blockReason: data.addCompanyBlockReason || '',
       };
@@ -1558,8 +1560,10 @@ function renderChecklistCurrentCard() {
   const isCoop = c.programType === 'COOP';
   const isPaused = (currentCompanyMeta.pausedIds || []).includes(c.id);
   // เลือก/เปลี่ยนบริษัทฝึกงานที่ยื่นจริง: อนุมัติแล้ว + ยังไม่ออกหนังสือ + ไม่มีใบสมัครสหกิจค้าง (server ส่ง canChoose มา)
-  const canChoose = !isCoop && !isChosen && c.checklistStatus === 'APPROVED' && currentCompanyMeta.canChoose
+  const chooseReady = !isCoop && !isChosen && c.checklistStatus === 'APPROVED' && currentCompanyMeta.canChoose
     && (currentCompanyMeta.needsChoice || isPaused);
+  const coopLock = chooseReady ? (currentCompanyMeta.coopLocks || {})[c.id] || '' : '';
+  const canChoose = chooseReady && !coopLock;
   const activeCount = list.filter((x) => x.checklistStatus !== 'REJECTED' && x.programType !== 'COOP').length;
   const tagText = isCoop
     ? 'Checklist สหกิจศึกษา'
@@ -1649,6 +1653,7 @@ function renderChecklistCurrentCard() {
       <div class="ckl-collapse-body"${cklTimelineExpanded ? '' : ' hidden'}>${cklTimeline(events)}</div>
     </div>
 
+    ${coopLock ? `<div role="alert" style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; padding:10px 14px; background:#FEF2F2; border:1px solid #FECACA; border-left:4px solid #DC2626; border-radius:10px; font-size:12.5px; line-height:1.6; color:#991B1B;"><span class="material-icons" style="font-size:20px; color:#DC2626;">lock</span><span><b>สหกิจ — ยื่นจริงเป็นฝึกงานไม่ได้</b><br>${escapeStudentHtml(coopLock)}</span></div>` : ''}
     <div class="ckl-foot">
       <p class="ckl-foot-info"><span class="material-icons">info</span>หากต้องการแก้ไขข้อมูล กรุณาดำเนินการก่อนอาจารย์ที่ปรึกษาลงความอนุมัติ</p>
       <div class="ckl-foot-actions">

@@ -100,6 +100,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/header.js",
   "../components/training_rules.js",
   "../components/company_map.js",
+  "../components/coop_company_lock.js",
   "../api/checklist.js"
 ];
 const PAGE_BODY_HTML = `

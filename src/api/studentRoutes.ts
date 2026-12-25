@@ -94,6 +94,7 @@ import {
   withCompanyInfo,
 } from "../utils/multiCompany";
 import { coopPostingStatus } from "../utils/coopPostings";
+import { coopLockKey, coopLockMessage, findCoopPostingForCompany } from "../utils/coopCompanyLock";
 
 const router = express.Router();
 
@@ -1440,12 +1441,25 @@ router.get("/companies", async (req: Request, res: Response) => {
       ? `คุณสมัครสหกิจ "${activeCoopApp.companyName}" อยู่ (เลือกได้ทางเดียว) — ไม่ผ่านหรือยกเลิกใบสมัครแล้วจึงเลือกบริษัทฝึกงานได้`
       : up23BlockReason;
     // ประกาศสหกิจที่เปิดรับ — ใช้เป็นรายชื่อบริษัทของ Checklist ประเภทสหกิจ (บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
-    const coopPostings = (
-      await prisma.coopPosting.findMany({
-        select: { id: true, companyName: true, companyNameEn: true, province: true, address: true, isClosed: true, applyUntil: true },
-        orderBy: { companyName: "asc" },
-      })
-    )
+    const allCoopPostings = await prisma.coopPosting.findMany({
+      select: { id: true, companyName: true, companyNameEn: true, province: true, address: true, isClosed: true, applyUntil: true },
+      orderBy: { companyName: "asc" },
+    });
+    // บริษัทในประกาศสหกิจ (รวมที่ปิดรับ) ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — หน้าเว็บใช้แสดงล็อก · API ตรวจซ้ำทุกครั้ง
+    const coopLockedCompanies = allCoopPostings.map((p) => ({
+      companyName: p.companyName,
+      companyNameEn: p.companyNameEn || "",
+      province: p.province || "",
+      message: coopLockMessage(p),
+    }));
+    // Checklist ฝึกงานที่ยื่นไว้ก่อนแล้ว แต่บริษัทอยู่ในประกาศสหกิจ → เลือกยื่นจริงไม่ได้ (companyId → เหตุผล)
+    const coopLockByCompanyId: Record<string, string> = {};
+    for (const c of companies) {
+      if (isCoopChecklist(c)) continue;
+      const posting = findCoopPostingForCompany(allCoopPostings, c.name, state.companyMasterData);
+      if (posting) coopLockByCompanyId[String(c.id)] = coopLockMessage(posting);
+    }
+    const coopPostings = allCoopPostings
       .filter((p) => coopPostingStatus(p) === "OPEN")
       .map((p) => ({ id: p.id, companyName: p.companyName, companyNameEn: p.companyNameEn || "", province: p.province || "", address: p.address || "" }));
 
@@ -1465,6 +1479,8 @@ router.get("/companies", async (req: Request, res: Response) => {
       canAddCompany: !addBlockReason,
       addCompanyBlockReason: addBlockReason,
       coopPostings,
+      coopLockedCompanies,
+      coopLockByCompanyId,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
       infoEditUnlockedCompanyIds: companies
         .filter((c) => state.companyInfoEditUnlocks?.[String(c.id)])
@@ -1502,6 +1518,15 @@ async function archiveRejectedChecklistCompany(
   companyId: number
 ) {
   return archiveChecklistCompany(state, student, companyId, "ADVISOR_REJECTED");
+}
+
+// บริษัทที่อยู่ในประกาศสหกิจ ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — คืนข้อความเหตุผล หรือ null = ยื่นได้
+async function internshipCoopLockReason(state: ReturnType<typeof loadSuperAdminState>, companyName: string): Promise<string | null> {
+  const postings = await prisma.coopPosting.findMany({
+    select: { companyName: true, companyNameEn: true, isClosed: true, applyUntil: true },
+  });
+  const posting = findCoopPostingForCompany(postings, companyName, state.companyMasterData);
+  return posting ? coopLockMessage(posting) : null;
 }
 
 // เก็บ Checklist บริษัทเข้า Archive แล้วลบออกจากรายการปัจจุบัน
@@ -1743,6 +1768,11 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
         message: "ออกหนังสือขอความอนุเคราะห์แล้ว จึงเปลี่ยนบริษัทที่ยื่นจริงไม่ได้",
       });
     }
+    // บริษัทอยู่ในประกาศสหกิจ → ยื่นจริงเป็นฝึกงานไม่ได้ (BR-74.1)
+    const coopLock = await internshipCoopLockReason(state, chosen.name);
+    if (coopLock) {
+      return res.status(400).json({ success: false, coopLocked: true, message: coopLock });
+    }
 
     // อ่านข้อมูลบริษัทที่เลือกก่อนปิดบริษัทอื่น (การปิดจะล้าง Placement ถ้าเป็นของบริษัทนั้น)
     const info = companyInfoFor(state.companyInfoById, chosen, student.placement);
@@ -1902,6 +1932,13 @@ router.post("/companies", async (req: Request, res: Response) => {
     }
     if (!isCoop && (!name || !name.trim())) {
       return res.status(400).json({ success: false, message: "กรุณาระบุชื่อบริษัท" });
+    }
+    // ฝึกงาน: บริษัทที่อยู่ในประกาศสหกิจยื่นไม่ได้ — แจ้งให้นิสิตเลือกเอง ไม่สลับประเภทให้ (BR-74.1)
+    if (!isCoop) {
+      const coopLock = await internshipCoopLockReason(state, name);
+      if (coopLock) {
+        return res.status(400).json({ success: false, coopLocked: true, message: coopLock });
+      }
     }
 
     const cleanName = coopPosting ? coopPosting.companyName.trim() : name.trim();
@@ -2191,6 +2228,13 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
 
     // อัปเดตชื่อบริษัท (Checklist สหกิจ: ชื่อตามประกาศ แก้ไม่ได้)
     if (name && name.trim() && !isCoopChecklist(company)) {
+      // เปลี่ยนชื่อเป็นบริษัทในประกาศสหกิจไม่ได้ (BR-74.1) · ชื่อเดิมที่ยื่นไว้ก่อนมีประกาศ ยังแก้ข้อมูลอื่นได้
+      if (coopLockKey(name) !== coopLockKey(company.name)) {
+        const coopLock = await internshipCoopLockReason(loadSuperAdminState(), name);
+        if (coopLock) {
+          return res.status(400).json({ success: false, coopLocked: true, message: coopLock });
+        }
+      }
       await prisma.company.update({
         where: { id: companyId },
         data: { name: name.trim() },

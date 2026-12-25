@@ -7,6 +7,8 @@ let companiesData = [];
 let masterCompaniesList = [];
 // ประกาศสหกิจที่เปิดรับ — รายชื่อบริษัทของ Checklist ประเภทสหกิจ (SCRUM-173: บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
 let coopPostingsList: any[] = [];
+// บริษัทในประกาศสหกิจทั้งหมด (รวมที่ปิดรับ) — ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) · message = ข้อความจาก server
+let coopLockedList: any[] = [];
 let currentPlacementData = null;
 let isDroppedStudent = false; // true = ล็อกแบบดูอย่างเดียว (ดรอป หรือ ยังไม่ไปฝึกงานรอบนี้)
 // ยังไม่ไปฝึกงานรอบนี้ (BR-58) — ล็อกเหมือนดรอป แต่ข้อความต่างกัน
@@ -519,6 +521,7 @@ async function loadData() {
     // เติมข้อมูล Auto-suggest รายชื่อบริษัทจากฐานข้อมูลกลาง (Master Data)
     masterCompaniesList = compData.masterCompanies || [];
     coopPostingsList = Array.isArray(compData.coopPostings) ? compData.coopPostings : [];
+    coopLockedList = Array.isArray(compData.coopLockedCompanies) ? compData.coopLockedCompanies : [];
     // รายชื่อแสดงใน dropdown ของช่องชื่อบริษัท (renderCompanyNameOptions) — ชื่อ + จังหวัด/ที่อยู่ แยกสาขาได้ (SCRUM-164)
 
     // แสดงประวัติ Archive (ถ้ามี)
@@ -817,6 +820,56 @@ function fillCompanyFromMaster(index, mc) {
   window.updateCompanyMapBtn(index);
 }
 
+// บริษัทในประกาศสหกิจที่ชื่อตรงกับชื่อที่กรอก (ไทย/อังกฤษ) — กติกาเดียวกับ API (src/utils/coopCompanyLock.ts)
+function findCoopLock(name) {
+  const key = window.coopLockKey(name);
+  if (!key) return null;
+  const keys = new Set([key]);
+  masterCompaniesList.forEach((mc) => {
+    const own = [window.coopLockKey(mc.nameTh), window.coopLockKey(mc.nameEn)].filter(Boolean);
+    if (own.includes(key)) own.forEach((k) => keys.add(k));
+  });
+  return coopLockedList.find((p) => keys.has(window.coopLockKey(p.companyName)) || keys.has(window.coopLockKey(p.companyNameEn))) || null;
+}
+
+// การ์ดประเภทฝึกงานที่ชื่อบริษัทติดล็อกสหกิจ → คืนประกาศที่ตรง · ชื่อเดิมที่ยื่นไว้ก่อนแล้วไม่ล็อก (แก้ข้อมูลอื่นได้)
+function cardCoopLock(index) {
+  const card = document.getElementById(`company-card-${index}`);
+  const input = document.getElementById(`company-name-input-${index}`) as HTMLInputElement | null;
+  if (!card || !input || cardProgramType(index) === 'COOP') return null;
+  const original = card.dataset.originalName || '';
+  if (original && window.coopLockKey(original) === window.coopLockKey(input.value)) return null;
+  return findCoopLock(input.value);
+}
+
+// แถบแดงใต้ประเภทการออกฝึก — แจ้งอย่างเดียว ไม่สลับประเภทให้
+function showCoopLockNotice(index, lock) {
+  const box = document.getElementById(`coop-lock-notice-${index}`);
+  if (!box) return;
+  box.style.display = lock ? 'flex' : 'none';
+  box.innerHTML = lock
+    ? `<span class="material-icons" style="font-size:20px; color:#DC2626;">lock</span><span><b>สหกิจ — ยื่นเป็นฝึกงานไม่ได้</b><br>${escapeHtml(lock.message)}</span>`
+    : '';
+}
+
+// กดบริษัทที่ล็อกในรายการ → แสดงเหตุผล ไม่เลือกให้
+window.showCoopLockedOption = function(index, companyName) {
+  showCoopLockNotice(index, coopLockedList.find((p) => p.companyName === companyName) || null);
+  window.closeCompanyNameList(index);
+};
+
+function coopLockedRow(index, lock, title, subtitle) {
+  return `<div role="option" aria-disabled="true" data-lock-name="${escapeHtml(lock.companyName)}"
+      onmousedown="event.preventDefault(); window.showCoopLockedOption(${index}, this.dataset.lockName)"
+      style="padding:8px 14px; cursor:not-allowed; border-bottom:1px solid #F1F5F9; background:#F8FAFC;">
+      <div style="font-size:13px; font-weight:700; color:#64748B; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <span class="material-icons" style="font-size:16px; color:#7C3AED;">lock</span><span>${title}</span>
+        <span style="font-size:10.5px; font-weight:700; color:#5B21B6; background:#EDE9FE; border-radius:999px; padding:1px 7px;">สหกิจ</span>
+      </div>
+      <div style="font-size:11.5px; color:#64748B; margin-top:1px;">${subtitle} · ยื่นเป็นฝึกงานไม่ได้</div>
+    </div>`;
+}
+
 window.onCompanyNameInput = function(index) {
   const card = document.getElementById(`company-card-${index}`);
   if (!card) return;
@@ -824,6 +877,7 @@ window.onCompanyNameInput = function(index) {
   if (!nameInput) return;
   invalidateCompanyPin(index); // เปลี่ยนบริษัท → หมุดของบริษัทเดิมใช้ไม่ได้
   const val = companyNorm(nameInput.value);
+  showCoopLockNotice(index, cardCoopLock(index));
   if (cardProgramType(index) === 'COOP') {
     // สหกิจ: ต้องเลือกจากประกาศ — พิมพ์ชื่อตรงกับประกาศเดียวพอดี = เลือกให้ · ไม่ตรง = ยังไม่ได้เลือก
     const hits = coopPostingsList.filter((p) => companyNorm(p.companyName) === val);
@@ -864,7 +918,7 @@ window.renderCompanyNameOptions = function(index) {
     return;
   }
 
-  if (!typed && !masterCompaniesList.length) {
+  if (!typed && !masterCompaniesList.length && !coopLockedList.length) {
     list.innerHTML = '<div style="padding:10px 14px; font-size:12px; color:#64748B;">ยังไม่มีบริษัทในฐานข้อมูลกลาง — พิมพ์ชื่อบริษัทใหม่ได้เลย</div>';
     list.style.display = 'block';
     return;
@@ -884,6 +938,8 @@ window.renderCompanyNameOptions = function(index) {
     const en = mc.nameEn && mc.nameEn !== '-' ? mc.nameEn : '';
     const branches = nameCount[companyNorm(mc.nameTh)] > 1;
     const shortAddr = addr.length > 60 ? addr.slice(0, 60) + '…' : addr;
+    const lock = findCoopLock(mc.nameTh);
+    if (lock) return coopLockedRow(index, lock, highlightMatch(mc.nameTh, typed), `📍 ${prov ? escapeHtml(prov) : '<i>ยังไม่ระบุจังหวัด</i>'}`);
     return `<div class="company-name-option" data-idx="${i}" data-id="${escapeHtml(mc.id)}" role="option"
         onmousedown="event.preventDefault(); window.selectCompanyOption(${index}, this.dataset.id)"
         style="padding:8px 14px; cursor:pointer; border-bottom:1px solid #F1F5F9;">
@@ -894,7 +950,17 @@ window.renderCompanyNameOptions = function(index) {
   if (all.length > shown.length) {
     html += `<div style="padding:6px 14px; font-size:11.5px; color:#94A3B8;">แสดง ${shown.length} จาก ${all.length} รายการ — พิมพ์เพิ่มเพื่อให้แคบลง</div>`;
   }
-  const exact = all.some((mc) => companyNorm(mc.nameTh) === companyNorm(typed));
+  // บริษัทในประกาศสหกิจที่ไม่ได้อยู่ในฐานข้อมูลกลาง — แสดงแบบล็อก (BR-74.1)
+  const inMaster = new Set(all.map((mc) => findCoopLock(mc.nameTh)).filter(Boolean));
+  const q = companyNorm(typed);
+  const typedLock = typed ? findCoopLock(typed) : null;
+  const lockedOnly = coopLockedList.filter((p) => !inMaster.has(p)
+    && (!q || p === typedLock || companyNorm(p.companyName).includes(q) || companyNorm(p.companyNameEn).includes(q)));
+  if (lockedOnly.length) {
+    html += `<div style="padding:6px 14px; font-size:11px; font-weight:800; color:#6D28D9; background:#F5F3FF;">บริษัทสหกิจ (${lockedOnly.length}) — ยื่นเป็นฝึกงานไม่ได้</div>`;
+    html += lockedOnly.map((p) => coopLockedRow(index, p, highlightMatch(p.companyName, typed), `📍 ${p.province ? escapeHtml(p.province) : '<i>ยังไม่ระบุจังหวัด</i>'}`)).join('');
+  }
+  const exact = Boolean(typedLock) || all.some((mc) => companyNorm(mc.nameTh) === companyNorm(typed));
   if (typed && !exact) {
     html += `<div class="company-name-option" data-idx="${shown.length}" data-new="1" role="option"
         onmousedown="event.preventDefault(); window.closeCompanyNameList(${index})"
@@ -935,6 +1001,7 @@ window.onProgramTypeChange = function(index, value) {
       : 'พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่...';
   }
   companyAutoFilled[index] = {};
+  showCoopLockNotice(index, null);
   const hint = document.getElementById(`program-type-hint-${index}`);
   if (hint) hint.textContent = programTypeHint(type);
   card.querySelectorAll('.ptype-card').forEach((el: any) => {
@@ -982,6 +1049,7 @@ window.selectCompanyOption = function(index, id) {
   const input = document.getElementById(`company-name-input-${index}`);
   if (!mc || !input) return;
   input.value = mc.nameTh;
+  showCoopLockNotice(index, cardCoopLock(index));
   invalidateCompanyPin(index);
   fillCompanyFromMaster(index, mc);
   window.closeCompanyNameList(index);
@@ -1034,6 +1102,7 @@ function renderCompanyCard(comp, index) {
   card.className = 'company-card';
   card.id = `company-card-${index}`;
   card.dataset.companyId = comp.id || '';
+  card.dataset.originalName = comp.id ? comp.name || '' : '';
   // ประเภท Checklist (SCRUM-173) — บริษัทที่ยื่นแล้วเปลี่ยนประเภทไม่ได้
   const ptype = comp.programType === 'COOP' ? 'COOP' : 'INTERNSHIP';
   card.dataset.programType = ptype;
@@ -1049,7 +1118,7 @@ function renderCompanyCard(comp, index) {
   const programTypeHtml = comp.id
     ? `<span style="display:inline-block; background:${ptype === 'COOP' ? '#EDE9FE' : '#DBEAFE'}; color:${ptype === 'COOP' ? '#5B21B6' : '#1E40AF'}; font-size:12.5px; font-weight:800; padding:4px 12px; border-radius:999px;">${ptype === 'COOP' ? 'สหกิจศึกษา' : 'ฝึกงาน'}</span>`
     : `<div style="display:flex; flex-wrap:wrap; gap:10px;">
-        ${ptypeCard('INTERNSHIP', 'ฝึกงาน', 'บริษัทใดก็ได้ · เจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์ให้')}
+        ${ptypeCard('INTERNSHIP', 'ฝึกงาน', 'บริษัทที่ไม่ได้อยู่ในประกาศสหกิจ · เจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์ให้')}
         ${ptypeCard('COOP', 'สหกิจศึกษา', 'เลือกบริษัทจากประกาศสหกิจของเจ้าหน้าที่เท่านั้น')}
       </div>`;
 
@@ -1143,6 +1212,7 @@ function renderCompanyCard(comp, index) {
         <div style="font-size:13px; font-weight:800; color:#1E1B4B; margin-bottom:8px;">ประเภทการออกฝึก ${comp.id ? '' : '<span style="color:#DC2626;">*</span>'}</div>
         ${programTypeHtml}
         <p id="program-type-hint-${index}" style="margin:8px 0 0; font-size:12px; color:#64748B;">${escapeHtml(programTypeHint(ptype))}</p>
+        <div id="coop-lock-notice-${index}" role="alert" style="display:none; align-items:flex-start; gap:8px; margin-top:10px; padding:10px 14px; background:#FEF2F2; border:1px solid #FECACA; border-left:4px solid #DC2626; border-radius:10px; font-size:12.5px; line-height:1.6; color:#991B1B;"></div>
       </div>
       <!-- ส่วนที่ 1: ข้อมูลสถานประกอบการและตำแหน่งสำหรับออกหนังสือราชการ (ย้ายมารวมไว้ใน Checklist) -->
       <div style="padding:18px 24px; background:#F8FAFC; border-bottom:1.5px solid #E2E8F0;">
@@ -1259,6 +1329,7 @@ function renderCompanyCard(comp, index) {
   `;
 
   container.appendChild(card);
+  showCoopLockNotice(index, cardCoopLock(index));
 }
 
 function addNewCompanyCard(name = '') {
@@ -1333,6 +1404,15 @@ document.getElementById('save-all-btn').addEventListener('click', async () => {
       alert('กรุณาระบุชื่อสถานประกอบการให้เรียบร้อย');
       saveBtn.disabled = false;
       saveBtn.innerHTML = '<span class="material-icons text-2xl">check_circle</span> <span>ยืนยันและส่งให้อาจารย์ที่ปรึกษาตรวจสอบ</span>';
+      return;
+    }
+
+    // บริษัทในประกาศสหกิจ ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — API ตรวจซ้ำ
+    const coopLock = cardCoopLock(0);
+    if (coopLock) {
+      showCoopLockNotice(0, coopLock);
+      alert('🔒 ' + coopLock.message);
+      if (nameInput) nameInput.focus();
       return;
     }
 
