@@ -2687,6 +2687,14 @@ function renderStudentAcceptanceCard() {
     </div>
   `;
 
+  // ได้หนังสือส่งตัวแล้ว → บอกวิชาที่ต้องลงทะเบียนใน REG (SCRUM-179 · ประชุม 24 ธ.ค. 2569: มีคนลงผิดวิชาแล้วไม่จบ)
+  const registerHint = acc?.dispatchLetterIssued
+    ? `<div style="margin:12px 0; padding:9px 12px; border-radius:10px; background:#EEF2FF; border:1px solid #C7D2FE; font-size:13px; color:#312E81; display:flex; gap:8px; align-items:flex-start;">
+        <span class="material-icons" style="font-size:18px;">school</span>
+        <span>ลงทะเบียนใน REG ให้ตรงวิชา: <strong>วิชาฝึกงาน</strong> (ไม่ใช่วิชาสหกิจศึกษา) ลงผิดวิชาอาจไม่จบ</span>
+      </div>`
+    : '';
+
   container.innerHTML = `
     <div class="acc-card">
       <div class="acc-header">
@@ -2698,6 +2706,7 @@ function renderStudentAcceptanceCard() {
       </div>
       ${infoStrip}
       ${stepsHtml}
+      ${registerHint}
       ${uploadedHtml}
       ${pastLettersHtml}
     </div>

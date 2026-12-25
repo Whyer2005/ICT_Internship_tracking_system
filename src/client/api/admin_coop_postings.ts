@@ -843,9 +843,14 @@
     const label = APP_STATUS_SHORT[status] || status;
     let note = '';
     if (isFinalApp(status)) {
-      const input = prompt(status === 'CANCELLED'
+      // ยกเลิกหลังวันปิดยื่น → บอกผลก่อนกด (SCRUM-176)
+      const late = status === 'CANCELLED' ? applications.filter((x) => ids.includes(x.id) && x.cancelLate) : [];
+      const lateText = late.length
+        ? `⚠️ พ้นวันปิดยื่นของรอบแล้ว ${late.length} คน: ${late.slice(0, 5).map((x) => x.nameTh).join(', ')}${late.length > 5 ? ' ฯลฯ' : ''}\nยกเลิกแล้วจะถูกตั้งเป็น "ยังไม่ไปฝึกงาน" ต้องไปรอบหน้า และระบบแจ้งอาจารย์ที่ปรึกษา\n\n`
+        : '';
+      const input = prompt(lateText + (status === 'CANCELLED'
         ? `ระบุเหตุผลที่ "ยกเลิกใบสมัคร" (${ids.length} ใบ) เช่น นิสิตขอถอนตัว — นิสิตจะเห็นข้อความนี้ และใบสมัครจะเข้าประวัติ:`
-        : `ระบุเหตุผลที่ "ไม่ผ่าน" (${ids.length} ใบ) — นิสิตจะเห็นข้อความนี้ และใบสมัครจะเข้าประวัติ:`);
+        : `ระบุเหตุผลที่ "ไม่ผ่าน" (${ids.length} ใบ) — นิสิตจะเห็นข้อความนี้ และใบสมัครจะเข้าประวัติ:`));
       if (input === null) return;
       note = input.trim();
       if (!note) {

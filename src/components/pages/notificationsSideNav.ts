@@ -53,6 +53,7 @@ export const NOTIFICATION_SIDE_NAV: Record<string, SideNav> = {
       ["campaign", "ประกาศสหกิจศึกษา", `${ADM}?ws=coopjobs`],
       ["description", "ออกหนังสือ & ใบตอบรับ", `${ADM}?ws=documents`],
       ["lock_open", "รอบฝึกงาน & ปลดล็อก", `${ADM}?ws=unlock`],
+      ["rule", "ตรวจสอบกับ REG", `${ADM}?ws=regcheck`],
       ["cloud_upload", "ส่งต่อระบบ Co-op", `${ADM}?ws=coop`],
       ["support_agent", "แจ้งปัญหาจากนิสิต", `${ADM}?ws=issues`],
     ],

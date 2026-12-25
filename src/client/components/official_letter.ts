@@ -101,6 +101,29 @@
     return found ? found.name : v.replace(/^\d+\s*/, '').replace(/^(สาขาวิชา|สาขา)\s*/, '').trim();
   }
 
+  /** ลำดับสาขาตามรายชื่อกลาง (src/utils/majors.ts) — ไม่พบ = ต่อท้าย */
+  function majorOrder(name) {
+    const i = (majorsCache || []).findIndex((m) => m.name === name);
+    return i < 0 ? 999 : i;
+  }
+
+  /**
+   * รายชื่อในหนังสือ (SCRUM-172 · CR-065): หลายสาขาในฉบับเดียว → เรียงเป็นกลุ่มสาขา ในสาขาเรียงตามรหัสนิสิต
+   * สาขาเดียว → คงลำดับเดิมที่ส่งมา
+   */
+  function orderStudents(list) {
+    const majorsIn = Array.from(new Set(list.map((s) => majorName(s.major)).filter(Boolean)));
+    if (majorsIn.length < 2) return { students: list, majorNames: majorsIn };
+    const sorted = list.slice().sort((a, b) => {
+      const ma = majorName(a.major);
+      const mb = majorName(b.major);
+      if (ma !== mb) return (majorOrder(ma) - majorOrder(mb)) || (!ma ? 1 : !mb ? -1 : ma.localeCompare(mb, 'th'));
+      return String(a.studentCode || '').localeCompare(String(b.studentCode || ''));
+    });
+    majorsIn.sort((a, b) => (majorOrder(a) - majorOrder(b)) || a.localeCompare(b, 'th'));
+    return { students: sorted, majorNames: majorsIn };
+  }
+
   /**
    * @param d {
    *   type: 'REQUEST' | 'DISPATCH', academicYear (หนังสือส่งตัว: "ประจำปีการศึกษา ..."), docNo, letterDate (YYYY-MM-DD · ว่าง = วันนี้), companyName,
@@ -112,7 +135,7 @@
    */
   function buildOfficialLetterHtml(d) {
     const isDispatch = d.type === 'DISPATCH';
-    const students = Array.isArray(d.students) ? d.students : [];
+    const { students, majorNames } = orderStudents(Array.isArray(d.students) ? d.students : []);
     const companyName = d.companyName || 'สถานประกอบการ';
     // วันที่ออกเอกสาร: ฉบับที่ออกแล้ว = วันที่ออก · ร่าง = วันนี้
     const issueDate = thaiDate(d.letterDate) || thaiDate(todayYmd());
@@ -181,8 +204,11 @@
 
     // ---------- แผ่นที่ 2: รายชื่อนิสิต ----------
     // ตารางต้นแบบกว้างเกินขอบข้อความ: 16.7–203.3mm · ความกว้างคอลัมน์ตามต้นแบบ
-    const majorNames = Array.from(new Set(students.map((s) => majorName(s.major)).filter(Boolean)));
-    const COLS = [16.1, 26.55, 49.6, 43.45, 35.05, 15.85];
+    // หลายสาขาในฉบับเดียว → เพิ่มคอลัมน์ "สาขาวิชา" หลังชื่อ และไม่ไล่ชื่อสาขาในหัวเรื่อง (ยาวเกิน 3 บรรทัดจะทับตาราง)
+    const showMajorCol = majorNames.length > 1;
+    const COLS = showMajorCol
+      ? [14.1, 24.5, 43, 34.2, 28, 30.3, 12.5]
+      : [16.1, 26.55, 49.6, 43.45, 35.05, 15.85];
     const BORDER = 'border:0.5pt solid #000;';
     const TD = `${BORDER} padding:0 1.9mm; height:${LINE}mm; vertical-align:middle;`;
     const TH = `${TD} font-weight:700; text-align:center; white-space:nowrap;`;
@@ -194,7 +220,8 @@
           <tr>
             <td style="${TD} text-align:center;">${toThaiDigits(idx + 1)}</td>
             <td style="${TD} text-align:center; white-space:nowrap;">${txt(s.studentCode || '')}</td>
-            <td style="${TD}">${esc(s.nameTh || '')}${per ? `<div style="font-size:${fs(12)}; line-height:1.2;">${txt(per)}</div>` : ''}</td>
+            <td style="${TD}">${esc(s.nameTh || '')}${per ? `<div style="font-size:${fs(12)}; line-height:1.2;">${txt(per)}</div>` : ''}</td>${showMajorCol ? `
+            <td style="${TD} text-align:center;">${esc(majorName(s.major) || '-')}</td>` : ''}
             <td style="${TD} text-align:center;">${esc(s.position || 'นิสิตฝึกงาน')}</td>
             <td style="${TD} text-align:center; white-space:nowrap;">${txt(s.phone || '-')}</td>
             <td style="${TD} text-align:center;">${txt(s.year || '-')}</td>
@@ -265,7 +292,7 @@
         <div class="official-acceptance-page official-letter-sheet" style="${PAGE} break-before:page; page-break-before:always;">
           <!-- หัวเรื่อง 18pt ตัวหนา 3 บรรทัด กึ่งกลางพื้นที่ข้อความ เริ่ม 30.2mm -->
           <div style="position:absolute; top:30.9mm; left:${LEFT}mm; width:160.4mm; text-align:center; font-weight:700; font-size:${fs(18)}; line-height:7.15mm;">
-            รายชื่อนิสิตฝึกงาน${majorNames.length ? `สาขาวิชา${esc(majorNames.join(' และ '))}` : ''}<br />
+            รายชื่อนิสิตฝึกงาน${majorNames.length === 1 ? `สาขาวิชา${esc(majorNames.join(' และ '))}` : ''}<br />
             คณะเทคโนโลยีสารสนเทศและการสื่อสาร มหาวิทยาลัยพะเยา<br />
             สถานที่ฝึกงาน${SP2}${esc(companyName)}
           </div>
@@ -275,7 +302,8 @@
               <tr>
                 <th style="${TH}">ลำดับที่</th>
                 <th style="${TH}">รหัสนิสิต</th>
-                <th style="${TH}">ชื่อ-สกุล</th>
+                <th style="${TH}">ชื่อ-สกุล</th>${showMajorCol ? `
+                <th style="${TH}">สาขาวิชา</th>` : ''}
                 <th style="${TH}">ตำแหน่ง</th>
                 <th style="${TH}">เบอร์โทรศัพท์</th>
                 <th style="${TH}">ชั้นปี</th>

@@ -29,6 +29,7 @@ import { analyzeAcceptanceForm, fetchFileBuffer } from "../utils/acceptanceOcr";
 import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/acceptanceForm";
 import cohortRouter, { getOpenMajorsSummary } from "./cohortRoutes";
 import { adminCoopRouter, buildCoopExportRows, coopSummaryForProfile } from "./coopRoutes";
+import { regCompareRouter } from "./regCompareRoutes";
 import { CV_CATEGORY, CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvCommentError, cvCommentRole, cvState, hasCv, isCommentForOlderFile, uploadedAfterLastComment } from "../utils/cvReview";
 import {
   activeFormMajorsChangeError,
@@ -168,6 +169,8 @@ const requireLetterSettingsStaff = requireStaffOnly("เฉพาะเจ้า
 router.use(cohortRouter);
 // ประกาศรับนิสิตสหกิจศึกษา (หน้า "ประกาศสหกิจศึกษา")
 router.use(adminCoopRouter);
+// ตรวจสอบกับ REG หลังเตรียมความพร้อม (SCRUM-179)
+router.use(regCompareRouter);
 
 const STATUS_LABELS: Record<string, Record<string, string>> = {
   readiness: {

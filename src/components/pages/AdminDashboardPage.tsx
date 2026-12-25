@@ -788,6 +788,45 @@ const PAGE_STYLES: string[] = [`
   /* แว่นขยายในช่องค้นหา (ฐานข้อมูลบริษัท / รายการรออนุมัติ) */
   #admin-dashboard .pcs-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 18px; color: #94A3B8; pointer-events: none; }
   #admin-dashboard .air-table tbody tr { cursor: pointer; }
+  /* ===== ตรวจสอบกับ REG (SCRUM-179) ===== */
+  #admin-dashboard .rgc-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  #admin-dashboard .rgc-box { min-width: 0; padding: 14px 16px; border: 1px dashed #CBD5E1; border-radius: 12px; background: #F8FAFC; }
+  #admin-dashboard .rgc-box.has-file { border: 1px solid #86EFAC; background: #F0FDF4; }
+  #admin-dashboard .rgc-box-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #1E1B4B; }
+  #admin-dashboard .rgc-box-title .material-icons { font-size: 20px; color: #4338CA; }
+  #admin-dashboard .rgc-box-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+  #admin-dashboard .rgc-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+  #admin-dashboard .rgc-file-btn, #admin-dashboard .rgc-btn-ghost { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid #C7D2FE; border-radius: 10px; background: #fff; color: #4338CA; font-size: 13px; font-weight: 700; cursor: pointer; }
+  #admin-dashboard .rgc-file-btn:hover, #admin-dashboard .rgc-btn-ghost:hover { background: #EEF2FF; }
+  #admin-dashboard .rgc-box:focus-within .rgc-file-btn { outline: 2px solid #4338CA; outline-offset: 2px; }
+  #admin-dashboard .rgc-filename { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: #475569; }
+  #admin-dashboard .rgc-link { font-size: 13px; font-weight: 700; color: #4338CA; text-decoration: underline; }
+  #admin-dashboard .rgc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; }
+  #admin-dashboard .rgc-btn-primary { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 16px; border: 0; border-radius: 10px; background: #4338CA; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
+  #admin-dashboard .rgc-btn-primary:hover:not(:disabled) { background: #3730A3; }
+  #admin-dashboard .rgc-btn-primary:disabled { background: #CBD5E1; cursor: not-allowed; }
+  #admin-dashboard :is(.rgc-file-btn, .rgc-btn-ghost, .rgc-btn-primary) .material-icons { font-size: 18px; }
+  #admin-dashboard .rgc-right { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  #admin-dashboard .rgc-message { margin-bottom: 14px; padding: 9px 14px; border-radius: 10px; font-size: 13px; }
+  #admin-dashboard .rgc-message--info { background: #EEF2FF; color: #3730A3; }
+  #admin-dashboard .rgc-message--error { background: #FEF2F2; color: #B91C1C; }
+  #admin-dashboard .rgc-sub { font-size: 13px; color: #64748B; }
+  #admin-dashboard .rgc-table { min-width: 860px; }
+  #admin-dashboard .rgc-table td { vertical-align: top; }
+  #admin-dashboard .rgc-table input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+  #admin-dashboard .rgc-name { font-weight: 700; color: #0F172A; }
+  #admin-dashboard a.rgc-name:hover { color: #4338CA; text-decoration: underline; }
+  #admin-dashboard .rgc-grade { display: inline-block; min-width: 30px; padding: 2px 8px; border-radius: 8px; font-weight: 800; text-align: center; }
+  #admin-dashboard .rgc-grade--ok { background: #DCFCE7; color: #166534; }
+  #admin-dashboard .rgc-grade--bad { background: #FEE2E2; color: #B91C1C; }
+  #admin-dashboard .rgc-grade--none { background: #F1F5F9; color: #64748B; }
+  #admin-dashboard .rgc-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+  #admin-dashboard .rgc-tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; line-height: 1.45; }
+  #admin-dashboard .rgc-tag .material-icons { font-size: 16px; flex-shrink: 0; }
+  #admin-dashboard .rgc-tag--BAD { background: #FEE2E2; color: #B91C1C; }
+  #admin-dashboard .rgc-tag--CHECK { background: #FEF3C7; color: #92400E; }
+  #admin-dashboard .rgc-tag--OK { background: #DCFCE7; color: #166534; }
+  #admin-dashboard .rgc-tag--NONE { background: #F1F5F9; color: #475569; }
   #admin-dashboard .air-table tbody tr:hover { background: #F8FAFC; }
   #admin-dashboard .air-title { font-weight: 700; color: #0F172A; }
   #admin-dashboard .air-sub { font-size: 12px; color: #64748B; }
@@ -1256,6 +1295,7 @@ const PAGE_SCRIPTS: string[] = [
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
+  "../api/admin_reg_compare.js",
   "../api/admin_training_queue.js"
 ];
 const PAGE_BODY_HTML = `
@@ -1319,6 +1359,10 @@ ${thaiProvincesDataScript()}
             <span class="material-icons" aria-hidden="true">lock_open</span>
             <span>รอบฝึกงาน &amp; ปลดล็อก</span>
             <span id="badge-unlocked-majors" class="admin-nav-badge" title="จำนวนสาขาที่มีรอบเปิดยื่นอยู่ตอนนี้ (นับรวมทุกรุ่น)">4/8 เปิด</span>
+          </button>
+          <button type="button" id="ws-tab-regcheck" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('regcheck')">
+            <span class="material-icons" aria-hidden="true">rule</span>
+            <span>ตรวจสอบกับ REG</span>
           </button>
           <button type="button" id="ws-tab-coop" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coop')">
             <span class="material-icons" aria-hidden="true">cloud_upload</span>
@@ -2627,6 +2671,86 @@ ${majorOptionsHtml("                    ")}
               <tr><td colspan="7" class="text-center py-6 text-gray-400">ยังไม่มีประวัติใน Archive</td></tr>
             </tbody>
           </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- =====================================================================
+         WORKSPACE: ตรวจสอบกับ REG หลังเตรียมความพร้อม (สคริปต์ admin_reg_compare.js · SCRUM-179)
+         ===================================================================== -->
+    <div id="workspace-regcheck" style="display:none;">
+      <section class="card">
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+            <span class="material-icons header-icon">rule</span>
+            <div style="min-width:0;">
+              <h2 class="card-title" style="margin:0;">ตรวจสอบสถานะการฝึกงานหลังเตรียมความพร้อม</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">เทียบเกรดวิชาเตรียมความพร้อม สถานะในระบบ และการลงทะเบียนวิชาฝึกงาน / สหกิจใน REG</p>
+            </div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="rgc-boxes">
+            <div class="rgc-box" id="rgc-box-grades">
+              <div class="rgc-box-title"><span class="material-icons" aria-hidden="true">grading</span>1. เกรดวิชาเตรียมความพร้อม</div>
+              <div class="rgc-sub">คอลัมน์ที่ต้องมี: รหัสนิสิต, เกรด</div>
+              <div class="rgc-box-row">
+                <label class="rgc-file-btn" for="rgc-file-grades"><span class="material-icons" aria-hidden="true">upload_file</span>เลือกไฟล์</label>
+                <input type="file" id="rgc-file-grades" class="rgc-file-input" accept=".xlsx,.xls,.csv" aria-describedby="rgc-filename-grades">
+                <span class="rgc-filename" id="rgc-filename-grades">ยังไม่ได้เลือกไฟล์</span>
+                <a class="rgc-link" href="/api/admin/super-admin/reg-compare/template?kind=grades" download>ไฟล์ตัวอย่าง</a>
+              </div>
+            </div>
+            <div class="rgc-box" id="rgc-box-registrations">
+              <div class="rgc-box-title"><span class="material-icons" aria-hidden="true">how_to_reg</span>2. รายชื่อผู้ลงทะเบียนวิชาฝึกงาน / สหกิจ</div>
+              <div class="rgc-sub">คอลัมน์ที่ต้องมี: รหัสนิสิต, ชื่อวิชา</div>
+              <div class="rgc-box-row">
+                <label class="rgc-file-btn" for="rgc-file-registrations"><span class="material-icons" aria-hidden="true">upload_file</span>เลือกไฟล์</label>
+                <input type="file" id="rgc-file-registrations" class="rgc-file-input" accept=".xlsx,.xls,.csv" aria-describedby="rgc-filename-registrations">
+                <span class="rgc-filename" id="rgc-filename-registrations">ยังไม่ได้เลือกไฟล์</span>
+                <a class="rgc-link" href="/api/admin/super-admin/reg-compare/template?kind=registrations" download>ไฟล์ตัวอย่าง</a>
+              </div>
+            </div>
+          </div>
+          <div class="rgc-actions">
+            <button type="button" id="rgc-run" class="rgc-btn-primary"><span class="material-icons" aria-hidden="true">compare_arrows</span>เปรียบเทียบ</button>
+            <span class="rgc-sub">เลือกไฟล์เดียวก็ได้ · ระบบไม่เก็บไฟล์และเกรดไว้ · รูปแบบไฟล์เป็นแบบจำลอง รอไฟล์จริงจาก REG</span>
+          </div>
+          <div id="rgc-message" class="rgc-message" role="status" hidden></div>
+
+          <div id="rgc-result" hidden>
+            <div class="air-toolbar" style="margin-bottom:10px;">
+              <div class="air-chips" id="rgc-chips" role="group" aria-label="กรองตามผลตรวจ"></div>
+              <div class="rgc-right">
+                <button type="button" id="rgc-export" class="rgc-btn-ghost"><span class="material-icons" aria-hidden="true">download</span>ส่งออก Excel</button>
+                <button type="button" id="rgc-notify" class="rgc-btn-primary" disabled><span class="material-icons" aria-hidden="true">notifications_active</span>แจ้งนิสิต + ที่ปรึกษา <span id="rgc-notify-count"></span></button>
+              </div>
+            </div>
+            <div class="mcf-toolbar">
+              <div class="mcf-search">
+                <span class="material-icons pcs-search-icon" aria-hidden="true">search</span>
+                <input type="search" id="rgc-search" class="input-field" placeholder="ค้นหารหัสนิสิต ชื่อ หรืออาจารย์ที่ปรึกษา..." aria-label="ค้นหานิสิตในผลตรวจ">
+              </div>
+              <select id="rgc-major" class="input-field mcf-select" aria-label="กรองตามสาขา"><option value="">ทุกสาขา</option></select>
+              <select id="rgc-flag" class="input-field mcf-select" aria-label="กรองตามรายละเอียดผลตรวจ"><option value="">ทุกผลตรวจ</option></select>
+            </div>
+            <div class="air-table-wrap">
+              <table class="data-table rgc-table">
+                <thead>
+                  <tr>
+                    <th style="width:44px;" class="text-center"><input type="checkbox" id="rgc-select-all" aria-label="เลือกทุกคนที่แจ้งได้ตามตัวกรอง" title="เลือกทุกคนที่แจ้งได้ตามตัวกรอง"></th>
+                    <th style="width:25%;">นิสิต</th>
+                    <th style="width:112px; white-space:nowrap;" class="text-center">เกรดเตรียมฯ</th>
+                    <th style="width:19%;">สถานะในระบบ</th>
+                    <th style="width:16%;">ลงทะเบียนใน REG</th>
+                    <th>ผลตรวจ</th>
+                  </tr>
+                </thead>
+                <tbody id="rgc-tbody"></tbody>
+              </table>
+            </div>
+            <div id="rgc-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+          </div>
         </div>
       </section>
     </div>
@@ -4049,7 +4173,7 @@ ${majorOptionsHtml("              ")}
 `;
 
 // เมนูที่เปิดจากลิงก์ ?ws= ได้ (ตรงกับรายการใน admin_dashboard.ts)
-const STAFF_WORKSPACES = ["unlock", "events", "companies", "coopjobs", "documents", "coop", "checklist", "issues"];
+const STAFF_WORKSPACES = ["unlock", "events", "companies", "coopjobs", "documents", "regcheck", "coop", "checklist", "issues"];
 const COURSE_WORKSPACES = ["training", "companies", "companysummary"];
 
 /**

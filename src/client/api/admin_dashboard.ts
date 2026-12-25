@@ -168,7 +168,7 @@ async function initAdminDashboard() {
         // ลิงก์จากการแจ้งเตือน เช่น /admin-dashboard?ws=issues → เปิดแท็บงานนั้นทันที
         const wsParam = urlParams.get('ws');
         // สรุปรายบริษัท (companysummary) เฉพาะอาจารย์ประจำวิชา — เจ้าหน้าที่ใช้คิวออกหนังสือ แยกตามบริษัท
-        const validWs = ['overview', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+        const validWs = ['overview', 'unlock', 'events', 'companies', 'coopjobs', 'documents', 'regcheck', 'coop', 'checklist', 'issues'];
         if (wsParam && validWs.includes(wsParam) && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParam);
         }
@@ -2742,7 +2742,7 @@ let superAdminData = {
   letterBatches: [] as any[],
 };
 
-type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'companysummary' | 'coopjobs' | 'documents' | 'coop' | 'checklist' | 'issues';
+type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'companysummary' | 'coopjobs' | 'documents' | 'regcheck' | 'coop' | 'checklist' | 'issues';
 
 let currentWorkspace: AdminWorkspace = 'overview';
 
@@ -2773,7 +2773,7 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
     }
   }
   currentWorkspace = wsKey;
-  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'coop', 'checklist', 'issues'];
+  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'regcheck', 'coop', 'checklist', 'issues'];
   workspaces.forEach(k => {
     const panel = document.getElementById(`workspace-${k}`);
     const tabBtn = document.getElementById(`ws-tab-${k}`);

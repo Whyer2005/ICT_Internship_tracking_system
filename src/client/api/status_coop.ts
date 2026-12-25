@@ -91,6 +91,14 @@
     return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:#4338CA; font-weight:600;">${esc(label)}</a>` : '';
   }
 
+  /** บอกวิชาที่ต้องลงทะเบียนใน REG (SCRUM-179 · ประชุม 24 ธ.ค. 2569: มีคนลงผิดวิชาแล้วไม่จบ) */
+  function registerHintHtml(right: string, wrong: string): string {
+    return `<div style="margin-top:10px; padding:9px 12px; border-radius:10px; background:#EEF2FF; border:1px solid #C7D2FE; font-size:12.5px; color:#312E81; display:flex; gap:8px; align-items:flex-start;">
+      <span class="material-icons" style="font-size:18px;">school</span>
+      <span>ลงทะเบียนใน REG ให้ตรงวิชา: <strong>วิชา${right}</strong> (ไม่ใช่${wrong}) ลงผิดวิชาอาจไม่จบ</span>
+    </div>`;
+  }
+
   function applicationCardHtml(a: any): string {
     const st = APP_STYLE[a.status] || APP_STYLE.SUBMITTED;
     const steps = [
@@ -121,8 +129,10 @@
     const cancelHtml = a.canCancel
       ? `<div style="margin-top:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" data-coop-cancel="${a.id}" style="color:#B91C1C; border-color:#FCA5A5;"><span class="material-icons">block</span> ยกเลิกใบสมัคร</button>
-          <span style="font-size:12px; color:#64748B;">ยกเลิกเองได้จนกว่าเจ้าหน้าที่จะส่งเอกสารให้บริษัท</span>
+          <span style="font-size:12px; color:#64748B;">ยกเลิกเองได้จนกว่าเจ้าหน้าที่จะส่งเอกสารให้บริษัท${a.cancelUntil ? ` และไม่เกินวันปิดยื่น ${esc(thaiDate(a.cancelUntil))}` : ''}</span>
         </div>`
+      : a.cancelLate
+      ? `<div style="margin-top:8px; padding:8px 12px; border-radius:10px; background:#FFF7ED; border:1px solid #FED7AA; font-size:12.5px; color:#9A3412;">พ้นวันปิดยื่นของรอบแล้ว${a.cancelUntil ? ` (${esc(thaiDate(a.cancelUntil))})` : ''} — ถ้ายกเลิกตอนนี้จะ<strong>ไม่ได้ฝึกเทอมนี้ และต้องยื่นใหม่รอบหน้า</strong> ติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน</div>`
       : `<div style="margin-top:8px; font-size:12px; color:#64748B;">ต้องการยกเลิกใบสมัคร? ติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน (คณะส่งเอกสารให้บริษัทแล้ว ยกเลิกเองไม่ได้)</div>`;
     const docs = [
       fileLink(a.resumeUrl, 'Resume'),
@@ -145,6 +155,7 @@
         <div style="color:#334155;">${esc(message[a.status] || '')}</div>
         ${a.statusNote ? `<div style="margin-top:6px; font-size:12.5px; color:#475569;">หมายเหตุจากเจ้าหน้าที่: ${esc(a.statusNote)}</div>` : ''}
         <div style="margin-top:6px; font-size:12.5px;">เอกสารที่ส่ง: ${docs}</div>
+        ${a.status === 'ACCEPTED' ? registerHintHtml('สหกิจศึกษา', 'วิชาฝึกงาน') : ''}
         ${docStepsHtml}
         ${cancelHtml}
       </div>

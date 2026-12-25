@@ -23,8 +23,9 @@ import { uploadToCloudinary } from "../utils/cloudinary";
 import { activeCoopCompanies, approvedCoopPostingIds, chosenCompanyId, focusInternshipCompany } from "../utils/multiCompany";
 import { up23ChecklistGate } from "../utils/curriculumCheckDb";
 import { sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
-import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
-import { coopPayload, withNote } from "../utils/notificationRules";
+import { notifyAdvisorsOfStudents, notifyStaffUsers, notifyStudents } from "../utils/notifications";
+import { coopPayload, studentEventPayload, withNote } from "../utils/notificationRules";
+import { NOT_INTERNING_LABEL } from "../utils/notInterning";
 import { fetchFileBuffer } from "../utils/acceptanceOcr";
 import { mergeCoopDocuments } from "../utils/coopPdf";
 import {
@@ -35,6 +36,8 @@ import {
   COOP_FINAL_STATUSES,
   COOP_STATUSES_NEED_NOTE,
   canStudentCancelCoop,
+  coopLateCancelReason,
+  isCoopCancelLate,
   coopDocStepUpdate,
   coopDocStepsView,
   isCoopDocStep,
@@ -71,6 +74,16 @@ const postingInclude = {
   },
   _count: { select: { applications: true } },
 };
+/** รอบออกฝึกของใบสมัคร: ชื่อรอบ + ข้อมูลที่ใช้ตัดสินว่ายกเลิกหลังปิดรอบหรือไม่ */
+const applicationWindowSelect = {
+  term: true,
+  termType: true,
+  closeDate: true,
+  internEndDate: true,
+  extendedOpen: true,
+  isCompleted: true,
+} as const;
+
 type PostingWithPositions = NonNullable<Awaited<ReturnType<typeof findPosting>>>;
 
 function findPosting(id: number) {
@@ -417,7 +430,7 @@ adminCoopRouter.get("/super-admin/coop-applications", async (_req: Request, res:
       orderBy: { createdAt: "desc" },
       include: {
         student: { select: { id: true, studentCode: true, nameTh: true, major: true, gpa: true } },
-        window: { select: { term: true, termType: true } },
+        window: { select: applicationWindowSelect },
       },
     });
     res.json({
@@ -447,6 +460,7 @@ adminCoopRouter.get("/super-admin/coop-applications", async (_req: Request, res:
         docStepLabel: COOP_DOC_STEP_LABEL[a.docStep],
         docSteps: coopDocStepsView(a),
         createdAt: a.createdAt,
+        cancelLate: isCoopCancelLate(a.window), // ยกเลิกตอนนี้ = นิสิตต้องไปรอบหน้า (SCRUM-176)
       })),
     });
   } catch (err) {
@@ -467,14 +481,34 @@ adminCoopRouter.post("/super-admin/coop-applications/status", requireStaffOnly, 
       return res.status(400).json({ success: false, message: status === "CANCELLED" ? "กรุณาระบุเหตุผลที่ยกเลิก" : "กรุณาระบุเหตุผลที่ไม่ผ่าน" });
     }
 
-    const apps = await prisma.coopApplication.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, docStep: true } });
+    const apps = await prisma.coopApplication.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true, status: true, docStep: true, studentId: true, companyName: true,
+        window: { select: applicationWindowSelect },
+        student: { select: { isDropped: true, notInterning: true } },
+      },
+    });
     const allowed = apps.filter((a) => canChangeCoopStatus(a.status, status, a.docStep)).map((a) => a.id);
     const actor = String(req.session.user?.username || req.session.user?.email || "Staff");
+    let lateIds: number[] = [];
     if (allowed.length) {
       await prisma.coopApplication.updateMany({
         where: { id: { in: allowed } },
         data: { status, statusNote: note || null, statusUpdatedAt: new Date(), statusUpdatedBy: actor },
       });
+      // ยกเลิกหลังวันปิดยื่นของรอบ → ไปรอบหน้า: ตั้ง "ยังไม่ไปฝึกงาน" ให้เลย (SCRUM-176)
+      // ข้ามคนที่ดรอป / อยู่ในสถานะนี้แล้ว / ได้หนังสือส่งตัวแล้ว (กรณียุติการฝึกยังรอเคาะ OI-11)
+      const lateCancel = status === "CANCELLED"
+        ? apps.filter((a) => allowed.includes(a.id) && isCoopCancelLate(a.window) && a.docStep !== "DISPATCH_LETTER" && !a.student.isDropped && !a.student.notInterning)
+        : [];
+      for (const a of lateCancel) {
+        await prisma.student.update({
+          where: { id: a.studentId },
+          data: { notInterning: true, notInterningReason: coopLateCancelReason(a.companyName, note), notInterningAt: new Date(), notInterningBy: actor },
+        });
+      }
+      lateIds = lateCancel.map((a) => a.id);
       const changed = await prisma.coopApplication.findMany({
         where: { id: { in: allowed } },
         select: { id: true, studentId: true, companyName: true, positionTitle: true },
@@ -484,9 +518,24 @@ adminCoopRouter.post("/super-admin/coop-applications/status", requireStaffOnly, 
       await Promise.all(
         changed.map((a) =>
           notifyStudents([a.studentId], coopPayload(a.id, `COOP_${status}`, `ใบสมัครสหกิจ ${a.companyName}: ${COOP_APPLICATION_STATUS_LABEL[status]}`,
-            withNote(`ตำแหน่ง ${a.positionTitle}`, note), priority))
+            withNote(`ตำแหน่ง ${a.positionTitle}`, note)
+              + (lateIds.includes(a.id) ? ` · ยกเลิกหลังวันปิดยื่นของรอบ เทอมนี้ยังไม่ไปฝึกงาน ต้องยื่นใหม่รอบหน้า` : ""),
+            lateIds.includes(a.id) ? "HIGH" : priority))
         )
       );
+      // ยกเลิกหลังปิดรอบ → แจ้งอาจารย์ที่ปรึกษา (ก่อนปิดรอบไม่แจ้ง เพราะนิสิตเลือกที่ใหม่ในเทอมเดิมได้)
+      const lateByStudent = new Map(changed.filter((a) => lateIds.includes(a.id)).map((a) => [a.studentId, a]));
+      if (lateByStudent.size) {
+        await notifyAdvisorsOfStudents([...lateByStudent.keys()], (st) =>
+          studentEventPayload(st, {
+            type: "ADVISEE_COOP_CANCELLED_LATE",
+            category: "assignment",
+            entityType: "Student",
+            title: `${st.nameTh} ยกเลิกสหกิจหลังปิดรอบ — ${NOT_INTERNING_LABEL}รอบนี้`,
+            message: withNote(lateByStudent.get(st.id)?.companyName || "สหกิจศึกษา", note),
+          })
+        );
+      }
     }
     const skipped = ids.length - allowed.length;
     res.status(allowed.length ? 200 : 400).json({
@@ -495,6 +544,7 @@ adminCoopRouter.post("/super-admin/coop-applications/status", requireStaffOnly, 
       skipped,
       message: allowed.length
         ? `เปลี่ยนเป็น "${COOP_APPLICATION_STATUS_LABEL[status]}" แล้ว ${allowed.length} ใบ` + (skipped ? ` (ข้าม ${skipped} ใบที่เปลี่ยนเป็นสถานะนี้ไม่ได้)` : "")
+          + (lateIds.length ? ` · พ้นวันปิดยื่นแล้ว ${lateIds.length} คน ระบบตั้งเป็น "${NOT_INTERNING_LABEL}" และแจ้งอาจารย์ที่ปรึกษาให้` : "")
         : `ไม่มีใบสมัครที่เปลี่ยนเป็น "${COOP_APPLICATION_STATUS_LABEL[status]}" ได้ (ใบที่ไม่ผ่าน/ยกเลิกแล้วเปลี่ยนต่อไม่ได้ · ใบที่เริ่มขั้นเอกสารแล้วต้องย้อนขั้นเอกสารก่อน)`,
     });
   } catch (err) {
@@ -604,7 +654,7 @@ async function getStudentCoopContext(userId: number) {
       cv: true,
       trainingRecords: { select: { skillType: true, hours: true, status: true } },
       companies: { select: { id: true, name: true, checklistStatus: true, programType: true, coopPostingId: true } },
-      coopApplications: { orderBy: { createdAt: "desc" }, include: { window: { select: { term: true, termType: true } } } },
+      coopApplications: { orderBy: { createdAt: "desc" }, include: { window: { select: applicationWindowSelect } } },
     },
   });
   if (!student) return null;
@@ -678,7 +728,9 @@ function serializeApplication(a: any) {
     statusLabel: COOP_APPLICATION_STATUS_LABEL[a.status as CoopApplicationStatus],
     statusNote: a.statusNote || "",
     statusUpdatedAt: a.statusUpdatedAt,
-    canCancel: canStudentCancelCoop(a.status),
+    canCancel: canStudentCancelCoop(a.status, isCoopCancelLate(a.window)),
+    cancelLate: isCoopCancelLate(a.window),
+    cancelUntil: ymd(a.window?.closeDate),
     docStep: a.docStep || "NONE",
     docStepLabel: COOP_DOC_STEP_LABEL[(a.docStep || "NONE") as keyof typeof COOP_DOC_STEP_LABEL],
     docSteps: coopDocStepsView(a),
@@ -864,12 +916,15 @@ studentCoopRouter.post("/coop-applications/:id/cancel", async (req: Request, res
     const id = parseInt(String(req.params.id), 10);
     const student = await prisma.student.findUnique({ where: { userId: req.session.user!.id }, select: { id: true, studentCode: true } });
     if (!student) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
-    const app = await prisma.coopApplication.findFirst({ where: { id, studentId: student.id } });
+    const app = await prisma.coopApplication.findFirst({ where: { id, studentId: student.id }, include: { window: { select: applicationWindowSelect } } });
     if (!app) return res.status(404).json({ success: false, message: "ไม่พบใบสมัคร" });
-    if (!canStudentCancelCoop(app.status)) {
+    const late = isCoopCancelLate(app.window);
+    if (!canStudentCancelCoop(app.status, late)) {
       return res.status(400).json({
         success: false,
-        message: isActiveCoopApplication(app.status)
+        message: late && isActiveCoopApplication(app.status)
+          ? "พ้นวันปิดยื่นของรอบแล้ว ยกเลิกเองไม่ได้ — ถ้ายกเลิกตอนนี้ต้องไปฝึกรอบหน้า ติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน"
+          : isActiveCoopApplication(app.status)
           ? "เจ้าหน้าที่ส่งเอกสารให้บริษัทแล้ว ยกเลิกเองไม่ได้ — ติดต่อเจ้าหน้าที่ฝ่ายฝึกงานเพื่อขอยกเลิก"
           : "ใบสมัครนี้จบไปแล้ว",
       });
@@ -930,7 +985,7 @@ export async function buildCoopExportRows() {
     orderBy: { createdAt: "desc" },
     include: {
       posting: { select: { address: true, province: true, hrContactName: true, hrPhone: true } },
-      window: { select: { term: true, termType: true } },
+      window: { select: applicationWindowSelect },
       student: {
         select: {
           id: true, studentCode: true, nameTh: true, major: true, year: true, gpa: true, phone: true, isDropped: true,

@@ -4,6 +4,8 @@ import { PDFDocument } from "pdf-lib";
 import {
   canChangeCoopStatus,
   canStudentCancelCoop,
+  coopLateCancelReason,
+  isCoopCancelLate,
   coopDocStepUpdate,
   coopDocStepsView,
   coopFileError,
@@ -165,4 +167,24 @@ describe("รวม PDF (Resume -> Transcript -> Portfolio)", () => {
     const merged = await mergeCoopDocuments([{ label: "Resume", buffer: await pdfWithPages(1) }], { studentCode: "1", portfolioLink: null });
     assert.equal((await PDFDocument.load(merged)).getPageCount(), 1);
   });
+});
+
+test("ยกเลิกหลังปิดรอบ (SCRUM-176): เส้นแบ่งคือวันปิดยื่นของรอบ ยกเลิกได้ถึงสิ้นวันปิด", () => {
+  const w = { closeDate: new Date("2026-12-20T00:00:00Z"), internEndDate: new Date("2027-04-30T00:00:00Z"), extendedOpen: false, isCompleted: false };
+  assert.equal(isCoopCancelLate(w, "2026-12-19"), false);
+  assert.equal(isCoopCancelLate(w, "2026-12-20"), false);
+  assert.equal(isCoopCancelLate(w, "2026-12-21"), true);
+  assert.equal(isCoopCancelLate({ ...w, extendedOpen: true }, "2026-12-21"), false); // เปิดต่อพิเศษ = ยังไม่ปิด
+  assert.equal(isCoopCancelLate({ ...w, isCompleted: true }, "2026-12-01"), true);
+  assert.equal(isCoopCancelLate({ ...w, extendedOpen: true }, "2027-05-01"), true); // พ้นวันสิ้นสุดการฝึก
+  assert.equal(isCoopCancelLate(null, "2026-12-21"), false);
+  assert.equal(isCoopCancelLate({ closeDate: null }, "2026-12-21"), false);
+});
+
+test("นิสิตยกเลิกเองไม่ได้เมื่อพ้นวันปิดยื่น · เหตุผลไม่เกินความยาวช่องในฐานข้อมูล", () => {
+  assert.equal(canStudentCancelCoop("SUBMITTED"), true);
+  assert.equal(canStudentCancelCoop("SUBMITTED", true), false);
+  assert.equal(canStudentCancelCoop("SENT_TO_COMPANY"), false);
+  assert.match(coopLateCancelReason("บริษัท ก", "ขอถอนตัว"), /^ยกเลิกสหกิจหลังปิดรอบ \(บริษัท ก\) — ขอถอนตัว$/);
+  assert.ok(coopLateCancelReason("บริษัท ก", "ย".repeat(900)).length <= 300);
 });

@@ -153,9 +153,38 @@ export function canChangeCoopStatus(from: CoopApplicationStatus, to: CoopApplica
   return true;
 }
 
-/** นิสิตยกเลิกเองได้เฉพาะตอนที่เจ้าหน้าที่ยังไม่ส่งเอกสารให้บริษัท */
-export function canStudentCancelCoop(status: string): boolean {
-  return status === "SUBMITTED";
+/**
+ * นิสิตยกเลิกเองได้เฉพาะตอนที่เจ้าหน้าที่ยังไม่ส่งเอกสารให้บริษัท และยังไม่พ้นวันปิดยื่นของรอบ (late = พ้นแล้ว)
+ */
+export function canStudentCancelCoop(status: string, late = false): boolean {
+  return status === "SUBMITTED" && !late;
+}
+
+// ---------------------------------------------------------------------
+// ยกเลิกใบสมัครหลังปิดรอบ (SCRUM-176 · BR-77 · ผู้ใช้ยืนยัน 21 และ 25 ธ.ค. 2569)
+// - เส้นแบ่ง = วันปิดยื่น (closeDate) ของรอบออกฝึกที่ผูกกับใบสมัคร · "เปิดต่อพิเศษ" ถือว่ายังไม่ปิด
+// - ก่อนปิด: ยกเลิกแล้วเลือกที่ใหม่ในเทอมเดิมได้
+// - หลังปิด: นิสิตยกเลิกเองไม่ได้ เจ้าหน้าที่ยกเลิกให้ → ระบบตั้ง "ยังไม่ไปฝึกงาน" (ไปรอบหน้า) และแจ้งอาจารย์ที่ปรึกษา
+// ---------------------------------------------------------------------
+export interface CoopCancelWindow {
+  closeDate?: Date | string | null;
+  internEndDate?: Date | string | null;
+  extendedOpen?: boolean | null;
+  isCompleted?: boolean | null;
+}
+
+/** ยกเลิกตอนนี้ = พ้นวันปิดยื่นของรอบแล้วหรือไม่ (ไม่ผูกรอบ / ไม่ตั้งวันปิด = ยังไม่พ้น · ยกเลิกได้ถึงสิ้นวันปิด) */
+export function isCoopCancelLate(w: CoopCancelWindow | null | undefined, today: string = bangkokYmd()): boolean {
+  if (!w) return false;
+  const end = ymdOf(w.internEndDate);
+  if (w.isCompleted || (end && today > end)) return true;
+  const close = ymdOf(w.closeDate);
+  return Boolean(close && today > close && !w.extendedOpen);
+}
+
+/** เหตุผลที่บันทึกใน "ยังไม่ไปฝึกงาน" เมื่อยกเลิกสหกิจหลังปิดรอบ */
+export function coopLateCancelReason(companyName: string, note: string): string {
+  return `ยกเลิกสหกิจหลังปิดรอบ (${companyName}) — ${note}`.slice(0, 300);
 }
 
 /** ใบสมัครที่ยังไม่จบ (ไม่ผ่าน / ยกเลิก / จบรอบแล้ว = เข้าประวัติ) — นิสิตมีได้ทีละ 1 ใบ */
@@ -529,7 +558,7 @@ export interface CoopImportRow {
   cells: Partial<Record<CoopImportField, unknown>>;
 }
 
-function readWorkbook(buffer: Buffer): xlsx.WorkBook {
+export function readWorkbook(buffer: Buffer): xlsx.WorkBook {
   const isZip = buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4b;
   const isOle = buffer.length >= 4 && buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0;
   if (isZip || isOle) return xlsx.read(buffer, { type: "buffer" });
