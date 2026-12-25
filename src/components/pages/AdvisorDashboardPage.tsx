@@ -33,6 +33,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/student_overview.js",
   "../components/company_summary.js",
   "../api/advisor_review_queue.js",
+  "../api/advisor_up23.js",
   "../api/advisor_dashboard.js"
 ];
 const PAGE_BODY_HTML = `
@@ -73,6 +74,11 @@ ${trainingRulesDataScript()}
             <span class="material-icons" aria-hidden="true">description</span>
             <span>CV รอคอมเมนต์</span>
             <span id="adv-badge-cv" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-up23" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('up23')">
+            <span class="material-icons" aria-hidden="true">account_tree</span>
+            <span>โครงสร้างหลักสูตร (UP23)</span>
+            <span id="adv-badge-up23" class="role-nav-badge">0</span>
           </button>
           <button type="button" id="adv-nav-companies" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companies')">
             <span class="material-icons" aria-hidden="true">domain_add</span>
@@ -365,6 +371,41 @@ ${trainingRulesDataScript()}
           </div>
           <div class="card-body" style="padding:18px 24px !important;">
             <div id="adv-company-summary-root"><div class="rq-empty">กำลังโหลด...</div></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ตรวจสอบโครงสร้างหลักสูตร (UP23) ของนิสิตในที่ปรึกษา — อนุญาต / เปิดให้แก้ (advisor_up23.js) -->
+      <div id="advisor-workspace-up23" style="display:none;">
+        <section class="card">
+          <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+              <span class="material-icons header-icon">account_tree</span>
+              <div style="min-width:0;">
+                <h2 class="card-title" style="margin:0;">ตรวจสอบโครงสร้างหลักสูตร (UP23)</h2>
+                <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">ผลที่นิสิตในที่ปรึกษาตรวจเองใน REG · กดชื่อนิสิตเพื่อดูไฟล์และรายวิชาที่ติด</p>
+              </div>
+            </div>
+            <button type="button" onclick="window.loadAdvisorUp23 && window.loadAdvisorUp23()" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 14px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+              <span class="material-icons" style="font-size:16px;">refresh</span> โหลดใหม่
+            </button>
+          </div>
+          <div class="card-body" style="padding:18px 24px !important;">
+            <div class="rq-toolbar">
+              <div class="rq-tabs" role="tablist" aria-label="สถานะ UP23">
+                <button type="button" class="rq-tab rq-tab--wait" role="tab" id="adv-up23-tab-WAITING_ADVISOR" aria-selected="true" onclick="setAdvisorUp23Tab('WAITING_ADVISOR')">ติดวิชา · รอพิจารณา <span class="rq-tab-count" id="adv-up23-count-WAITING_ADVISOR">0</span></button>
+                <button type="button" class="rq-tab" role="tab" id="adv-up23-tab-ALLOWED" aria-selected="false" onclick="setAdvisorUp23Tab('ALLOWED')">อนุญาตแล้ว <span class="rq-tab-count" id="adv-up23-count-ALLOWED">0</span></button>
+                <button type="button" class="rq-tab" role="tab" id="adv-up23-tab-PASSED" aria-selected="false" onclick="setAdvisorUp23Tab('PASSED')">ไม่ติดวิชา <span class="rq-tab-count" id="adv-up23-count-PASSED">0</span></button>
+                <button type="button" class="rq-tab" role="tab" id="adv-up23-tab-NOT_CHECKED" aria-selected="false" onclick="setAdvisorUp23Tab('NOT_CHECKED')">ยังไม่ตรวจ <span class="rq-tab-count" id="adv-up23-count-NOT_CHECKED">0</span></button>
+              </div>
+              <label class="rq-search">
+                <span class="material-icons" aria-hidden="true">search</span>
+                <input type="search" id="adv-up23-search" class="input-field" placeholder="ค้นหารหัสนิสิต หรือชื่อ" oninput="renderAdvisorUp23()" aria-label="ค้นหานิสิตในรายการ UP23" />
+              </label>
+            </div>
+            <p class="rq-intro" id="adv-up23-intro"></p>
+            <div class="rq-toast" id="adv-up23-toast" role="status"></div>
+            <div class="rq-list" id="adv-up23-list"><div class="rq-empty">กำลังโหลด...</div></div>
           </div>
         </section>
       </div>

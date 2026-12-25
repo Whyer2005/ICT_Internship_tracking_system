@@ -2,8 +2,18 @@ import express, { Request, Response } from "express";
 import prisma from "../db";
 import { coopSummaryForProfile } from "./coopRoutes";
 import { coopProgress, isCoopProgressKey, isStudentProgramPath, studentProgramPath } from "../utils/coopPostings";
-import { curriculumSummary, up23AllowError, up23ReviewLog, up23UnlockEditError } from "../utils/curriculumCheck";
-import { currentRoundOf, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
+import {
+  curriculumSummary,
+  gradeLabel,
+  isUp23Blocked,
+  sortUp23Rows,
+  up23AllowError,
+  up23ChangedToPassed,
+  up23ReviewLog,
+  up23Status,
+  up23UnlockEditError,
+} from "../utils/curriculumCheck";
+import { curriculumCheckStaffView, currentRoundOf, findCurrentCurriculumCheck } from "../utils/curriculumCheckDb";
 import { classYearLabel, currentAcademicTerm, isInternshipPhaseKey, phaseOfStudent, studentClassYear } from "../utils/studentPhase";
 import { studentDispatchStage } from "../utils/dispatchStage";
 import { systemStatusText } from "../utils/notInterning";
@@ -194,6 +204,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         trainingRecords: true,
         companies: { include: { submission: true } },
         placement: true,
+        curriculumChecks: { select: { round: true, hasFailed: true, allowedAt: true } }, // UP23
       },
     });
 
@@ -221,6 +232,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     // ตัวเลขงานค้างบนแถบเมนูด้านซ้าย (CR-041)
     let pendingAcceptanceCount = 0;
     let cvWaitingCount = 0;
+    let up23WaitingCount = 0; // ติดวิชา (UP23) รอพิจารณา — เฉพาะโหมดอาจารย์ที่ปรึกษา
     const summaryState = loadSuperAdminState();
 
     students.forEach((s) => {
@@ -243,6 +255,9 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         pendingAcceptanceCount++;
       }
       if (cvState(s.cv) === "WAITING") cvWaitingCount++;
+      if (!isSupervisorMode && isUp23Blocked(s.curriculumChecks.find((c) => c.round === currentRoundOf(s, summaryState)))) {
+        up23WaitingCount++;
+      }
     });
 
     // บริษัทใหม่รอตรวจ (CR-042) — เฉพาะโหมดอาจารย์ที่ปรึกษา
@@ -274,6 +289,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       mismatchedPlacementCount,
       pendingAcceptanceCount,
       cvWaitingCount,
+      up23WaitingCount,
       pendingCompanyCount,
     });
   } catch (err) {
@@ -1133,6 +1149,46 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
 // 5.1.1 UP23: นิสิตติดวิชา → อนุญาตให้ทำต่อ / เปิดให้แก้ UP23 ที่ล็อกแล้ว (ประชุม 22 ธ.ค. 2569)
 // เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนั้น — อาจารย์ประจำวิชา / เจ้าหน้าที่ดูอย่างเดียว · กติกา src/utils/curriculumCheck.ts
 // ==========================================
+// รายชื่อนิสิตในที่ปรึกษา + ผล UP23 ของรอบปัจจุบัน (เมนู "โครงสร้างหลักสูตร (UP23)" ใน /advisor-dashboard)
+router.get("/up23-checks", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) {
+      return res.status(403).json({ success: false, message: "เฉพาะอาจารย์ที่ปรึกษา (ไม่ใช่โหมดอาจารย์นิเทศก์) เท่านั้นที่พิจารณา UP23 ได้" });
+    }
+    const state = loadSuperAdminState();
+    const students = await prisma.student.findMany({
+      where: { advisorId: req.staff!.id, isDropped: false },
+      select: {
+        id: true,
+        studentCode: true,
+        nameTh: true,
+        major: true,
+        semester: true,
+        academicYear: true,
+        curriculumChecks: true,
+        _count: { select: { companies: true } },
+      },
+    });
+    const rows = students.map((s) => {
+      const round = currentRoundOf(s, state);
+      const check = s.curriculumChecks.find((c) => c.round === round) || null;
+      const view = curriculumCheckStaffView(check);
+      return {
+        student: { id: s.id, studentCode: s.studentCode, nameTh: s.nameTh, major: s.major },
+        round,
+        status: up23Status(check),
+        changedToPassed: up23ChangedToPassed(check),
+        canUnlockEdit: up23UnlockEditError(check, s._count.companies) === null,
+        check: view && { ...view, failedCourses: view.failedCourses.map((c) => ({ ...c, gradeLabel: gradeLabel(c.grade) })) },
+      };
+    });
+    res.json({ success: true, students: sortUp23Rows(rows) });
+  } catch (err) {
+    console.error("GET /api/advisor/up23-checks error:", err);
+    res.status(500).json({ success: false, message: "โหลดผลตรวจสอบโครงสร้างหลักสูตรไม่สำเร็จ" });
+  }
+});
+
 async function loadOwnAdviseeUp23(req: Request, res: Response) {
   const studentId = parseInt(req.params.studentId as string, 10);
   const student = Number.isInteger(studentId)

@@ -23,6 +23,7 @@ export const NOTIFICATION_SIDE_NAV: Record<string, SideNav> = {
       ["fact_check", "Checklist รอตรวจ", `${ADV}?ws=checklist`],
       ["assignment_turned_in", "แบบตอบรับรอตรวจ", `${ADV}?ws=acceptance`],
       ["description", "CV รอคอมเมนต์", `${ADV}?ws=cv`],
+      ["account_tree", "โครงสร้างหลักสูตร (UP23)", `${ADV}?ws=up23`],
       ["domain_add", "บริษัทใหม่รอตรวจ", `${ADV}?ws=companies`],
       ["leaderboard", "สรุปรายบริษัท", `${ADV}?ws=companysummary`],
     ],

@@ -205,6 +205,22 @@ export function up23ReviewLog(raw: unknown): Up23ReviewEntry[] {
   return raw.filter((r): r is Up23ReviewEntry => Boolean(r && typeof r === "object" && typeof (r as any).action === "string"));
 }
 
+/** ไม่ติดวิชา แต่เดิมเคยแจ้งว่าติด (รายการล่าสุดในประวัติ) → อาจารย์ที่ปรึกษาควรตรวจไฟล์ */
+export function up23ChangedToPassed(check: (CurriculumCheckLike & { reviewLog?: unknown }) | null | undefined): boolean {
+  return up23Status(check) === "PASSED" && up23ReviewLog(check?.reviewLog).at(-1)?.action === "CHANGED_TO_PASSED";
+}
+
+/** เรียงรายชื่อ UP23 ของอาจารย์ที่ปรึกษา: รอพิจารณาก่อน (รอนานสุดก่อน) → สถานะอื่นเรียงตามรหัสนิสิต */
+export function sortUp23Rows<T extends { status: Up23Status; student: { studentCode: string }; check: { updatedAt: Date | string } | null }>(rows: T[]): T[] {
+  const since = (r: T) => (r.check ? new Date(r.check.updatedAt).getTime() : 0);
+  return [...rows].sort((a, b) => {
+    const wa = a.status === "WAITING_ADVISOR";
+    const wb = b.status === "WAITING_ADVISOR";
+    if (wa !== wb) return wa ? -1 : 1;
+    return (wa ? since(a) - since(b) : 0) || a.student.studentCode.localeCompare(b.student.studentCode);
+  });
+}
+
 /** ยื่น Checklist ไปแล้วแต่ยังไม่เคยบันทึก → บันทึกครั้งแรกแล้วล็อกทันที (หน้าเว็บต้องถามยืนยันก่อน) */
 export function curriculumNeedsLockConfirm(hasRecord: boolean, companyCount: number): boolean {
   return !hasRecord && companyCount > 0;

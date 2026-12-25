@@ -5,8 +5,10 @@ import {
   curriculumNeedsLockConfirm,
   curriculumSummary,
   isUp23Blocked,
+  sortUp23Rows,
   up23AllowError,
   up23BlockedMessage,
+  up23ChangedToPassed,
   up23EditLockedMessage,
   up23ReviewAfterSave,
   up23ReviewLog,
@@ -177,4 +179,24 @@ test("บันทึกใหม่หลังได้รับอนุญ�
 
   assert.deepEqual(up23ReviewLog("เสีย"), []);
   assert.deepEqual(up23ReviewLog([null, 1, allow]), [allow]);
+});
+
+test("UP23 หน้าอาจารย์ที่ปรึกษา: รอพิจารณามาก่อน (รอนานสุดก่อน) ที่เหลือเรียงตามรหัส", () => {
+  const row = (studentCode: string, status: any, updatedAt: string | null) => ({ status, student: { studentCode }, check: updatedAt ? { updatedAt } : null });
+  const rows = [
+    row("67000004", "NOT_CHECKED", null),
+    row("67000003", "WAITING_ADVISOR", "2026-12-20T00:00:00Z"),
+    row("67000001", "PASSED", "2026-12-01T00:00:00Z"),
+    row("67000002", "WAITING_ADVISOR", "2026-12-22T00:00:00Z"),
+  ];
+  assert.deepEqual(sortUp23Rows(rows).map((r) => r.student.studentCode), ["67000003", "67000002", "67000001", "67000004"]);
+  assert.equal(rows[0].student.studentCode, "67000004"); // ไม่แก้ array เดิม
+});
+
+test("UP23 เดิมแจ้งว่าติดแล้วแก้เป็นไม่ติด: ขึ้นป้ายให้ตรวจไฟล์", () => {
+  const log = [{ action: "UNLOCK_EDIT", at: "", by: "" }, { action: "CHANGED_TO_PASSED", at: "", by: "นิสิต" }];
+  assert.equal(up23ChangedToPassed({ hasFailed: false, reviewLog: log }), true);
+  assert.equal(up23ChangedToPassed({ hasFailed: true, reviewLog: log }), false);
+  assert.equal(up23ChangedToPassed({ hasFailed: false, reviewLog: [] }), false);
+  assert.equal(up23ChangedToPassed(null), false);
 });

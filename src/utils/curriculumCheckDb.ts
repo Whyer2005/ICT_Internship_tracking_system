@@ -96,7 +96,7 @@ export function curriculumCheckView(check: CheckRow | null) {
 }
 
 /** เพิ่มเหตุผลและประวัติการพิจารณา — เฉพาะหน้าของอาจารย์ / เจ้าหน้าที่ */
-function curriculumCheckStaffView(check: CheckRow | null) {
+export function curriculumCheckStaffView(check: CheckRow | null) {
   const view = curriculumCheckView(check);
   return view && check
     ? { ...view, allowedReason: check.allowedReason, editUnlockedBy: check.editUnlockedBy, reviewLog: up23ReviewLog(check.reviewLog) }
