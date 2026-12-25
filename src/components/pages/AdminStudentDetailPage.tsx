@@ -17,6 +17,8 @@ const PAGE_SCRIPTS: string[] = [
   "../components/text_utils.js",
   "../components/training_view.js",
   "../components/acceptance_review.js",
+  "../components/staff_fill.js",
+  "../components/course_acceptance.js",
   "../api/admin_student_detail.js",
   "../api/cv_previews.js"
 ];
@@ -67,6 +69,11 @@ const SIDEBAR_HTML = `
           ${navButton("coop", "handshake", "สหกิจศึกษา", " hidden")}
           ${navButton("summary", "summarize", "สรุปความพร้อม")}
         </nav>
+        <!-- เจ้าหน้าที่กรอกแทนนิสิตที่เลยกำหนด (SCRUM-189) — แสดงเฉพาะบทบาทเจ้าหน้าที่ -->
+        <button type="button" id="sd-staff-fill" onclick="window.openStaffFill(new URLSearchParams(location.search).get('id'))"
+          style="display:none; align-items:center; justify-content:center; gap:8px; width:calc(100% - 28px); min-height:44px; margin:14px; box-sizing:border-box; border:1px solid #C7D2FE; border-radius:12px; background:#EEF2FF; color:#3730A3; font:inherit; font-size:14px; font-weight:700; cursor:pointer;">
+          <span class="material-icons" style="font-size:20px;" aria-hidden="true">edit_note</span> กรอกแทนนิสิต
+        </button>
         <div class="status-sidebar-note">
           <strong>ตรวจสอบรายบุคคล</strong>
           ป้ายสีส้มคือหมวดที่มีรายการรอตรวจ / รออนุมัติ
@@ -371,6 +378,9 @@ ${trainingRulesDataScript()}
           <div><strong>นิสิตเลือกเส้นทางสหกิจศึกษา</strong> — ไม่ใช้ Checklist / ผลสัมภาษณ์ / แบบตอบรับ · ดูสถานะได้ที่หมวด "สหกิจศึกษา"</div>
         </div>
 
+        <!-- ประวัติที่เจ้าหน้าที่กรอกแทนนิสิต (SCRUM-189) — แสดงเมื่อมีประวัติ -->
+        <div id="sd-staff-fill-log" style="display:none; margin-bottom:16px; padding:14px 18px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:14px; color:#78350F; font-size:14px; line-height:1.6;"></div>
+
         <!-- สถานประกอบการที่ยื่นขอฝึกงาน (การ์ดหน้าตาเดียวกับหมวดสถานประกอบการหน้านิสิต) -->
         <section class="card" id="admin-placement-section" style="display:none;">
           <div class="card-header">
@@ -453,7 +463,7 @@ ${trainingRulesDataScript()}
                       <th class="sub-col-no">ลำดับ</th>
                       <th>บริษัท</th>
                       <th class="sub-col-status">สถานะ</th>
-                      <th class="sub-col-date">นัดสัมภาษณ์ / อัปเดตล่าสุด</th>
+                      <th class="sub-col-date">วันสัมภาษณ์</th>
                       <th>หมายเหตุ</th>
                     </tr>
                   </thead>

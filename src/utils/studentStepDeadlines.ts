@@ -4,10 +4,11 @@ import prisma from "../db";
 import { getStudentWindowEligibility, windowDisplayLabel } from "./internshipWindows";
 import { loadSuperAdminState } from "./superAdminStore";
 import { computeStepDeadlines, StepDeadline } from "./stepDeadlines";
+import { CONTACT_STAFF_TEXT } from "./staffFill";
 
 export interface StudentStepDeadlines {
   window: { id: number; label: string } | null;
-  steps: StepDeadline[];
+  steps: Array<StepDeadline & { contactText?: string }>;
 }
 
 /** รอบที่ใช้ตัดสิน Deadline: รอบที่ผูกไว้ → ถ้ายังไม่ผูก ใช้รอบแรกที่เปิดยื่นอยู่ของสาขา/รุ่นตัวเอง */
@@ -60,5 +61,9 @@ export async function getStudentStepDeadlines(studentId: number): Promise<Studen
     placementApproved: student.placement?.status === "APPROVED",
     coopApplications: student.coopApplications,
   });
-  return { window: { id: w.id, label: windowDisplayLabel(w) }, steps };
+  // เลยกำหนด → หน้านิสิตบอกให้ไปหาเจ้าหน้าที่ (SCRUM-189) · รอบที่เจ้าหน้าที่เปิดต่ออยู่ ยังยื่น Checklist เองได้
+  return {
+    window: { id: w.id, label: windowDisplayLabel(w) },
+    steps: steps.map((s) => ({ ...s, contactText: s.overdue && !(s.key === "checklist" && w.extendedOpen) ? CONTACT_STAFF_TEXT : "" })),
+  };
 }

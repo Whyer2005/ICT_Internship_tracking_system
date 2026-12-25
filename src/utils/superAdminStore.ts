@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { AcceptanceOcrResult } from "./acceptanceOcr";
+import type { CourseAcceptanceRecord } from "./courseAcceptance";
 import type { IssueReport } from "./issueReports";
 import type { CompanyChoice, CompanyInfo } from "./multiCompany";
 
@@ -107,6 +108,7 @@ export interface StudentDocWorkflowRecord {
   companyName: string;
   /** แจ้งเจ้าหน้าที่แล้วว่า "ชั่วโมงครบ ออกหนังสือส่งตัวได้" (SCRUM-168 · แจ้งครั้งเดียว) */
   hoursReadyNotifiedAt?: string;
+  /** เลิกใช้แล้ว (SCRUM-195) — วันสัมภาษณ์จริงอยู่ที่ CompanySubmission.interviewAt · ค่าเดิมในไฟล์เป็นค่าสมมติ */
   interviewDate?: string;
   requestLetterIssued: boolean;
   requestLetterDocNo?: string;
@@ -130,6 +132,10 @@ export interface StudentDocWorkflowRecord {
   advisorAcceptanceNote?: string;
   advisorAcceptanceReviewedAt?: string;
   advisorAcceptanceReviewedBy?: string;
+  /** อาจารย์ประจำวิชาบันทึกผลแทนนิสิต (SCRUM-194 · src/utils/courseAcceptance.ts) — ครั้งล่าสุดของหนังสือฉบับนี้ */
+  courseAcceptance?: CourseAcceptanceRecord;
+  /** ทุกครั้งที่บันทึกของหนังสือฉบับนี้ (ใคร เมื่อไร ไฟล์ไหน) */
+  courseAcceptanceLog?: CourseAcceptanceRecord[];
   /** ผู้ยืนยันผลใบตอบรับ และผลยืนยันตรง/ไม่ตรงกับ OCR */
   companyResponseConfirmedAt?: string;
   companyResponseConfirmedBy?: string;
@@ -246,6 +252,8 @@ export interface CompanyInfoEditUnlock {
   studentId: number;
   unlockedBy: string;
   unlockedAt: string;
+  /** ที่ปรึกษาแจ้งว่าจังหวัดนี้ผิด ให้นิสิตแก้ (SCRUM-193) — ไม่มี = เปิดให้แก้ทั่วไป */
+  wrongProvince?: string;
 }
 
 export interface InternshipRoundHistory {
@@ -303,6 +311,8 @@ export interface SuperAdminState {
     signatureDataUrl: string;
     /** เบอร์โทรท้ายหนังสือ (บรรทัด "งานวิชาการ ... โทร ...") */
     officePhone?: string;
+    /** เลขที่หนังสือถัดไปของปีปัจจุบัน (SCRUM-139 · src/utils/letterNumber.ts) */
+    letterNumber?: { next: number; year: string };
     /** อาจารย์รายวิชาฝึกงานของแต่ละสาขา (key = รหัสสาขาใน src/utils/majors.ts เช่น "SE") — ใส่ในหนังสือเป็นผู้ประสานงาน */
     courseInstructors?: Record<string, CourseInstructorContact>;
     updatedAt: string;

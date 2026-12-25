@@ -12,6 +12,7 @@ import adminRoutes from "./src/api/adminRoutes";
 import advisorRoutes from "./src/api/advisorRoutes";
 import notificationRoutes from "./src/api/notificationRoutes";
 import calendarRoutes from "./src/api/calendarRoutes";
+import companyAdvisoryRoutes from "./src/api/companyAdvisoryRoutes";
 import { timeline } from "./src/api/timeline";
 import { globalDashboard } from "./src/api/globalDashboard";
 
@@ -63,6 +64,8 @@ app.use("/api/advisor", advisorRoutes);
 app.use("/api/notifications", notificationRoutes);
 // ปฏิทินการฝึกงานของคณะ + คู่มือเตรียมฝึกงาน (ใช้ร่วมทุกโรล)
 app.use("/api/calendar", calendarRoutes);
+// บริษัทที่ควรพิจารณาก่อนส่งนิสิต (อาจารย์ดู · เจ้าหน้าที่แก้)
+app.use("/api/company-advisories", companyAdvisoryRoutes);
 app.get("/api/timeline", timeline);
 app.get("/api/global-dashboard", globalDashboard);
 

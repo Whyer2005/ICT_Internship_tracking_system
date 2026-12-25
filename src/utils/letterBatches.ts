@@ -328,6 +328,7 @@ export function cancelLetterBatch(
       advisorAcceptanceNote: "",
       advisorAcceptanceReviewedAt: "",
       advisorAcceptanceReviewedBy: "",
+      courseAcceptance: undefined,
       dispatchLetterIssued: false,
       isLocked: false,
       unlockedByAdmin: false,

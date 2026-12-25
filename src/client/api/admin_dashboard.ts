@@ -134,12 +134,12 @@ async function initAdminDashboard() {
         if (brandSubtitle) brandSubtitle.textContent = `อาจารย์ประจำวิชา · ${user.department || 'ICT UP'}`;
         const sidebarNote = document.getElementById('admin-sidebar-note');
         if (sidebarNote) {
-          sidebarNote.innerHTML = '<strong></strong>ดูรายชื่อนิสิต อนุมัติชั่วโมงอบรม และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)';
+          sidebarNote.innerHTML = '<strong></strong>อนุมัติชั่วโมงอบรม บันทึกผลตอบรับ และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)';
           const strong = sidebarNote.querySelector('strong');
           if (strong) strong.textContent = `สาขา ${user.department || ''}`.trim();
         }
         const wsParamCi = urlParams.get('ws');
-        if ((wsParamCi === 'companies' || wsParamCi === 'companysummary' || wsParamCi === 'training') && typeof window.switchAdminWorkspace === 'function') {
+        if (['companies', 'companysummary', 'training', 'acceptance'].includes(wsParamCi) && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParamCi);
         }
 
@@ -2742,7 +2742,7 @@ let superAdminData = {
   letterBatches: [] as any[],
 };
 
-type AdminWorkspace = 'overview' | 'training' | 'unlock' | 'events' | 'companies' | 'companysummary' | 'coopjobs' | 'documents' | 'regcheck' | 'coop' | 'checklist' | 'issues';
+type AdminWorkspace = 'overview' | 'training' | 'acceptance' | 'unlock' | 'events' | 'companies' | 'companysummary' | 'coopjobs' | 'documents' | 'regcheck' | 'coop' | 'checklist' | 'issues';
 
 let currentWorkspace: AdminWorkspace = 'overview';
 
@@ -2773,7 +2773,7 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
     }
   }
   currentWorkspace = wsKey;
-  const workspaces: AdminWorkspace[] = ['overview', 'training', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'regcheck', 'coop', 'checklist', 'issues'];
+  const workspaces: AdminWorkspace[] = ['overview', 'training', 'acceptance', 'unlock', 'events', 'companies', 'companysummary', 'coopjobs', 'documents', 'regcheck', 'coop', 'checklist', 'issues'];
   workspaces.forEach(k => {
     const panel = document.getElementById(`workspace-${k}`);
     const tabBtn = document.getElementById(`ws-tab-${k}`);
@@ -2790,6 +2790,8 @@ window.switchAdminWorkspace = function(wsKey: AdminWorkspace) {
   }
   // คิวตรวจชั่วโมงอบรมของอาจารย์ประจำวิชา (admin_training_queue.js · CR-043)
   if (wsKey === 'training' && window.loadTrainingQueue) window.loadTrainingQueue();
+  // ผลตอบรับจากบริษัท (admin_course_acceptance.js · SCRUM-194)
+  if (wsKey === 'acceptance' && window.loadCourseAcceptance) window.loadCourseAcceptance();
   // สรุปรายบริษัท (components/company_summary.js · CR-025) — อาจารย์ประจำวิชาเห็นเฉพาะสาขาตน (กรองที่ server)
   if (wsKey === 'companysummary' && (window as any).CompanySummary) {
     (window as any).CompanySummary.load('company-summary-root', '/api/admin/company-summary');
@@ -2857,6 +2859,8 @@ window.loadSuperAdminOverview = async function() {
       if (ayEl) ayEl.value = data.academicConfig.currentAcademicYear || '2568';
       if (semEl) semEl.value = data.academicConfig.currentSemester || '2';
       if (prefEl) prefEl.value = data.academicConfig.defaultDocPrefix || 'อว 7316/';
+      const nextNoEl = document.getElementById('cfg-next-letter-no') as HTMLInputElement | null;
+      if (nextNoEl) nextNoEl.value = nextNoEl.defaultValue = String(data.suggestedLetterNo?.no || '');
       if (deanEl) deanEl.value = data.academicConfig.deanSignatory || '';
       const deanPosEl = document.getElementById('cfg-dean-position') as HTMLTextAreaElement | null;
       if (deanPosEl) deanPosEl.value = data.academicConfig.deanPosition || '';
@@ -3022,6 +3026,7 @@ window.saveAcademicConfig = async function() {
   const currentAcademicYear = document.getElementById('cfg-academic-year')?.value || '2568';
   const currentSemester = document.getElementById('cfg-semester')?.value || '2';
   const defaultDocPrefix = document.getElementById('cfg-doc-prefix')?.value || 'อว 7316/';
+  const nextNoEl = document.getElementById('cfg-next-letter-no') as HTMLInputElement | null;
   const deanSignatory = document.getElementById('cfg-dean-name')?.value || '';
   const deanPosition = (document.getElementById('cfg-dean-position') as HTMLTextAreaElement | null)?.value || '';
   const officePhone = (document.getElementById('cfg-office-phone') as HTMLInputElement | null)?.value || '';
@@ -3037,6 +3042,8 @@ window.saveAcademicConfig = async function() {
         currentAcademicYear,
         currentSemester,
         defaultDocPrefix,
+        // ส่งเฉพาะเมื่อเจ้าหน้าที่แก้เลขเอง (ไม่งั้นเลขที่ระบบเสนอจะถูกบันทึกทับโดยไม่ตั้งใจ)
+        nextLetterNo: nextNoEl && nextNoEl.value.trim() !== nextNoEl.defaultValue ? nextNoEl.value.trim() : undefined,
         deanSignatory,
         deanPosition: ciRendered ? deanPosition : undefined,
         officePhone: ciRendered ? officePhone : undefined,
@@ -5688,6 +5695,13 @@ window.mergeSelectedPendingCompanies = async function(event) {
 function renderPendingCompaniesTable() {
   const tbody = document.getElementById('pending-companies-tbody');
   if (!tbody) return;
+  // บริษัทเดิมแต่จังหวัดใหม่ = ที่ปรึกษาตรวจ ไม่ขึ้นในตารางนี้ (SCRUM-193)
+  const branchNote = document.getElementById('pending-companies-branch-note');
+  const waitingBranches = Number(superAdminData.branchesWaitingAdvisor) || 0;
+  if (branchNote) {
+    branchNote.style.display = waitingBranches > 0 ? 'block' : 'none';
+    branchNote.textContent = `บริษัทเดิมที่นิสิตกรอกจังหวัดใหม่อีก ${waitingBranches} แห่ง อาจารย์ที่ปรึกษาเป็นผู้ตรวจ ไม่ต้องทำที่นี่`;
+  }
   const allCompanies = superAdminData.companyMasterData || [];
   const pendingList = allCompanies.filter(c => c.status === 'PENDING_REVIEW');
   const pendingCompanyIds = new Set(pendingList.map(company => String(company.id)));
@@ -5954,9 +5968,8 @@ window.clearMasterCompanySearch = function(event) {
 const MASTER_FILTER_NONE = '__NONE__';
 const MASTER_FILTER_IDS = ['master-filter-group', 'master-filter-province', 'master-filter-status', 'master-filter-contact'];
 
-function masterCompanyStatusKey(c): 'VERIFIED' | 'PARTNER' | 'BLACKLIST' {
+function masterCompanyStatusKey(c): 'VERIFIED' | 'PARTNER' {
   if (c.status === 'PARTNER') return 'PARTNER';
-  if (c.status === 'BLACKLIST') return 'BLACKLIST';
   return 'VERIFIED';
 }
 
@@ -6010,7 +6023,6 @@ function refreshMasterCompanyFilterOptions(all: any[]) {
   setMasterFilterOptions('master-filter-status', 'ทุกสถานะ', [
     { value: 'VERIFIED', label: `✅ ยืนยันแล้ว (Master) · ${statusCount('VERIFIED')}` },
     { value: 'PARTNER', label: `🏛️ คณะ ICT เป็นผู้เพิ่ม · ${statusCount('PARTNER')}` },
-    { value: 'BLACKLIST', label: `⛔ งดส่งนิสิต (Blacklist) · ${statusCount('BLACKLIST')}` },
   ]);
 
   const incomplete = countWhere(c => Boolean(c.contactIncomplete));
@@ -6097,8 +6109,6 @@ window.renderMasterCompanyTable = function() {
       let badge = statusBadge('✅', 'ยืนยันแล้ว (Master)', 'background:#DCFCE7; color:#166534;');
       if (c.status === 'PARTNER') {
         badge = statusBadge('🏛️', 'คณะ ICT เป็นผู้เพิ่ม', 'background:#EEF2FF; color:#3730A3; border:1px solid #C7D2FE;');
-      } else if (c.status === 'BLACKLIST') {
-        badge = statusBadge('⛔', 'งดส่งนิสิต (Blacklist)', 'background:#FEE2E2; color:#991B1B;');
       }
       const safeId = escapePendingCompanyHtml(c.id);
 
@@ -6227,7 +6237,7 @@ window.openEditMasterCompanyModal = function(companyId) {
   setVal('mc-hr-phone', comp.hrPhone && comp.hrPhone !== '-' ? comp.hrPhone : '');
   setVal('mc-hr-email', comp.hrEmail && comp.hrEmail !== '-' ? comp.hrEmail : '');
   setVal('mc-positions', comp.recommendedPositions && comp.recommendedPositions !== '-' ? comp.recommendedPositions : '');
-  setVal('mc-status', comp.status === 'PARTNER' || comp.status === 'BLACKLIST' ? comp.status : 'VERIFIED');
+  setVal('mc-status', comp.status === 'PARTNER' ? 'PARTNER' : 'VERIFIED');
 
   if (modal) modal.style.display = 'flex';
 };
@@ -6488,10 +6498,10 @@ function renderCompanyResponseReviewCell(d, showOcr = true) {
         ${d.companyResponseFileUrl
           ? `<a href="${d.companyResponseFileUrl}" target="_blank" rel="noopener"
               style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
-              👁️ เปิดดูใบตอบรับที่นิสิตแนบ
+              👁️ ${d.courseAcceptance ? 'เปิดดูหลักฐานที่อาจารย์แนบ' : 'เปิดดูใบตอบรับที่นิสิตแนบ'}
             </a>`
           : `<span style="font-size:11px; color:#475569;">📎 ${escapeHtmlText(d.companyResponseFileName || 'แนบไฟล์แล้ว')}</span>`}
-        <button type="button" onclick="rescanCompanyResponseOcr(${d.studentId})"
+        <button type="button" ${d.courseAcceptance && !d.companyResponseOcr ? 'hidden' : ''} onclick="rescanCompanyResponseOcr(${d.studentId})"
           style="background:#F8FAFC; color:#334155; border:1px solid #CBD5E1; padding:3px 7px; border-radius:6px; font-size:10.5px; font-weight:600; cursor:pointer;"
           title="สแกนตรวจสอบด้วย PaddleOCR อีกครั้ง">
           🔄 สแกนซ้ำ
@@ -6662,6 +6672,38 @@ window.toggleAllDocGroups = function() {
   window.renderDocumentQueueTable();
 };
 
+/** ป้าย "ควรพิจารณา" ข้างชื่อบริษัทในคิวออกหนังสือ (SCRUM-142) — server ส่ง advisoryReason ให้เจ้าหน้าที่เท่านั้น */
+function advisoryChipHtml(g): string {
+  const reason = g.isNone ? '' : (g.items.find((d) => d.advisoryReason) || {}).advisoryReason;
+  if (!reason) return '';
+  return ` <button type="button" data-advisory="${escapeHtmlText(g.name)}" onclick="event.stopPropagation(); window.openCompanyAdvisories('', window.loadSuperAdminOverview)"
+    title="${escapeHtmlText(reason)}" aria-label="ควรพิจารณา: ${escapeHtmlText(reason)}"
+    style="display:inline-flex; align-items:center; gap:3px; vertical-align:middle; background:#FFF7ED; color:#9A3412; border:1px solid #FED7AA; padding:2px 9px; border-radius:999px; font-size:11.5px; font-weight:700; cursor:pointer;"><span class="material-icons" style="font-size:14px;" aria-hidden="true">info</span>ควรพิจารณา</button>`;
+}
+
+// ===== สถานะสัมภาษณ์ในคิวหนังสือ (SCRUM-195 · กติกา src/utils/interviewStatus.ts) =====
+const INTERVIEW_WAIT_ALERT_DAYS = 14;
+
+/** ตัวกรอง: IV_WAIT = รอนัด · IV_WAIT_LONG = รอนัดเกิน 14 วัน · IV_SCHEDULED = ได้วันแล้ว */
+function matchesInterviewFilter(d: any, filter: string): boolean {
+  const iv = d.interview;
+  if (!iv || docStageOf(d) !== 'WAITING_RESPONSE') return false;
+  if (filter === 'IV_SCHEDULED') return iv.key === 'SCHEDULED';
+  return iv.key === 'WAIT_SCHEDULE' && (filter === 'IV_WAIT' || (iv.waitDays ?? 0) >= INTERVIEW_WAIT_ALERT_DAYS);
+}
+
+function docInterviewHtml(d: any): string {
+  const iv = d.interview;
+  if (!iv || iv.key === 'NONE' || iv.key === 'RESPONDED') return '';
+  if (iv.key === 'WAIT_SCHEDULE') {
+    const late = (iv.waitDays ?? 0) >= INTERVIEW_WAIT_ALERT_DAYS;
+    return `<div style="font-size:11.5px; font-weight:${late ? 700 : 600}; color:${late ? '#B91C1C' : '#92400E'};">รอนัดสัมภาษณ์${iv.waitDays != null ? ` ${iv.waitDays} วัน` : ''}${late ? ' — ควรติดตาม' : ''}</div>`;
+  }
+  const at = iv.at ? new Date(iv.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.' : '';
+  const text = iv.key === 'SCHEDULED' ? (iv.overdue ? iv.note : iv.label) : iv.label;
+  return `<div style="font-size:11.5px; color:${iv.overdue ? '#92400E' : '#475569'};">${escapeHtmlText(text)}${at ? ` · ${escapeHtmlText(at)}` : ''}</div>`;
+}
+
 window.renderDocumentQueueTable = function() {
   const container = document.getElementById('doc-workflow-groups');
   if (!container) return;
@@ -6678,7 +6720,9 @@ window.renderDocumentQueueTable = function() {
   const list = all.filter(d => {
     const stage = docStageOf(d);
     if (hideNone && stage === 'NONE') return false;
-    if (filterVal !== 'ALL' && stage !== filterVal) return false;
+    if (filterVal.startsWith('IV_')) {
+      if (!matchesInterviewFilter(d, filterVal)) return false;
+    } else if (filterVal !== 'ALL' && stage !== filterVal) return false;
     if (majorVal !== 'ALL' && normalizeMajorName(d.major) !== majorVal) return false;
     if (!matchesCohortWindow(d, yearVal, windowVal)) return false;
     if (keyword) {
@@ -6728,8 +6772,8 @@ window.renderDocumentQueueTable = function() {
       reqColHtml = `<span style="font-size:11.5px; color:#94A3B8;">รอนิสิตยื่นบริษัทใหม่</span>`;
     } else if (d.requestLetterIssued) {
       reqColHtml = `
-        <div style="font-size:11.5px; font-weight:700; color:#059669;">✓ ออกหนังสือแล้ว (${d.requestLetterDocNo})</div>
-        <div style="font-size:11px; color:#64748B;">นัดสัมภาษณ์: ${d.interviewDate || '-'}</div>
+        <div style="font-size:11.5px; font-weight:700; color:#059669;">✓ ออกหนังสือแล้ว (${escapeHtmlText(d.requestLetterDocNo || '-')})</div>
+        ${docInterviewHtml(d)}
         <div style="display:flex; gap:4px; margin-top:4px; flex-wrap:wrap;">
           <button type="button" onclick='openOfficialLetterPreview("REQUEST", [${d.studentId}], "${escapedComp}")'
             style="background:#EEF2FF; color:#312E81; border:1px solid #C7D2FE; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
@@ -6760,10 +6804,6 @@ window.renderDocumentQueueTable = function() {
             style="margin-bottom:4px; font-size:10.5px; color:#B91C1C; background:#FEF2F2; border:1px solid #FECACA; border-radius:6px; padding:3px 6px;">
             ฉบับเดิม ${escapeHtmlText(cancelledBatch.docNo || '-')} ถูกยกเลิก — ${escapeHtmlText(cancelledBatch.cancelReason || '-')}
           </div>` : ''}
-        <div style="margin-bottom:4px;">
-          <label style="font-size:10.5px; color:#64748B;">วันสัมภาษณ์:</label>
-          <input type="date" id="interview-date-${d.studentId}" value="${d.interviewDate || '2026-02-15'}" class="input-field" style="font-size:11px; padding:3px 6px !important; width:125px;" />
-        </div>
         ${d.appendRequestBatch ? `<div style="font-size:10.5px; color:#047857; margin-bottom:3px;">มีฉบับเดิมเลขที่ ${escapeHtmlText(d.appendRequestBatch.docNo)} — เพิ่มชื่อได้</div>` : ''}
         <button type="button" onclick='issueSingleRequestLetter(${d.studentId}, "${escapedComp}")'
           style="background:#4338CA; color:white; border:none; padding:6px 10px; border-radius:8px; font-size:11.5px; font-weight:700; cursor:pointer; width:100%;">
@@ -6819,10 +6859,12 @@ window.renderDocumentQueueTable = function() {
       const ocrSummary = d.companyResponseOcr?.status === 'DONE'
         ? ` | AI OCR: ${d.companyResponseOcr.result === 'ACCEPTED' ? 'ตอบรับ' : 'ปฏิเสธ'} (${Math.round((Number(d.companyResponseOcr.confidence) || 0.85) * 100)}%)`
         : '';
-      const tooltipText = (d.advisorAcceptanceNote || 'อาจารย์ที่ปรึกษาตรวจสอบและอนุมัติแบบตอบรับแล้ว') + ocrSummary;
+      const course = d.courseAcceptance; // อาจารย์ประจำวิชาบันทึกผลให้ (SCRUM-194)
+      const courseNo = course?.result === 'REJECTED';
+      const tooltipText = course ? `บันทึกโดย ${course.by}${course.note ? ` · ${course.note}` : ''}` : (d.advisorAcceptanceNote || 'อาจารย์ที่ปรึกษาตรวจสอบและอนุมัติแบบตอบรับแล้ว') + ocrSummary;
       respColHtml = `
-        <div style="display:inline-flex; align-items:center; gap:5px; background:#ECFDF5; border:1px solid #6EE7B7; border-radius:6px; padding:3px 8px; font-size:11px; font-weight:700; color:#065F46; margin-bottom:5px;" title="${escapeHtmlText(tooltipText)}">
-          ✓ ที่ปรึกษาอนุมัติแล้ว
+        <div style="display:inline-flex; align-items:center; gap:5px; background:${courseNo ? '#FEF2F2' : '#ECFDF5'}; border:1px solid ${courseNo ? '#FCA5A5' : '#6EE7B7'}; border-radius:6px; padding:3px 8px; font-size:11px; font-weight:700; color:${courseNo ? '#991B1B' : '#065F46'}; margin-bottom:5px;" title="${escapeHtmlText(tooltipText)}">
+          ${course ? escapeHtmlText(course.text) : '✓ ที่ปรึกษาอนุมัติแล้ว'}
         </div>
         ${renderCompanyResponseReviewCell(d, false)}
       `;
@@ -6842,7 +6884,7 @@ window.renderDocumentQueueTable = function() {
         : '';
       respColHtml = `
         <div style="font-size:11.5px; color:#B45309; font-weight:700;">⏳ รอนิสิตอัปโหลดใบตอบรับจากบริษัท</div>
-        <div style="font-size:10.5px; color:#94A3B8; margin-top:2px;">อ.ที่ปรึกษาตรวจก่อน แล้วจึงยืนยันผลได้</div>
+        <div style="font-size:10.5px; color:#94A3B8; margin-top:2px;">อ.ที่ปรึกษาตรวจ หรือ อ.ประจำวิชาบันทึกผลให้ แล้วจึงยืนยันได้</div>
         ${returnedNote}
       `;
     }
@@ -6852,7 +6894,7 @@ window.renderDocumentQueueTable = function() {
     if (d.dispatchLetterIssued) {
       dispColHtml = `
         <div style="font-size:12px; font-weight:700; color:#1E40AF;">✓ ออกหนังสือส่งตัวแล้ว</div>
-        <div style="font-size:11px; color:#64748B;">เลขที่ ${d.dispatchLetterDocNo || 'อว 7316/ว 0512'}</div>
+        <div style="font-size:11px; color:#64748B;">เลขที่ ${escapeHtmlText(d.dispatchLetterDocNo || '-')}</div>
         <button type="button" onclick='openOfficialLetterPreview("DISPATCH", [${d.studentId}], "${escapedComp}")'
           style="margin-top:4px; background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; padding:4px 9px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">
           📄 พิมพ์หนังสือส่งตัว (PDF)
@@ -7026,7 +7068,7 @@ window.renderDocumentQueueTable = function() {
           <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
             <span class="material-icons" style="font-size:20px; color:#64748B; transition:transform .15s; transform:rotate(${isOpen ? 90 : 0}deg);">chevron_right</span>
             <div style="min-width:0;">
-              <div style="font-weight:800; color:${g.isNone ? '#64748B' : '#1E1B4B'}; font-size:14px;">${g.isNone ? '' : '🏢 '}${escapeHtmlText(g.name)}${g.isNone ? '' : ` <span title="จังหวัดของสาขานี้ — บริษัทเดียวกันคนละจังหวัดแยกกลุ่มและแยกฉบับหนังสือ" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; background:${g.provinceKey ? '#F0FDF4' : '#F8FAFC'}; color:${g.provinceKey ? '#166534' : '#94A3B8'}; border:1px solid ${g.provinceKey ? '#BBF7D0' : '#E2E8F0'}; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; vertical-align:1px;"><span class="material-icons" style="font-size:13px;">place</span>${escapeHtmlText(g.province || 'ไม่ระบุจังหวัด')}</span>`}</div>
+              <div style="font-weight:800; color:${g.isNone ? '#64748B' : '#1E1B4B'}; font-size:14px;">${g.isNone ? '' : '🏢 '}${escapeHtmlText(g.name)}${advisoryChipHtml(g)}${g.isNone ? '' : ` <span title="จังหวัดของสาขานี้ — บริษัทเดียวกันคนละจังหวัดแยกกลุ่มและแยกฉบับหนังสือ" style="display:inline-flex; align-items:center; gap:2px; margin-left:4px; background:${g.provinceKey ? '#F0FDF4' : '#F8FAFC'}; color:${g.provinceKey ? '#166534' : '#94A3B8'}; border:1px solid ${g.provinceKey ? '#BBF7D0' : '#E2E8F0'}; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; vertical-align:1px;"><span class="material-icons" style="font-size:13px;">place</span>${escapeHtmlText(g.province || 'ไม่ระบุจังหวัด')}</span>`}</div>
               <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
                 <span style="background:#EEF2FF; color:#4338CA; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">${g.items.length} คน</span>
                 ${!g.isNone && g.items.some(d => !d.inMasterData) ? `
@@ -7074,23 +7116,24 @@ window.renderDocumentQueueTable = function() {
 };
 
 window.issueSingleRequestLetter = async function(studentId, companyName) {
-  const interviewDate = document.getElementById(`interview-date-${studentId}`)?.value || '2026-02-15';
-  await window.issueGroupRequestLetter([studentId], companyName, interviewDate);
+  await window.issueGroupRequestLetter([studentId], companyName);
 };
 
-window.issueGroupRequestLetter = async function(studentIds, companyName, interviewDate) {
+window.issueGroupRequestLetter = async function(studentIds, companyName) {
   const postRequestLetter = async (body) => {
     try {
       const res = await fetch('/api/admin/super-admin/documents/issue-request-letter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentIds, companyName, interviewDate: interviewDate || '2026-02-15', ...body }),
+        body: JSON.stringify({ studentIds, companyName, ...body }),
       });
       const data = await res.json();
       if (data.success) {
         alert('✅ ' + data.message);
         await window.loadSuperAdminOverview();
         window.openOfficialLetterPreview('REQUEST', studentIds, companyName, data.batchId);
+      } else if (data.duplicateNo) {
+        if (confirm(`${data.message}\n\nยืนยันใช้เลขนี้ซ้ำ?`)) await postRequestLetter({ ...body, allowDuplicateNo: true });
       } else {
         alert('เกิดข้อผิดพลาด: ' + (data.message || 'ไม่สามารถออกหนังสือได้'));
       }
@@ -7105,8 +7148,7 @@ window.issueGroupRequestLetter = async function(studentIds, companyName, intervi
     await postRequestLetter({ appendToBatchId: appendBatch.batchId });
     return;
   }
-  const defaultPrefix = superAdminData.academicConfig?.defaultDocPrefix || 'อว 7316/';
-  const suggestedNo = `${defaultPrefix}ว ${Math.floor(100 + Math.random() * 899)}`;
+  const suggestedNo = superAdminData.suggestedLetterNo?.docNo || '';
   // ฉบับที่ยกเลิกไปของนิสิตกลุ่มนี้ (ถ้ามี) — ให้เห็นเลขเดิมก่อนออกฉบับใหม่ (ใช้เลขเดิมซ้ำได้)
   const cancelledNos = Array.from(new Set(studentIds
     .map(id => latestCancelledBatchOf(id)?.docNo)
@@ -7141,11 +7183,15 @@ function appendBatchConfirmText(kind, companyName, info, addNames) {
 
 window.recordCompanyResponseAction = async function(studentId, responseStatus) {
   const targetDoc = (superAdminData.documentQueue || []).find(d => d.studentId === studentId);
+  // ยืนยันไม่ตรงกับที่อาจารย์ประจำวิชาบันทึก → ถามก่อน (SCRUM-194)
+  const course = targetDoc?.companyResponseStatus === 'ADVISOR_APPROVED' ? targetDoc.courseAcceptance : null;
+  if (course && course.result !== responseStatus &&
+    !confirm(`${course.text} โดย ${course.by}\n\nคุณกำลังยืนยันเป็น "${responseStatus === 'REJECTED' ? 'ไม่รับ' : 'รับเข้าฝึกงาน'}" ซึ่งไม่ตรงกัน ดำเนินการต่อ?`)) return;
   if (responseStatus === 'REJECTED') {
     const ocrRejectReason = targetDoc?.companyResponseOcr?.extracted?.rejectReasonText || '';
     const defaultReason = ocrRejectReason
       ? `เนื่องจาก: ${ocrRejectReason}`
-      : 'สถานประกอบการแจ้งเต็มอัตรา / ไม่ผ่านการคัดเลือก';
+      : course?.note || 'สถานประกอบการแจ้งเต็มอัตรา / ไม่ผ่านการคัดเลือก';
     const reason = prompt(
       'ระบุสาเหตุที่สถานประกอบการปฏิเสธ (ระบบจะเก็บประวัติบริษัทนี้ไว้ใน Archive และปลดล็อกให้นิสิตยื่น Checklist บริษัทแห่งใหม่ได้ทันที):',
       defaultReason
@@ -7225,8 +7271,7 @@ window.issueGroupDispatchLetter = async function(studentIds, companyName) {
       return;
     }
   }
-  const defaultPrefix = superAdminData.academicConfig?.defaultDocPrefix || 'อว 7316/';
-  const suggestedNo = `${defaultPrefix}ว ${Math.floor(500 + Math.random() * 499)}`;
+  const suggestedNo = superAdminData.suggestedLetterNo?.docNo || '';
   const docNo = prompt(
     `ระบุเลขที่หนังสือส่งตัวนิสิตเข้าฝึกงาน สำหรับ "${companyName}" (${studentIds.length} คน ที่บริษัทตอบรับแล้ว):`,
     suggestedNo
@@ -7234,12 +7279,16 @@ window.issueGroupDispatchLetter = async function(studentIds, companyName) {
   if (!docNo) return;
 
   try {
-    const res = await fetch('/api/admin/super-admin/documents/issue-dispatch-letter', {
+    const send = async (allowDuplicateNo = false) => (await fetch('/api/admin/super-admin/documents/issue-dispatch-letter', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentIds, docNo, companyName }),
-    });
-    const data = await res.json();
+      body: JSON.stringify({ studentIds, docNo, companyName, allowDuplicateNo }),
+    })).json();
+    let data = await send();
+    if (data.duplicateNo) {
+      if (!confirm(`${data.message}\n\nยืนยันใช้เลขนี้ซ้ำ?`)) return;
+      data = await send(true);
+    }
     if (data.success) {
       alert('🎉 ' + data.message);
       await window.loadSuperAdminOverview();

@@ -36,16 +36,23 @@ import { checklistChangeBlockReason } from "../utils/letterBatches";
 import type { MasterCompanyRecord, SuperAdminState } from "../utils/superAdminStore";
 import {
   buildCompanyReviewItems,
+  canMergeIntoBranch,
   cleanCompanyName,
   editableRows,
-  isNameStillUsed,
+  isBranchStillUsed,
+  isNewBranchItem,
   mergeTargetCompanies,
+  otherBranchProvinces,
+  toReviewStudent,
   undoBlockReason,
   validateConfirmName,
 } from "../utils/companyReview";
 import type { CompanyReviewItem } from "../utils/companyReview";
-import { undoCompanyMerge } from "../utils/companyMergeDb";
+import { allUsedCompanyBranches, undoCompanyMerge } from "../utils/companyMergeDb";
+import { normProvince } from "../utils/companyBranch";
 import { findMajor } from "../utils/majors";
+import { pendingCourseAcceptance } from "../utils/courseAcceptance";
+import { bestInterviewView, interviewText } from "../utils/interviewStatus";
 import { advisorSummaryMajorCodes } from "../utils/companySummary";
 import { companySummaryFiltersFromQuery, loadCompanySummary } from "../utils/companySummaryDb";
 import { notifyStaffUsers, notifyStudents } from "../utils/notifications";
@@ -59,7 +66,7 @@ import {
   trainingHoursText,
   hoursSummaryOf,
 } from "../utils/trainingHours";
-import { chosenCompanyId, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
+import { chosenCompanyId, companyInfoFor, companyInfoFromPlacement, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
 import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
 const router = express.Router();
@@ -84,21 +91,6 @@ function getStudentChecklistStatus(s: any) {
   } else {
     return { key: "pending", label: "รอผล", status: "PENDING" };
   }
-}
-
-// สถานะการยื่น/สัมภาษณ์ที่ "ไปไกลสุด" ของนิสิต (นิสิตตั้งเองที่หน้าสถานะการยื่น · ลำดับเดียวกับ export ด้านล่าง)
-// ผ่าน > สัมภาษณ์แล้ว รอผล > ยื่นแล้ว รอสัมภาษณ์ > ไม่ผ่าน ยื่นเพิ่มแล้ว > ยังไม่ได้ยื่น
-const INTERVIEW_STATUS_ORDER = [
-  ["INTERVIEW_PASSED", "สัมภาษณ์ผ่านแล้ว"],
-  ["INTERVIEWED_PENDING", "สัมภาษณ์แล้ว รอผล"],
-  ["SUBMITTED_WAITING", "ยื่นแล้ว รอสัมภาษณ์"],
-  ["INTERVIEW_FAILED_REAPPLIED", "สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว"],
-] as const;
-
-function studentInterviewStatus(companies: any[] | undefined): { code: string; label: string } {
-  const statuses = new Set((companies || []).map((c: any) => c?.submission?.status).filter(Boolean));
-  const hit = INTERVIEW_STATUS_ORDER.find(([code]) => statuses.has(code));
-  return hit ? { code: hit[0], label: hit[1] } : { code: "NOT_SUBMITTED", label: "ยังไม่ได้ยื่น" };
 }
 
 // Helper function: จัดกลุ่ม Readiness Status ของนิสิต
@@ -264,15 +256,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     const pendingCompanyCount = isSupervisorMode
       ? 0
       : buildCompanyReviewItems(
-          students.map((s) => ({
-            id: s.id,
-            studentCode: s.studentCode,
-            nameTh: s.nameTh,
-            companies: (s.companies || []).map((c) => ({ id: c.id, name: c.name, checklistStatus: String(c.checklistStatus) })),
-            placement: s.placement
-              ? { id: s.placement.id, companyNameTh: s.placement.companyNameTh, status: String(s.placement.status) }
-              : null,
-          })),
+          students.map((s) => toReviewStudent(s, summaryState.companyInfoById)),
           summaryState.companyMasterData,
           summaryState.docWorkflowMap,
           summaryState.dismissedCompanyNames || []
@@ -414,7 +398,7 @@ router.get("/students", async (req: Request, res: Response) => {
         classYear: studentClassYear(s.studentCode, academicTerm.year),
         classYearLabel: classYearLabel(studentClassYear(s.studentCode, academicTerm.year), academicTerm),
         phase: phaseOfStudent(s, state.docWorkflowMap[String(s.id)], windowStarts),
-        interviewStatus: studentInterviewStatus(s.companies), // ป้ายสถานะการยื่น/สัมภาษณ์ในคอลัมน์ที่ฝึกงาน
+        interviewStatus: bestInterviewView(s.companies, state.docWorkflowMap[String(s.id)]), // ป้ายสถานะสัมภาษณ์ + วันนัด ในคอลัมน์ที่ฝึกงาน (SCRUM-195)
         coopProgress: coopProgress(s.coopApplications), // สถานะสหกิจแบบสั้น (คอลัมน์สถานะ) — null = ไม่ใช่สหกิจ
         // ขั้นเอกสารหลัง Checklist (ฝึกงาน + สหกิจ): ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว — null = ยังไม่ถึงขั้นเอกสาร
         dispatchStage: studentDispatchStage(
@@ -1307,10 +1291,11 @@ async function loadOwnCompanyReview(advisorStaffId: number, state: SuperAdminSta
       id: true,
       studentCode: true,
       nameTh: true,
-      companies: { select: { id: true, name: true, checklistStatus: true } },
+      companies: { select: { id: true, name: true, checklistStatus: true, programType: true } },
       placement: {
         select: {
           id: true,
+          companyId: true,
           companyNameTh: true,
           status: true,
           province: true,
@@ -1324,15 +1309,7 @@ async function loadOwnCompanyReview(advisorStaffId: number, state: SuperAdminSta
     },
   });
   const items = buildCompanyReviewItems(
-    students.map((s) => ({
-      id: s.id,
-      studentCode: s.studentCode,
-      nameTh: s.nameTh,
-      companies: s.companies.map((c) => ({ id: c.id, name: c.name, checklistStatus: String(c.checklistStatus) })),
-      placement: s.placement
-        ? { id: s.placement.id, companyNameTh: s.placement.companyNameTh, status: String(s.placement.status) }
-        : null,
-    })),
+    students.map((s) => toReviewStudent(s, state.companyInfoById)),
     state.companyMasterData,
     state.docWorkflowMap,
     state.dismissedCompanyNames || []
@@ -1340,20 +1317,27 @@ async function loadOwnCompanyReview(advisorStaffId: number, state: SuperAdminSta
   return { items, students };
 }
 
-/** ชื่อบริษัททุกแถวในระบบ (Checklist + ที่ฝึกงาน) — ใช้ตัดสินว่ายังมีนิสิตคนอื่นใช้ชื่อเดิมอยู่ไหม */
-async function allUsedCompanyNames(): Promise<string[]> {
-  const [companies, placements] = await Promise.all([
-    prisma.company.findMany({ select: { name: true } }),
-    prisma.internshipPlacement.findMany({ select: { companyNameTh: true } }),
-  ]);
-  return [...companies.map((c) => c.name), ...placements.map((p) => p.companyNameTh || "")];
-}
-
-function reviewItemPayload(item: CompanyReviewItem) {
+function reviewItemPayload(item: CompanyReviewItem, state: SuperAdminState) {
+  const master = state.companyMasterData;
+  const province = item.province || item.pending?.province || "";
+  // แจ้งนิสิตให้แก้จังหวัดนี้ไปแล้ว (ยังไม่แก้)
+  const askedAt = item.students
+    .flatMap((r) => r.companyIds)
+    .map((id) => state.companyInfoEditUnlocks?.[String(id)])
+    .filter((u) => u?.wrongProvince && normProvince(u.wrongProvince) === normProvince(item.province))
+    .map((u) => u!.unlockedAt)
+    .sort()
+    .pop();
   return {
     key: item.key,
     name: item.name,
-    province: item.pending?.province || "",
+    province,
+    provinceKey: normProvince(item.province),
+    // ชื่อนี้มีในฐานข้อมูลกลางแล้วที่จังหวัดอื่น = รายการนี้เป็นสาขาใหม่
+    otherBranches: otherBranchProvinces(master, item.name, item.province),
+    // บริษัทเดิมแต่จังหวัดใหม่ → หน้าเว็บมีแค่ "ยืนยันสาขานี้" / "จังหวัดผิด ให้นิสิตแก้" (SCRUM-193)
+    isBranch: isNewBranchItem(item, master),
+    provinceFixAskedAt: askedAt || null,
     address: item.pending?.address || "",
     submittedByStudentName: item.pending?.submittedByStudentName || "",
     students: item.students,
@@ -1382,12 +1366,13 @@ router.get("/company-review", async (req: Request, res: Response) => {
       }));
     res.json({
       success: true,
-      items: items.map(reviewItemPayload),
+      items: items.map((i) => reviewItemPayload(i, state)),
       targets: mergeTargetCompanies(state.companyMasterData).map((c) => ({
         id: c.id,
         nameTh: c.nameTh,
         nameEn: c.nameEn && c.nameEn !== "-" ? c.nameEn : "",
         province: c.province && c.province !== "-" ? c.province : "",
+        provinceKey: normProvince(c.province),
       })),
       logs,
     });
@@ -1410,9 +1395,12 @@ router.post("/company-review/confirm", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้ในรายการรอตรวจของนิสิตในที่ปรึกษา (อาจถูกตรวจไปแล้ว)" });
     }
 
-    const error = validateConfirmName(req.body?.nameTh, item.key, state.companyMasterData);
+    // บริษัทเดิมแต่จังหวัดใหม่: ยืนยันแค่สาขา ใช้ชื่อเดิม (SCRUM-193)
+    const isBranch = isNewBranchItem(item, state.companyMasterData);
+    const nameInput = isBranch ? item.name : req.body?.nameTh;
+    const error = validateConfirmName(nameInput, item, state.companyMasterData);
     if (error) return res.status(400).json({ success: false, message: error });
-    const finalName = cleanCompanyName(req.body.nameTh);
+    const finalName = isBranch ? item.name : cleanCompanyName(nameInput);
     const renamed = finalName !== item.name;
     const rows = editableRows(item);
 
@@ -1427,22 +1415,33 @@ router.post("/company-review/confirm", async (req: Request, res: Response) => {
       verifiedByRole: "ADVISOR" as const,
       verifiedByName: req.staff?.name || "อาจารย์ที่ปรึกษา",
     };
-    const oldNameStillUsed = renamed && isNameStillUsed(item.name, await allUsedCompanyNames());
+    const branch = { name: item.name, province: item.province || item.pending?.province };
+    const oldNameStillUsed = renamed && isBranchStillUsed(branch, await allUsedCompanyBranches(state));
     const pending = item.pending ? state.companyMasterData.find((c) => c.id === item.pending!.id) : undefined;
 
     if (pending && !oldNameStillUsed) {
       // แปลงรายการรอตรวจเป็นบริษัทที่ยืนยันแล้ว
       pending.nameTh = finalName;
       pending.status = "VERIFIED";
+      // รายการรอตรวจที่ยังไม่มีจังหวัด → ใช้จังหวัดที่นิสิตกรอก (ไม่งั้นจะไปตรงกับทุกจังหวัดของชื่อนี้)
+      if (item.province && !normProvince(pending.province)) pending.province = item.province;
       Object.assign(pending, verifiedBy);
     } else {
       // ไม่มีรายการรอตรวจ หรือยังมีนิสิตคนอื่นใช้ชื่อเดิม (เก็บรายการรอตรวจไว้ให้อาจารย์ของนิสิตคนนั้นยุบรวมต่อ) → สร้างรายการใหม่
-      const plc = students.find((s) => rows.studentIds.includes(s.id) && s.placement)?.placement;
+      const owner = students.find((s) => rows.studentIds.includes(s.id)) || students.find((s) => item.students.some((r) => r.studentId === s.id));
+      const ownerRow = item.students.find((r) => r.studentId === owner?.id);
+      const ownerCompany = owner?.companies.find((c) => ownerRow?.companyIds.includes(c.id));
+      // ข้อมูลของบริษัทนี้เอง (นิสิตมีได้หลายบริษัท — Placement อาจเป็นของบริษัทอื่น)
+      const plc = ownerCompany
+        ? companyInfoFor(state.companyInfoById, ownerCompany, owner?.placement)
+        : owner?.placement
+          ? companyInfoFromPlacement(owner.placement)
+          : null;
       state.companyMasterData.unshift({
         id: `COMP-ADV-${Date.now().toString(36)}`,
         nameTh: finalName,
         nameEn: pending?.nameEn || "-",
-        province: pending?.province || plc?.province || "รอระบุจังหวัด",
+        province: item.province || pending?.province || plc?.province || "รอระบุจังหวัด",
         address: pending?.address || plc?.companyAddress || "รอตรวจสอบที่อยู่จากนิสิต",
         hrContactName: pending?.hrContactName || plc?.contactPersonName || "-",
         hrPhone: pending?.hrPhone || plc?.companyPhone1 || "-",
@@ -1453,18 +1452,71 @@ router.post("/company-review/confirm", async (req: Request, res: Response) => {
         ...verifiedBy,
       });
     }
+    // ยืนยันแล้ว → เลิกคำขอ "แก้จังหวัด" ที่ค้างอยู่ของรายการนี้
+    for (const id of item.students.flatMap((r) => r.companyIds)) {
+      if (state.companyInfoEditUnlocks?.[String(id)]?.wrongProvince) delete state.companyInfoEditUnlocks[String(id)];
+    }
     saveSuperAdminState(state);
 
     const skipped = item.students.length - rows.studentIds.length;
     res.json({
       success: true,
-      message:
-        `ยืนยัน "${finalName}" เข้าฐานข้อมูลบริษัทกลางแล้ว` +
+      message: isBranch
+        ? `ยืนยันสาขา "${finalName}" (${item.province}) แล้ว — เจ้าหน้าที่ไม่ต้องตรวจซ้ำ`
+        : `ยืนยัน "${finalName}" เข้าฐานข้อมูลบริษัทกลางแล้ว` +
         (renamed && skipped > 0 ? ` (ไม่ได้เปลี่ยนชื่อของนิสิต ${skipped} คนที่ออกหนังสือแล้ว)` : ""),
     });
   } catch (err) {
     console.error("POST /api/advisor/company-review/confirm error:", err);
     res.status(500).json({ success: false, message: "ยืนยันบริษัทไม่สำเร็จ" });
+  }
+});
+
+// บริษัทเดิมแต่จังหวัดผิด → เปิดให้นิสิตแก้จังหวัด + แจ้งเตือน (SCRUM-193) — สถานะ Checklist ไม่เปลี่ยน
+router.post("/company-review/wrong-province", async (req: Request, res: Response) => {
+  try {
+    if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
+    const key = String(req.body?.key || "");
+    const state = loadSuperAdminState();
+    const { items } = await loadOwnCompanyReview(req.staff!.id, state);
+    const item = items.find((i) => i.key === key);
+    if (!item) {
+      return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้ในรายการรอตรวจของนิสิตในที่ปรึกษา (อาจถูกตรวจไปแล้ว)" });
+    }
+    if (!isNewBranchItem(item, state.companyMasterData)) {
+      return res.status(400).json({ success: false, message: "ใช้ได้เฉพาะบริษัทเดิมที่เปลี่ยนจังหวัด" });
+    }
+    const rows = item.students.filter((r) => !r.letterIssued && r.companyIds.length > 0);
+    if (rows.length === 0) {
+      return res.status(400).json({ success: false, message: "ออกหนังสือขอความอนุเคราะห์แล้ว นิสิตแก้จังหวัดเองไม่ได้ — ติดต่อเจ้าหน้าที่" });
+    }
+    const now = new Date().toISOString();
+    state.companyInfoEditUnlocks = state.companyInfoEditUnlocks || {};
+    for (const r of rows) {
+      for (const companyId of r.companyIds) {
+        state.companyInfoEditUnlocks[String(companyId)] = {
+          companyId,
+          studentId: r.studentId,
+          unlockedBy: req.staff?.name || req.session.user?.username || "",
+          unlockedAt: now,
+          wrongProvince: item.province,
+        };
+      }
+    }
+    saveSuperAdminState(state);
+    await notifyStudents(rows.map((r) => r.studentId), {
+      type: "COMPANY_PROVINCE_FIX_REQUESTED",
+      category: "account",
+      title: `ตรวจสอบจังหวัดของบริษัท ${item.name}`,
+      message: `อาจารย์ที่ปรึกษาแจ้งว่าจังหวัด "${item.province}" ไม่ถูกต้อง กรุณาแก้จังหวัดในข้อมูลบริษัท (สถานะ Checklist ไม่เปลี่ยน)`,
+      link: rows.length === 1 ? `/checklist?companyId=${rows[0].companyIds[0]}` : "/checklist",
+      entityType: "Company",
+      entityId: rows[0].companyIds[0],
+    });
+    res.json({ success: true, message: `แจ้งนิสิต ${rows.length} คนให้แก้จังหวัดของ "${item.name}" แล้ว` });
+  } catch (err) {
+    console.error("POST /api/advisor/company-review/wrong-province error:", err);
+    res.status(500).json({ success: false, message: "แจ้งนิสิตไม่สำเร็จ" });
   }
 });
 
@@ -1481,8 +1533,17 @@ router.post("/company-review/merge", async (req: Request, res: Response) => {
     if (!item) {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้ในรายการรอตรวจของนิสิตในที่ปรึกษา (อาจถูกตรวจไปแล้ว)" });
     }
+    if (isNewBranchItem(item, state.companyMasterData)) {
+      return res.status(400).json({ success: false, message: `"${item.name}" เป็นบริษัทเดิมแต่จังหวัดใหม่ — ยืนยันสาขา หรือให้นิสิตแก้จังหวัด (ยุบรวมไม่ได้)` });
+    }
     const target = mergeTargetCompanies(state.companyMasterData).find((c) => c.id === targetId);
     if (!target) return res.status(400).json({ success: false, message: "กรุณาเลือกบริษัทปลายทางจากฐานข้อมูลกลาง" });
+    if (!canMergeIntoBranch(item.province, target.province)) {
+      return res.status(400).json({
+        success: false,
+        message: `"${target.nameTh}" ในฐานข้อมูลกลางอยู่ที่${target.province} แต่นิสิตกรอก${item.province} — ถ้าเป็นคนละสาขา ให้แก้ชื่อให้ตรงแล้วกด "ยืนยันชื่อ" แทน`,
+      });
+    }
 
     const rows = editableRows(item);
     if (rows.studentIds.length === 0) {
@@ -1493,7 +1554,8 @@ router.post("/company-review/merge", async (req: Request, res: Response) => {
 
     // ลบรายการรอตรวจเมื่อไม่มีใครใช้ชื่อเดิมแล้ว (เก็บสำเนาไว้ใน log เพื่อย้อนกลับ)
     let removedPending: MasterCompanyRecord | null = null;
-    if (item.pending && !isNameStillUsed(item.name, await allUsedCompanyNames())) {
+    const branch = { name: item.name, province: item.province || item.pending?.province };
+    if (item.pending && !isBranchStillUsed(branch, await allUsedCompanyBranches(state))) {
       removedPending = state.companyMasterData.find((c) => c.id === item.pending!.id) || null;
       state.companyMasterData = state.companyMasterData.filter((c) => c.id !== item.pending!.id);
     }
@@ -1727,6 +1789,7 @@ router.get("/export", async (req: Request, res: Response) => {
       orderBy: { studentCode: "asc" },
     });
 
+    const exportWf = loadSuperAdminState().docWorkflowMap;
     let exportData = students.map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
       const hoursSum = sumTrainingHours(s.trainingRecords);
@@ -1753,20 +1816,8 @@ router.get("/export", async (req: Request, res: Response) => {
         else checklistStatus = "รอผล";
       }
 
-      // 8. ผลการสมัคร/สัมภาษณ์
-      const submissions = companies.map((c) => c.submission).filter(Boolean);
-      let interviewStatus = "ยังไม่ได้ยื่น";
-      if (submissions.some((sub) => sub?.status === "INTERVIEW_PASSED")) {
-        interviewStatus = "สัมภาษณ์ผ่านแล้ว";
-      } else if (submissions.some((sub) => sub?.status === "INTERVIEWED_PENDING")) {
-        interviewStatus = "สัมภาษณ์แล้ว รอผล";
-      } else if (submissions.some((sub) => sub?.status === "SUBMITTED_WAITING")) {
-        interviewStatus = "ยื่นแล้ว รอสัมภาษณ์";
-      } else if (submissions.some((sub) => sub?.status === "INTERVIEW_FAILED_REAPPLIED")) {
-        interviewStatus = "สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว";
-      } else {
-        interviewStatus = "ยังไม่ได้ยื่น";
-      }
+      // 8. ผลการสมัคร/สัมภาษณ์ (4 สถานะ · SCRUM-195)
+      const interviewStatus = interviewText(bestInterviewView(companies, exportWf[String(s.id)]));
 
       // ข้อมูล Placement และบริษัท
       const p = s.placement;
@@ -2036,6 +2087,10 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
     const wf = state.docWorkflowMap[wfKey];
     if (!wf || !wf.companyResponseFileUrl) {
       return res.status(400).json({ success: false, message: "ไม่พบไฟล์แบบตอบรับของนิสิต" });
+    }
+    // อาจารย์ประจำวิชาบันทึกผลให้แล้ว → ที่ปรึกษาไม่ต้องตรวจซ้ำ (SCRUM-194)
+    if (pendingCourseAcceptance(wf)) {
+      return res.status(400).json({ success: false, message: "อาจารย์ประจำวิชาบันทึกผลจากบริษัทแล้ว ไม่ต้องตรวจซ้ำ — รอเจ้าหน้าที่ยืนยัน" });
     }
     // เปลี่ยนผลได้จนกว่าเจ้าหน้าที่จะยืนยัน (CR-044 · src/utils/reviewQueue.ts)
     const reviewBlock = acceptanceReviewBlockReason(wf.companyResponseStatus, status === "APPROVED" ? "APPROVED" : "REJECTED");

@@ -39,6 +39,7 @@ export const NOTIFICATION_SIDE_NAV: Record<string, SideNav> = {
     items: [
       ["grid_view", "ภาพรวม & รายชื่อนิสิต", CRS],
       ["pending_actions", "ชั่วโมงอบรมรออนุมัติ", `${CRS}?ws=training`],
+      ["assignment_turned_in", "ผลตอบรับจากบริษัท", `${CRS}?ws=acceptance`],
       ["business", "ฐานข้อมูลบริษัท", `${CRS}?ws=companies`],
       ["leaderboard", "สรุปรายบริษัท", `${CRS}?ws=companysummary`],
     ],

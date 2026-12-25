@@ -94,6 +94,7 @@ model Student {
   placement       InternshipPlacement?
   coopApplications CoopApplication[] // ใบสมัครสหกิจศึกษา
   curriculumChecks CurriculumCheck[] // ผลตรวจสอบโครงสร้างหลักสูตร (UP23) รายรอบออกฝึก — SCRUM-159
+  staffFillLogs   StaffFillLog[] // เจ้าหน้าที่กรอกแทนนิสิต (SCRUM-189)
 
   // รอบออกฝึกที่นิสิตเลือก (เช่น 2/2568, 3/2569 Summer, 1/2570)
   internshipWindowId Int?
@@ -417,10 +418,10 @@ model CompanyChecklistAnswer {
 // ยืนยัน label แล้วจาก dropdown จริงใน status_all.html
 enum SubmissionStatus {
   NOT_SUBMITTED             // ยังไม่ได้ยื่น
-  SUBMITTED_WAITING         // ยื่นแล้ว รอสัมภาษณ์
-  INTERVIEWED_PENDING       // สัมภาษณ์แล้ว รอผล
-  INTERVIEW_PASSED          // สัมภาษณ์ผ่านแล้ว
-  INTERVIEW_FAILED_REAPPLIED // สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว
+  SUBMITTED_WAITING         // ยังไม่มีผล: ไม่มี interviewAt = รอนัดสัมภาษณ์ · มี = รอสัมภาษณ์
+  INTERVIEWED_PENDING       // (ข้อมูลเดิม) สัมภาษณ์แล้ว รอผล — ไม่ให้เลือกแล้ว (SCRUM-195)
+  INTERVIEW_PASSED          // ผ่าน
+  INTERVIEW_FAILED_REAPPLIED // ไม่ผ่าน
 }
 
 model CompanySubmission {
@@ -428,8 +429,10 @@ model CompanySubmission {
   companyId Int              @unique
   company   Company          @relation(fields: [companyId], references: [id])
 
-  status    SubmissionStatus @default(NOT_SUBMITTED)
-  updatedAt DateTime         @updatedAt
+  status      SubmissionStatus @default(NOT_SUBMITTED)
+  /// วันเวลานัดสัมภาษณ์ (SCRUM-195) — ว่าง = ยังไม่ได้วัน "รอนัดสัมภาษณ์" · สถานะที่แสดงคำนวณที่ src/utils/interviewStatus.ts
+  interviewAt DateTime?
+  updatedAt   DateTime         @updatedAt
 }
 
 // =====================================================================
@@ -629,4 +632,35 @@ model FacultyFile {
   fileName   String
   uploadedBy String?
   uploadedAt DateTime @default(now())
+}
+
+// บริษัทที่ควรพิจารณาก่อนส่งนิสิต (SCRUM-142 · CR-083 · BR-65) — เจ้าหน้าที่ใส่เอง อาจารย์เปิดดูได้ นิสิตไม่เห็น
+// เก็บในฐานข้อมูลเท่านั้น ห้ามย้ายไปเก็บในไฟล์ data/ หรือใส่รายชื่อจริงในโค้ด/เอกสาร (repo เป็นสาธารณะ)
+model CompanyAdvisory {
+  id        Int      @id @default(autoincrement())
+  name      String
+  nameKey   String   // ชื่อสำหรับเทียบ (advisoryKey ใน src/utils/companyAdvisory.ts)
+  province  String   @default("") // จังหวัดของสาขา · ว่าง = ทุกสาขาของบริษัทนี้
+  reason    String   // เหตุผล — ข้อเท็จจริงสั้น ๆ ไม่ใส่ชื่อบุคคล
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([nameKey, province])
+}
+
+// ประวัติเจ้าหน้าที่กรอกแทนนิสิตที่เลยกำหนด (SCRUM-189 · CR-077 · BR-22.1) — บันทึกอย่างเดียว ไม่แก้ ไม่ลบ
+model StaffFillLog {
+  id            Int      @id @default(autoincrement())
+  studentId     Int
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  action        String   // CHECKLIST | ACCEPTANCE (src/utils/staffFill.ts)
+  detail        String   // ชื่อบริษัท / ชื่อไฟล์
+  companyId     Int?
+  effectiveDate DateTime @db.Date // วันที่นิสิตมายื่นจริง (ย้อนหลังได้)
+  reason        String
+  filledBy      String
+  createdAt     DateTime @default(now())
+
+  @@index([studentId, createdAt])
 }

@@ -32,6 +32,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/acceptance_review.js",
   "../components/student_overview.js",
   "../components/company_summary.js",
+  "../components/company_advisory.js",
   "../api/advisor_review_queue.js",
   "../api/advisor_up23.js",
   "../api/advisor_dashboard.js"
@@ -327,17 +328,22 @@ ${trainingRulesDataScript()}
       <!-- บริษัทใหม่รอตรวจ (CR-042) — ยืนยันชื่อ (แก้ตัวสะกดได้) / ยุบรวม / ย้อนกลับ · แก้ข้อมูลในฐานข้อมูลกลางไม่ได้ -->
       <div id="advisor-workspace-companies" style="display:none;">
         <section class="card" style="margin-bottom:20px;">
-          <div class="card-header" style="display:flex; align-items:center; gap:10px;">
+          <div class="card-header" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span class="material-icons header-icon">domain_add</span>
-            <div>
+            <div style="flex:1 1 260px; min-width:0;">
               <h2 class="card-title" style="margin:0;">บริษัทใหม่รอตรวจ</h2>
               <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">บริษัทที่นิสิตในที่ปรึกษาพิมพ์เพิ่มเอง และยังไม่อยู่ในฐานข้อมูลบริษัทกลาง</p>
             </div>
+            <!-- เปิดดูเองก่อนยืนยันบริษัท ระบบไม่เตือน (SCRUM-142 · ประชุม 24 ธ.ค. 2569) -->
+            <button type="button" onclick="window.openCompanyAdvisories()" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
+              <span class="material-icons" style="font-size:16px;" aria-hidden="true">fact_check</span> ดูบริษัทที่ควรพิจารณา
+            </button>
           </div>
           <div class="card-body" style="padding:18px 24px !important;">
             <div class="adv-co-note">
-              ยืนยันชื่อบริษัท (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้วในฐานข้อมูลกลาง ·
-              ที่อยู่ ผู้ติดต่อ และสถานะบริษัทแก้ได้เฉพาะเจ้าหน้าที่ · นิสิตที่ออกหนังสือขอความอนุเคราะห์แล้วจะไม่ถูกเปลี่ยนชื่อบริษัท
+              บริษัทใหม่: ยืนยันชื่อ (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้ว ·
+              บริษัทเดิมแต่จังหวัดใหม่: ยืนยันสาขา หรือให้นิสิตแก้จังหวัด — ยืนยันแล้วจบ เจ้าหน้าที่ไม่ต้องตรวจซ้ำ ·
+              ที่อยู่ ผู้ติดต่อ และสถานะบริษัทแก้ได้เฉพาะเจ้าหน้าที่ · นิสิตที่ออกหนังสือขอความอนุเคราะห์แล้วจะไม่ถูกเปลี่ยนชื่อ
             </div>
             <div id="adv-co-toast" class="adv-co-toast" role="status" aria-live="polite"></div>
             <div id="adv-co-list"><div class="adv-co-empty">กำลังโหลด...</div></div>

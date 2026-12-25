@@ -556,7 +556,10 @@
       </select>
       <label for="adv-ckl-note" style="display:block; font-size:14px; font-weight:700; color:#334155; margin:10px 0 6px;">คอมเมนต์ /หมายเหตุปัญหา</label>
       <textarea id="adv-ckl-note" rows="3" placeholder="หมายเหตุ" style="width:100%; padding:10px 12px; border:1px solid #CBD5E1; border-radius:10px; background:#F8FAFC; font-family:inherit; font-size:14px; resize:vertical; box-sizing:border-box;">${esc(comp.checklistNote || '')}</textarea>
-      <div style="display:flex; justify-content:center; margin-top:12px;">
+      <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px;">
+        <button type="button" onclick="window.openCompanyAdvisories()" style="display:inline-flex; align-items:center; gap:6px; padding:9px 18px; border:1px solid #C7D2FE; border-radius:12px; background:#fff; color:#3730A3; font-family:inherit; font-size:14px; font-weight:700; cursor:pointer;">
+          <span class="material-icons" style="font-size:19px;" aria-hidden="true">fact_check</span>ดูบริษัทที่ควรพิจารณา
+        </button>
         <button type="button" id="adv-ckl-save" onclick="advQueueSaveChecklist(${comp.id})" style="display:inline-flex; align-items:center; gap:8px; padding:9px 32px; border:0; border-radius:12px; background:#00C853; color:#fff; font-family:inherit; font-size:16px; font-weight:800; cursor:pointer; box-shadow:0 4px 12px rgba(0,200,83,0.25);">
           <span class="material-icons">check_circle</span>ยืนยันและบันทึก
         </button>

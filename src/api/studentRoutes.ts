@@ -2,7 +2,13 @@ import express, { Request, Response } from "express";
 import multer from "multer";
 import path from "path";
 import { Prisma } from "@prisma/client";
-import { findMasterCompanyBranch } from "../utils/companyBranch";
+import { findMasterCompanyBranch, normProvince } from "../utils/companyBranch";
+import { settlePendingAfterProvinceChange } from "../utils/companyReview";
+import { allUsedCompanyBranches } from "../utils/companyMergeDb";
+import type { SuperAdminState } from "../utils/superAdminStore";
+import { courseAcceptanceText, pendingCourseAcceptance } from "../utils/courseAcceptance";
+import { interviewContextFor, interviewViewOf, parseInterviewChange, withInterview } from "../utils/interviewStatus";
+import { todayYmdBangkok } from "../utils/internshipWindowRules";
 import { studentTrainingDeadline } from "../utils/trainingDeadlineDb";
 import { appendProfileEdit, profileEditChanges, profileEditSummary } from "../utils/profileEditHistory";
 import prisma from "../db";
@@ -38,6 +44,8 @@ import {
   termSortKey,
   windowDisplayLabel,
 } from "../utils/internshipWindows";
+import { checklistClosedMessage, CONTACT_STAFF_TEXT, staffFillWindows, windowStatusLabel } from "../utils/staffFill";
+import { actingUserId, onBehalfOf, onBehalfSuffix, recordStaffFill } from "../utils/staffFillDb";
 import {
   batchesForStudent,
   getLetterBatch,
@@ -285,6 +293,22 @@ async function getStudentInternshipLock(student: StudentWithRelations) {
   const wf = state.docWorkflowMap?.[String(student.id)];
   const dispatched = wf ? Boolean(wf.dispatchLetterIssued) : student.placement?.status === "APPROVED";
   return getInternshipLock(student, dispatched, getRoundStateFor(student).currentTerm);
+}
+
+/** รอบที่ยื่น Checklist ได้ + ข้อความเมื่อยื่นไม่ได้ · เจ้าหน้าที่กรอกแทน = ทุกรอบที่ยังไม่จบ แม้เลยวันปิด (SCRUM-189) */
+async function submittableWindows(req: Request, student: StudentWithRelations) {
+  const raw = await getStudentWindowEligibility(student);
+  const roundState = getRoundStateFor(student);
+  const openWindows = excludeUsedWindows(onBehalfOf(req) ? staffFillWindows(raw.windows) : raw.openWindows, roundState);
+  const closedMessage = openWindows.length
+    ? ""
+    : onBehalfOf(req)
+      ? "ไม่มีรอบออกฝึกที่ยังไม่จบของสาขาและรุ่นนี้"
+      : checklistClosedMessage(excludeUsedWindows(raw.windows, roundState));
+  // รอบที่นิสิตผูกไว้ปิดแล้ว แต่ยังมีรอบอื่นเปิดอยู่ → บอกว่าถ้าจะฝึกรอบเดิมต้องติดต่อใคร
+  const assigned = excludeUsedWindows(raw.windows, roundState).find((w) => w.id === student.internshipWindowId);
+  const assignedNote = !onBehalfOf(req) && openWindows.length && assigned ? checklistClosedMessage([assigned]) : "";
+  return { ...raw, openWindows, closedMessage, lateWindowNote: assignedNote.includes(CONTACT_STAFF_TEXT) ? assignedNote : "" };
 }
 
 /** รอบออกฝึกที่เลือกได้สำหรับ "รอบที่ 2" = รอบที่เปิดอยู่และอยู่หลังรอบปัจจุบัน */
@@ -1131,6 +1155,10 @@ function toStudentAcceptanceView(wf: any, state?: any, student?: any, letterStud
     advisorAcceptanceStatus: wf.advisorAcceptanceStatus || "NONE",
     advisorAcceptanceNote: wf.advisorAcceptanceNote || "",
     advisorName: student?.advisor?.name || "อาจารย์ที่ปรึกษา",
+    // อาจารย์ประจำวิชาบันทึกผลให้ รอเจ้าหน้าที่ยืนยัน (SCRUM-194) — นิสิตไม่ต้องอัปโหลดเอง
+    courseAcceptance: pendingCourseAcceptance(wf)
+      ? { result: wf.courseAcceptance.result, text: courseAcceptanceText(wf.courseAcceptance), at: wf.courseAcceptance.at }
+      : null,
     fileName: wf.companyResponseFileName || "",
     fileUrl: wf.companyResponseFileUrl || "",
     uploadedAt: wf.companyResponseUploadedAt || "",
@@ -1283,10 +1311,13 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
   }
 });
 
+/** ตัวรับไฟล์แบบตอบรับ — ใช้ร่วมกับเจ้าหน้าที่กรอกแทน (src/api/staffFillRoutes.ts) */
+export const acceptanceUpload = upload.single("file");
+
 // 4.1 อัปโหลดแบบตอบรับจากสถานประกอบการ (ส่งต่อให้อาจารย์ที่ปรึกษาตรวจก่อน)
-router.post("/acceptance-form", upload.single("file"), async (req: Request, res: Response) => {
+export async function submitStudentAcceptance(req: Request, res: Response) {
   try {
-    const student = await prisma.student.findUnique({ where: { userId: req.session.user!.id } });
+    const student = await prisma.student.findUnique({ where: { userId: actingUserId(req) } });
     if (!student) {
       return res.status(400).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     }
@@ -1309,6 +1340,12 @@ router.post("/acceptance-form", upload.single("file"), async (req: Request, res:
         message: "เจ้าหน้าที่ยืนยันผลการตอบรับเรียบร้อยแล้ว หากต้องการแก้ไขกรุณาติดต่อเจ้าหน้าที่คณะ",
       });
     }
+    if (pendingCourseAcceptance(wf)) {
+      return res.status(400).json({
+        success: false,
+        message: "อาจารย์ประจำวิชาบันทึกผลจากบริษัทให้แล้ว ไม่ต้องอัปโหลดเอง — รอเจ้าหน้าที่ยืนยัน",
+      });
+    }
 
     const { buffer, originalname, mimetype } = req.file;
     let cleanFileName = originalname;
@@ -1328,6 +1365,7 @@ router.post("/acceptance-form", upload.single("file"), async (req: Request, res:
     latest.docWorkflowMap[wfKey] = {
       ...current,
       companyResponseStatus: "WAITING_ADVISOR_APPROVAL",
+      courseAcceptance: undefined,
       companyResponseFileName: cleanFileName,
       companyResponseFileUrl: fileUrl,
       companyResponseUploadedAt: new Date().toISOString(),
@@ -1342,28 +1380,30 @@ router.post("/acceptance-form", upload.single("file"), async (req: Request, res:
     const wasReturned = current.advisorAcceptanceStatus === "RETURNED"; // ฉบับแก้หลังอาจารย์ส่งกลับ (BR-41.1)
     await notifyAdvisorsOfStudents([student.id], (s) =>
       studentEventPayload(s, { type: "ACCEPTANCE_FORM_SUBMITTED", category: "document", priority: "HIGH", entityType: "DocWorkflow", link: "/advisor-dashboard?ws=acceptance",
-        title: wasReturned ? `${s.nameTh} ส่งแบบตอบรับฉบับแก้ไขแล้ว รอคุณตรวจ` : `${s.nameTh} ส่งแบบตอบรับจากบริษัท รอคุณอนุมัติ`,
+        title: (wasReturned ? `${s.nameTh} ส่งแบบตอบรับฉบับแก้ไขแล้ว รอคุณตรวจ` : `${s.nameTh} ส่งแบบตอบรับจากบริษัท รอคุณอนุมัติ`) + onBehalfSuffix(req),
         message: `ไฟล์ ${cleanFileName}` })
     );
 
+    const fillWarning = await recordStaffFill(req, "ACCEPTANCE", `${current.companyName || "-"} · ${cleanFileName}`);
     res.json({
       success: true,
-      message: "อัปโหลดแบบตอบรับเรียบร้อยแล้ว ระบบได้ส่งเรื่องให้อาจารย์ที่ปรึกษาตรวจสอบก่อน",
+      message: "อัปโหลดแบบตอบรับเรียบร้อยแล้ว ระบบได้ส่งเรื่องให้อาจารย์ที่ปรึกษาตรวจสอบก่อน" + fillWarning,
       acceptance: toStudentAcceptanceView(latest.docWorkflowMap[wfKey], latest, student),
     });
   } catch (err: any) {
     console.error("POST /api/student/acceptance-form error:", err);
     res.status(500).json({ success: false, message: "อัปโหลดแบบตอบรับไม่สำเร็จ: " + (err?.message || err) });
   }
-});
+}
+router.post("/acceptance-form", acceptanceUpload, submitStudentAcceptance);
 
 // ==========================================
 // 5. Checklist แม่แบบและประเมินบริษัท
 // ==========================================
-router.get("/checklist-template", async (req: Request, res: Response) => {
+export async function getStudentChecklistTemplate(req: Request, res: Response) {
   try {
     // แบบฟอร์มตามสาขาของนิสิต (ไม่มีแบบฟอร์มเฉพาะสาขา -> แบบฟอร์มกลาง) — src/utils/checklistForms.ts
-    const me = await prisma.student.findUnique({ where: { userId: req.session.user!.id }, select: { major: true } });
+    const me = await prisma.student.findUnique({ where: { userId: actingUserId(req) }, select: { major: true } });
     const formId = await getChecklistFormIdForMajor(me?.major);
     const activeVersion = formId
       ? await prisma.checklistVersion.findUnique({
@@ -1388,14 +1428,15 @@ router.get("/checklist-template", async (req: Request, res: Response) => {
     console.error("GET /api/student/checklist-template error:", err);
     res.status(500).json({ success: false, message: "ดึงแบบฟอร์ม Checklist ไม่สำเร็จ" });
   }
-});
+}
+router.get("/checklist-template", getStudentChecklistTemplate);
 
-router.get("/companies", async (req: Request, res: Response) => {
+export async function getStudentCompanies(req: Request, res: Response) {
   try {
     const state = loadSuperAdminState();
     const masterCompanies = state.companyMasterData.filter((c) => c.status !== "BLACKLIST");
 
-    const student = await getStudentByUserId(req.session.user!.id);
+    const student = await getStudentByUserId(actingUserId(req));
     if (!student) {
       return res.json({
         success: true,
@@ -1418,17 +1459,14 @@ router.get("/companies", async (req: Request, res: Response) => {
     const archivedCompanies = state.archivedApplications.filter(
       (a) => a.studentId === student.id || a.studentCode === student.studentCode
     );
-    const eligibilityRaw = await getStudentWindowEligibility(student);
-    const eligibility = {
-      ...eligibilityRaw,
-      openWindows: excludeUsedWindows(eligibilityRaw.openWindows, getRoundStateFor(student)),
-    };
+    const eligibility = await submittableWindows(req, student);
 
     const chosenId = chosenCompanyId(state.companyChoiceByStudent, student.id, companies);
     // ติดวิชาใน UP23 และที่ปรึกษายังไม่อนุญาต → ยื่นใหม่ / เลือกยื่นจริงไม่ได้ (Checklist ที่ยื่นไปแล้วยังดูและแก้ได้)
     const up23Gate = await up23ChecklistGate(student);
     const up23BlockReason = up23Gate.blocked ? up23Gate.message : "";
-    const addBlockReason = addCompanyBlockReason(state, student, companies) || up23BlockReason || null;
+    // เลยวันปิดยื่น / ยังไม่เปิดรอบ → บอกตั้งแต่เปิดหน้า ไม่ต้องกรอกจนจบแล้วค่อยรู้ (SCRUM-189)
+    const addBlockReason = addCompanyBlockReason(state, student, companies) || up23BlockReason || eligibility.closedMessage || null;
     // เลือกบริษัทฝึกงานที่ยื่นจริงได้: ยังไม่ออกหนังสือ + ไม่มีใบสมัครสหกิจค้าง (เลือกได้ทางเดียว · SCRUM-161/173)
     const activeCoopApp = await prisma.coopApplication.findFirst({
       where: { studentId: student.id, status: { notIn: COOP_FINAL_STATUSES } },
@@ -1500,6 +1538,12 @@ router.get("/companies", async (req: Request, res: Response) => {
       coopLockedCompanies,
       coopLockByCompanyId,
       // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
+      // ที่ปรึกษาแจ้งว่าจังหวัดผิด ให้นิสิตแก้ (SCRUM-193): companyId → จังหวัดที่กรอกไว้
+      wrongProvinceByCompanyId: Object.fromEntries(
+        companies
+          .map((c) => [c.id, state.companyInfoEditUnlocks?.[String(c.id)]?.wrongProvince] as const)
+          .filter(([, province]) => Boolean(province))
+      ),
       infoEditUnlockedCompanyIds: companies
         .filter((c) => state.companyInfoEditUnlocks?.[String(c.id)])
         .map((c) => c.id),
@@ -1510,10 +1554,12 @@ router.get("/companies", async (req: Request, res: Response) => {
         label: windowDisplayLabel(w),
         cohortCode: w.cohort.code,
         closeDate: w.closeDate ? w.closeDate.toISOString().slice(0, 10) : "",
+        statusLabel: windowStatusLabel(w.status),
       })),
       assignedWindowId: student.internshipWindowId || null,
       isStraggler: eligibility.isStraggler,
       canSubmitChecklist: eligibility.openWindows.length > 0,
+      lateWindowNote: activeChecklistCompanies(companies).length ? "" : eligibility.lateWindowNote,
       placement: student.placement || null,
       // ช่วงฝึกตามรอบออกฝึกที่ผูกไว้ (เจ้าหน้าที่กำหนด) — ใช้แสดง "ช่วงเวลาฝึกงาน" ในการ์ด Checklist
       windowPeriod: {
@@ -1525,7 +1571,8 @@ router.get("/companies", async (req: Request, res: Response) => {
     console.error("GET /api/student/companies error:", err);
     res.status(500).json({ success: false, message: "ดึงข้อมูลบริษัทไม่สำเร็จ" });
   }
-});
+}
+router.get("/companies", getStudentCompanies);
 
 // ย้าย Checklist บริษัทที่อาจารย์ที่ปรึกษาไม่อนุมัติ (REJECTED) เข้า Archive แบบเก็บข้อมูลครบ
 // (ตำแหน่ง/ที่อยู่/ผู้ติดต่อ/คำตอบ Checklist) แล้วลบออกจากรายการปัจจุบัน เพื่อเริ่ม Checklist บริษัทใหม่
@@ -1714,7 +1761,6 @@ function resetDocWorkflowFor(
     studentId: student.id,
     studentCode: student.studentCode,
     companyName,
-    interviewDate: "2026-02-15",
     requestLetterIssued: false,
     requestLetterDocNo: "",
     requestLetterDate: "",
@@ -1903,10 +1949,22 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
   }
 });
 
+/** นิสิตแก้จังหวัดของบริษัท → ลบ/ย้ายรายการ "รอตรวจ" ของจังหวัดเดิมที่ไม่มีใครใช้แล้ว (SCRUM-193) — true = state เปลี่ยน ผู้เรียกต้องบันทึก */
+async function settlePendingBranch(
+  state: SuperAdminState,
+  name: string,
+  from: string | null | undefined,
+  to: string | null | undefined,
+  address?: string | null
+): Promise<boolean> {
+  if (!from || !to || normProvince(from) === normProvince(to)) return false;
+  return settlePendingAfterProvinceChange(state.companyMasterData, { name, from, to, address }, await allUsedCompanyBranches(state)) !== null;
+}
+
 // บันทึกบริษัทและคำตอบ Checklist (สร้างใหม่ หรือ บันทึกชุดข้อมูล — นโยบายยื่นได้ทีละ 1 บริษัท + Archive + Master Data Auto-suggest)
-router.post("/companies", async (req: Request, res: Response) => {
+export async function createStudentCompany(req: Request, res: Response) {
   try {
-    const student = await getStudentByUserId(req.session.user!.id);
+    const student = await getStudentByUserId(actingUserId(req));
     if (!student) {
       return res.status(400).json({
         success: false,
@@ -1925,19 +1983,9 @@ router.post("/companies", async (req: Request, res: Response) => {
 
     const state = loadSuperAdminState();
     // ตรวจรอบออกฝึก (รุ่น + สาขา): ต้องมีรอบที่ปลดล็อกและอยู่ในช่วงเปิดยื่น (หรือเปิดต่อพิเศษ)
-    const eligibilityRaw = await getStudentWindowEligibility(student);
-    const eligibility = {
-      ...eligibilityRaw,
-      openWindows: excludeUsedWindows(eligibilityRaw.openWindows, getRoundStateFor(student)),
-    };
+    const eligibility = await submittableWindows(req, student);
     if (eligibility.openWindows.length === 0) {
-      const next = eligibility.windows.find((w) => w.status === "NOT_YET_OPEN");
-      return res.status(400).json({
-        success: false,
-        message: next
-          ? `รอบออกฝึก ${next.term} ของสาขาคุณยังไม่ถึงวันเปิดยื่น (เปิด ${next.openDate?.toISOString().slice(0, 10)})`
-          : "สาขาของคุณยังไม่เปิดรอบยื่นขอฝึกงาน (รอปลดล็อกจากเจ้าหน้าที่คณะ)",
-      });
+      return res.status(400).json({ success: false, message: eligibility.closedMessage });
     }
     // ผูกรอบออกฝึก: เปิดรอบเดียว = อัตโนมัติ / หลายรอบ = นิสิตต้องเลือก
     const resolvedWindow = resolveSubmissionWindow(
@@ -2188,7 +2236,7 @@ router.post("/companies", async (req: Request, res: Response) => {
     await notifyAdvisorsOfStudents([student.id], (s) => ({
       type: "CHECKLIST_SUBMITTED",
       category: "approval",
-      title: `${s.nameTh} ยื่น Checklist ${isCoop ? "สหกิจศึกษา" : "บริษัทใหม่"} รอคุณตรวจ`,
+      title: `${s.nameTh} ยื่น Checklist ${isCoop ? "สหกิจศึกษา" : "บริษัทใหม่"} รอคุณตรวจ${onBehalfSuffix(req)}`,
       message: `${finalCompName} · ตำแหน่ง ${finalPosition}`,
       link: `/advisor-checklist-review?studentId=${s.id}&companyId=${company.id}`,
       entityType: "Company",
@@ -2198,16 +2246,17 @@ router.post("/companies", async (req: Request, res: Response) => {
       type: "PLACEMENT_SUBMITTED",
       category: "approval",
       priority: "LOW",
-      title: `${s.nameTh} ยื่น${isCoop ? " Checklist สหกิจ" : "สถานที่ฝึกงานใหม่"}`,
+      title: `${s.nameTh} ยื่น${isCoop ? " Checklist สหกิจ" : "สถานที่ฝึกงานใหม่"}${onBehalfSuffix(req)}`,
       message: `${finalCompName} (${finalProvince}) · รอบ ${windowDisplayLabel(resolvedWindow.window!)}${matchedMaster ? "" : " · บริษัทยังไม่อยู่ในฐานข้อมูลกลาง"}`,
       link: `/admin-student-detail?id=${s.id}`,
       entityType: "InternshipPlacement",
       entityId: s.id,
     }));
 
+    const fillWarning = await recordStaffFill(req, "CHECKLIST", finalCompName, company.id);
     res.json({
       success: true,
-      message: `บันทึกข้อมูลบริษัทและ Checklist ${CHECKLIST_PROGRAM_LABEL[programType]} เรียบร้อยแล้ว (รอบออกฝึก ${windowDisplayLabel(resolvedWindow.window)})${isCoop ? " — อาจารย์ที่ปรึกษาอนุมัติแล้ว สมัครประกาศนี้ได้ที่แท็บสหกิจศึกษา" : ""}`,
+      message: `บันทึกข้อมูลบริษัทและ Checklist ${CHECKLIST_PROGRAM_LABEL[programType]} เรียบร้อยแล้ว (รอบออกฝึก ${windowDisplayLabel(resolvedWindow.window)})${isCoop ? " — อาจารย์ที่ปรึกษาอนุมัติแล้ว สมัครประกาศนี้ได้ที่แท็บสหกิจศึกษา" : ""}` + fillWarning,
       company: createdCompany,
       internshipWindowId: resolvedWindow.window.id,
     });
@@ -2215,7 +2264,8 @@ router.post("/companies", async (req: Request, res: Response) => {
     console.error("POST /api/student/companies error:", err);
     res.status(500).json({ success: false, message: "บันทึกไม่สำเร็จ: " + err.message });
   }
-});
+}
+router.post("/companies", createStudentCompany);
 
 // แก้ไขชื่อบริษัทและคำตอบ Checklist
 router.put("/companies/:id", async (req: Request, res: Response) => {
@@ -2299,6 +2349,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
         });
       }
       delete editState.companyInfoEditUnlocks![unlockKey];
+      if (!isCoopChecklist(company)) await settlePendingBranch(editState, company.name, prevInfo?.province, infoData.province, infoData.companyAddress);
       saveSuperAdminState(editState);
 
       const unchanged = await prisma.company.findUnique({
@@ -2347,6 +2398,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
     // ข้อมูลบริษัท/ผู้ติดต่อของบริษัทนี้ (แยกต่อบริษัท — src/utils/multiCompany.ts)
     // Checklist สหกิจไม่แตะ Placement (Placement = บริษัทฝึกงานที่กำลังโฟกัส)
     const placementForThis = !isCoopChecklist(company) && (!student.placement || placementIsFor(student.placement, company));
+    let provinceBefore = "";
     if (position || companyAddress || contactPersonName || province || companyPhone1) {
       const infoState = loadSuperAdminState();
       const prev = companyInfoFor(infoState.companyInfoById, company, student.placement);
@@ -2367,7 +2419,10 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
         latitude: coordsSent ? sent.latitude : prev?.latitude ?? null,
         longitude: coordsSent ? sent.longitude : prev?.longitude ?? null,
       };
+      // แก้จังหวัดแล้ว → เลิกคำขอ "จังหวัดผิด" ของที่ปรึกษา (SCRUM-193)
+      if (infoState.companyInfoEditUnlocks?.[String(company.id)]?.wrongProvince) delete infoState.companyInfoEditUnlocks[String(company.id)];
       saveSuperAdminState(infoState);
+      provinceBefore = prev?.province || "";
     }
 
     // อัปเดตข้อมูลสถานที่ฝึกงาน (InternshipPlacement) ถ้ามีส่งมา — เฉพาะเมื่อ Placement เป็นของบริษัทนี้
@@ -2409,6 +2464,12 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
           },
         });
       }
+    }
+
+    // แก้จังหวัด → จัดรายการรอตรวจของจังหวัดเดิม ไม่ให้ค้าง (หลังบันทึก Placement แล้ว)
+    if (!isCoopChecklist(company) && provinceBefore && province) {
+      const branchState = loadSuperAdminState();
+      if (await settlePendingBranch(branchState, name?.trim() || company.name, provinceBefore, province, companyAddress)) saveSuperAdminState(branchState);
     }
 
     // อัปเดตคำตอบ checklist
@@ -2490,7 +2551,9 @@ router.get("/submissions", async (req: Request, res: Response) => {
         })
       : [];
 
-    res.json({ success: true, approvedCompanies });
+    // interview = สถานะสัมภาษณ์ 4 แบบ คำนวณจากหนังสือ + วันนัด + ผล (SCRUM-195)
+    const wf = loadSuperAdminState().docWorkflowMap[String(student.id)];
+    res.json({ success: true, approvedCompanies: withInterview(approvedCompanies, wf) });
   } catch (err) {
     console.error("GET /api/student/submissions error:", err);
     res.status(500).json({ success: false, message: "ดึงสถานะการยื่นไม่สำเร็จ" });
@@ -2504,7 +2567,6 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     }
     const companyId = parseInt(req.params.companyId as string, 10);
-    const { date, time } = req.body;
 
     const company = await prisma.company.findFirst({
       where: { id: companyId, studentId: student.id },
@@ -2546,58 +2608,18 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       });
     }
 
-    const validStatuses = [
-      "NOT_SUBMITTED",
-      "SUBMITTED_WAITING",
-      "INTERVIEWED_PENDING",
-      "INTERVIEW_PASSED",
-      "INTERVIEW_FAILED_REAPPLIED",
-    ];
-
-    // ไม่ส่ง status มา (เช่น เปลี่ยนแค่วันที่) = ใช้สถานะเดิม
-    const status = req.body.status ?? company.submission?.status ?? "NOT_SUBMITTED";
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({ success: false, message: "สถานะการยื่นไม่ถูกต้อง" });
-    }
-
-    // วันที่ที่นิสิตเลือกจากปฏิทิน (YYYY-MM-DD) — ไม่ส่งมา = ใช้เวลาปัจจุบัน (@updatedAt)
-    let updatedAt: Date | undefined;
-    if (date !== undefined && date !== null && date !== "") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
-        return res.status(400).json({ success: false, message: "รูปแบบวันที่ไม่ถูกต้อง" });
-      }
-      // เวลานัด (HH:MM ตามเวลาไทย) — ไม่ส่งมา = เที่ยงวัน
-      let hhmm = "12:00";
-      if (time !== undefined && time !== null && time !== "") {
-        const tm = /^(\d{2}):(\d{2})$/.exec(String(time));
-        if (!tm || Number(tm[1]) > 23 || Number(tm[2]) > 59) {
-          return res.status(400).json({ success: false, message: "รูปแบบเวลาไม่ถูกต้อง" });
-        }
-        hhmm = String(time);
-      }
-      updatedAt = new Date(`${date}T${hhmm}:00+07:00`);
-      if (isNaN(updatedAt.getTime())) {
-        return res.status(400).json({ success: false, message: "รูปแบบวันที่ไม่ถูกต้อง" });
-      }
-      // ตั้งล่วงหน้าได้ตั้งแต่วันนี้ ถึงไม่เกิน 1 เดือน (นับตามเวลาไทย)
-      const toYmd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
-      const today = toYmd(new Date());
-      const [y, m, d] = today.split("-").map(Number);
-      // เดือนถัดไป วันเดียวกัน (ถ้าเดือนถัดไปสั้นกว่า เช่น 31 ม.ค. → สิ้นเดือน ก.พ.)
-      const daysInNextMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-      const maxDate = new Date(Date.UTC(y, m, Math.min(d, daysInNextMonth))).toISOString().slice(0, 10);
-      if (String(date) < today || String(date) > maxDate) {
-        return res.status(400).json({ success: false, message: "เลือกวันที่ได้ตั้งแต่วันนี้ ถึงไม่เกิน 1 เดือนล่วงหน้า" });
-      }
-    }
+    const change = parseInterviewChange(req.body, todayYmdBangkok());
+    if ("error" in change) return res.status(400).json({ success: false, message: change.error });
 
     const submission = await prisma.companySubmission.upsert({
       where: { companyId },
-      update: { status, ...(updatedAt ? { updatedAt } : {}) },
-      create: { companyId, status, ...(updatedAt ? { updatedAt } : {}) },
+      update: change.data,
+      create: { companyId, ...change.data },
     });
+    const wf = loadSuperAdminState().docWorkflowMap[String(student.id)];
+    const interview = interviewViewOf(submission, interviewContextFor(company.name, wf));
 
-    res.json({ success: true, message: "อัปเดตสถานะการยื่นสำเร็จ", submission });
+    res.json({ success: true, message: "อัปเดตสถานะการยื่นสำเร็จ", submission, interview });
   } catch (err) {
     console.error("PUT /api/student/submissions/:companyId error:", err);
     res.status(500).json({ success: false, message: "อัปเดตสถานะการยื่นไม่สำเร็จ" });
@@ -3063,7 +3085,6 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
         studentId: student.id,
         studentCode: student.studentCode,
         companyName: activeCoop?.companyName || docWf?.companyName || approvedComp?.name || student.placement?.companyNameTh || "ยังไม่ยื่นบริษัท",
-        interviewDate: "",
         requestLetterIssued: false,
         companyResponseStatus: "NOT_SENT",
         dispatchLetterIssued: false,
@@ -3294,7 +3315,6 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
         studentCode: student.studentCode,
         // ใช้ชื่อบริษัทจริงของนิสิตก่อน (เดิมไม่มีประวัติ = ใส่ KBTG ตัวอย่าง ทั้งที่บริษัทจริงเป็นที่อื่น)
         companyName: hist?.companyName || student.placement?.companyNameTh || student.companies?.[0]?.name || "บริษัท กสิกร บิซิเนส-เทคโนโลยี กรุ๊ป (KBTG)",
-        interviewDate: "2026-02-15",
         requestLetterIssued: true,
         requestLetterDocNo: hist?.requestLetterDocNo || "อว 7316/ว 253",
         requestLetterDate: hist?.requestLetterDate || "2026-11-11",

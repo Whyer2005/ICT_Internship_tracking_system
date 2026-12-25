@@ -723,18 +723,15 @@ function renderPagination(page, totalPages, total) {
 //   อาจารย์อนุมัติแล้ว (ADVISOR_APPROVED)       → "รอตรวจสอบจากแอดมิน"
 //   แอดมินยืนยันแล้ว (ACCEPTED)                 → "อนุมัติแล้ว"
 //   ไม่อนุมัติ (REJECTED)                       → "แบบตอบรับไม่อนุมัติ"
-// สถานะการยื่น/สัมภาษณ์ (นิสิตตั้งเอง · server: studentInterviewStatus ใน advisorRoutes.ts) — ยังไม่ได้ยื่น = ไม่แสดง
-const ADVISOR_INTERVIEW_TONE = {
-  SUBMITTED_WAITING: 'blue',
-  INTERVIEWED_PENDING: 'amber',
-  INTERVIEW_PASSED: 'green',
-  INTERVIEW_FAILED_REAPPLIED: 'red',
-};
+// สถานะการยื่น/สัมภาษณ์ (4 สถานะ · src/utils/interviewStatus.ts · SCRUM-195) — ยังไม่ได้ยื่น = ไม่แสดง
 function advisorInterviewChip(s) {
   const st = s.interviewStatus;
-  const tone = st && ADVISOR_INTERVIEW_TONE[st.code];
-  if (!tone) return '';
-  return `<span class="adv-iv adv-iv--${tone}" title="สถานะการยื่น/สัมภาษณ์ (นิสิตอัปเดตเอง)"><span class="adv-iv-dot" aria-hidden="true"></span>${st.label}</span>`;
+  if (!st || st.key === 'NONE' || st.key === 'RESPONDED') return '';
+  const at = st.at && st.key === 'SCHEDULED'
+    ? new Date(st.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : '';
+  const title = [st.label, at && `วันสัมภาษณ์ ${at} น.`, st.note].filter(Boolean).join(' · ');
+  return `<span class="adv-iv adv-iv--${st.overdue ? 'amber' : st.tone}" title="${advEsc(title)}"><span class="adv-iv-dot" aria-hidden="true"></span>${advEsc(st.overdue ? 'รอแจ้งผลสัมภาษณ์' : st.label)}${at ? ` ${advEsc(at)}` : ''}</span>`;
 }
 
 function advisorPlacementCell(s) {
@@ -1419,6 +1416,48 @@ const ADV_CHECKLIST_TAG = {
   APPROVED: '<span class="adv-co-tag adv-co-tag--ok">Checklist ผ่าน</span>',
 };
 
+// บริษัทเดิมแต่จังหวัดใหม่ (SCRUM-193): ชื่อตรวจแล้ว → มีแค่ "ยืนยันสาขานี้" กับ "จังหวัดผิด ให้นิสิตแก้"
+function renderAdvBranchItem(item, i, meta, students, locked) {
+  const askedAt = item.provinceFixAskedAt ? new Date(item.provinceFixAskedAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  return `
+      <article class="adv-co-item">
+        <div class="adv-co-head">
+          <div style="min-width:0;">
+            <div class="adv-co-name">${advEsc(item.name)} <span class="adv-co-tag adv-co-tag--wait" style="margin-left:6px;">บริษัทเดิม · จังหวัดใหม่</span></div>
+            <div class="adv-co-meta">${advEsc(meta || item.province)}</div>
+          </div>
+          <span class="adv-co-count">นิสิต ${item.students.length} คน</span>
+        </div>
+        <div style="margin-top:10px; padding:10px 14px; border-radius:10px; background:#F8FAFC; border:1px solid #E2E8F0; font-size:13px; line-height:1.7; color:#334155;">
+          นิสิตกรอก <b>${advEsc(item.province)}</b> · ในระบบมีบริษัทนี้ที่ <b>${advEsc(item.otherBranches.join(', '))}</b>
+        </div>
+        <ul class="adv-co-students">${students}</ul>
+        ${askedAt ? `<div style="font-size:12.5px; color:#92400E; margin-top:4px;">แจ้งนิสิตให้แก้จังหวัดแล้วเมื่อ ${advEsc(askedAt)} — นิสิตแก้แล้วรายการนี้จะหายเอง</div>` : ''}
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <button type="button" class="adv-co-btn adv-co-btn--confirm" onclick="advConfirmBranch(${i})">
+            <span class="material-icons" style="font-size:16px;" aria-hidden="true">check_circle</span> ยืนยันสาขานี้
+          </button>
+          <button type="button" class="adv-co-btn adv-co-btn--undo" onclick="advWrongProvince(${i})" ${locked ? 'disabled title="ออกหนังสือขอความอนุเคราะห์แล้ว ติดต่อเจ้าหน้าที่"' : ''}>
+            <span class="material-icons" style="font-size:16px;" aria-hidden="true">wrong_location</span> จังหวัดผิด ให้นิสิตแก้
+          </button>
+        </div>
+      </article>`;
+}
+
+window.advConfirmBranch = function(index) {
+  const item = advCompanyItems[index];
+  if (!item) return;
+  if (!window.confirm(`ยืนยันว่า "${item.name}" มีสาขาที่ ${item.province} จริง?\nยืนยันแล้วเจ้าหน้าที่ไม่ต้องตรวจซ้ำ`)) return;
+  postAdvCompanyAction('/api/advisor/company-review/confirm', { key: item.key });
+};
+
+window.advWrongProvince = function(index) {
+  const item = advCompanyItems[index];
+  if (!item) return;
+  if (!window.confirm(`แจ้งนิสิต ${item.editableCount} คนให้แก้จังหวัดของ "${item.name}"?\nสถานะ Checklist ไม่เปลี่ยน`)) return;
+  postAdvCompanyAction('/api/advisor/company-review/wrong-province', { key: item.key });
+};
+
 function renderAdvCompanyItems() {
   const listEl = document.getElementById('adv-co-list');
   if (!listEl) return;
@@ -1431,6 +1470,7 @@ function renderAdvCompanyItems() {
     const students = item.students.map((r) => `
       <li>${advEsc(r.studentCode)} ${advEsc(r.nameTh)}${ADV_CHECKLIST_TAG[r.checklistStatus] || ''}${r.letterIssued ? '<span class="adv-co-tag adv-co-tag--lock">ออกหนังสือแล้ว · ไม่เปลี่ยนชื่อ</span>' : ''}</li>`).join('');
     const locked = item.editableCount === 0;
+    if (item.isBranch) return renderAdvBranchItem(item, i, meta, students, locked);
     return `
       <article class="adv-co-item">
         <div class="adv-co-head">
@@ -1554,7 +1594,8 @@ window.advConfirmCompany = function(index) {
     return;
   }
   const renamedNote = nameTh !== item.name ? `\nชื่อบริษัทใน Checklist ของนิสิตจะเปลี่ยนจาก "${item.name}" เป็น "${nameTh}"` : '';
-  if (!window.confirm(`ยืนยันเพิ่ม "${nameTh}" เข้าฐานข้อมูลบริษัทกลาง?${renamedNote}`)) return;
+  const branchNote = item.provinceKey ? ` (${item.province})` : '';
+  if (!window.confirm(`ยืนยันเพิ่ม "${nameTh}"${branchNote} เข้าฐานข้อมูลบริษัทกลาง?${renamedNote}`)) return;
   postAdvCompanyAction('/api/advisor/company-review/confirm', { key: item.key, nameTh });
 };
 
@@ -1563,9 +1604,17 @@ window.advMergeCompany = function(index) {
   const input = document.getElementById(`adv-co-target-${index}`);
   if (!item || !input) return;
   const typed = input.value.replace(/\s+/g, '').toLowerCase();
-  const target = advCompanyTargets.find((t) => String(t.nameTh).replace(/\s+/g, '').toLowerCase() === typed);
-  if (!target) {
+  const sameName = advCompanyTargets.filter((t) => String(t.nameTh).replace(/\s+/g, '').toLowerCase() === typed);
+  if (sameName.length === 0) {
     showAdvCompanyToast('กรุณาเลือกบริษัทปลายทางจากรายการที่ระบบแนะนำ', true);
+    input.focus();
+    return;
+  }
+  // ชื่อเดียวกันมีได้หลายจังหวัด → ใช้สาขาจังหวัดเดียวกับที่นิสิตกรอก (หรือสาขาที่ยังไม่ระบุจังหวัด)
+  const target = sameName.find((t) => t.provinceKey === item.provinceKey)
+    || sameName.find((t) => !t.provinceKey || !item.provinceKey);
+  if (!target) {
+    showAdvCompanyToast(`"${sameName[0].nameTh}" ในฐานข้อมูลกลางอยู่ที่${sameName.map((t) => t.province).join(', ')} แต่นิสิตกรอก${item.province} — ถ้าเป็นคนละสาขา ให้แก้ชื่อให้ตรงแล้วกด "ยืนยันชื่อ" แทน`, true);
     input.focus();
     return;
   }

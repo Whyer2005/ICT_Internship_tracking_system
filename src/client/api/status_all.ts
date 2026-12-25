@@ -1873,23 +1873,33 @@ async function loadSubmissions() {
 }
 
 // ตัวเลือกสถานะการยื่น + สี (tone) ของ pill
+// กติกา: src/utils/interviewStatus.ts — server คำนวณให้ใน comp.interview (SCRUM-195) · นิสิตเลือกได้ 4 สถานะ
 const SUBMISSION_STATUS_OPTIONS = [
-  { value: 'NOT_SUBMITTED', label: 'ยังไม่ได้ยื่น', tone: 'gray' },
-  { value: 'SUBMITTED_WAITING', label: 'ยื่นแล้ว รอสัมภาษณ์', tone: 'blue' },
-  { value: 'INTERVIEWED_PENDING', label: 'สัมภาษณ์แล้ว รอผล', tone: 'amber' },
-  { value: 'INTERVIEW_PASSED', label: 'สัมภาษณ์ผ่านแล้ว', tone: 'green' },
-  { value: 'INTERVIEW_FAILED_REAPPLIED', label: 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว', tone: 'red' },
+  { value: 'WAIT_SCHEDULE', label: 'รอนัดสัมภาษณ์', hint: 'ยังไม่ได้วัน', tone: 'amber' },
+  { value: 'SCHEDULED', label: 'รอสัมภาษณ์', hint: 'ได้วันแล้ว — เลือกวัน', tone: 'blue' },
+  { value: 'PASSED', label: 'ผ่านสัมภาษณ์', hint: '', tone: 'green' },
+  { value: 'FAILED', label: 'ไม่ผ่านสัมภาษณ์', hint: '', tone: 'red' },
 ];
+const SUBMISSION_STATUS_AUTO = {
+  NONE: { value: 'NONE', label: 'ยังไม่ได้ยื่น', tone: 'gray' },
+  RESPONDED: { value: 'RESPONDED', label: 'บริษัทตอบกลับแล้ว', tone: 'gray' },
+};
+const submissionStatusOption = (value) => SUBMISSION_STATUS_OPTIONS.find((o) => o.value === value) || SUBMISSION_STATUS_AUTO[value] || SUBMISSION_STATUS_AUTO.NONE;
 
 function getRawSubmissionStatus(comp) {
-  return (comp.submission && comp.submission.status) ? comp.submission.status : 'NOT_SUBMITTED';
+  return comp.interview?.key || 'NONE';
+}
+/** วันเวลานัดสัมภาษณ์ (null = ยังไม่ได้วัน) */
+function getInterviewAt(comp) {
+  const d = comp?.interview?.at ? new Date(comp.interview.at) : null;
+  return d && !isNaN(d.getTime()) ? d : null;
 }
 
 // เจ้าหน้าที่ยืนยันใบตอบรับแล้ว (ACCEPTED) → บริษัทที่ออกหนังสือถือว่า "สัมภาษณ์ผ่านแล้ว" และล็อกสถานะ/วันเวลา
 // ผูกกับบริษัทตามชื่อใน acceptance-form (ไม่พบให้ใช้แถวแรกที่ยังดำเนินการ เหมือน dropdown เอกสารราชการ)
 function getAcceptanceLockedCompanyId() {
   if (currentAcceptanceData?.status !== 'ACCEPTED') return null;
-  const active = (currentSubmissionsData || []).filter((c) => getRawSubmissionStatus(c) !== 'INTERVIEW_FAILED_REAPPLIED');
+  const active = (currentSubmissionsData || []).filter((c) => getRawSubmissionStatus(c) !== 'FAILED');
   if (!active.length) return null;
   const accCompany = String(currentAcceptanceData?.companyName || '').trim();
   const match = accCompany ? active.find((c) => String(c.name || '').trim() === accCompany) : null;
@@ -1902,12 +1912,11 @@ function isSubmissionLocked(comp) {
 }
 
 function getSubmissionStatus(comp) {
-  return isSubmissionLocked(comp) ? 'INTERVIEW_PASSED' : getRawSubmissionStatus(comp);
+  return isSubmissionLocked(comp) ? 'PASSED' : getRawSubmissionStatus(comp);
 }
 
 function getSubmissionTone(status) {
-  const opt = SUBMISSION_STATUS_OPTIONS.find((o) => o.value === status);
-  return opt ? opt.tone : 'gray';
+  return submissionStatusOption(status).tone;
 }
 
 function formatSubmissionDate(value) {
@@ -1937,7 +1946,7 @@ function toDateInputValue(value) {
 // pill สถานะ: ปุ่มเปิดเมนูเลือกสถานะแบบกำหนดเอง (แทน <select> ของเบราว์เซอร์)
 function renderSubmissionStatusPill(comp) {
   const status = getSubmissionStatus(comp);
-  const opt = SUBMISSION_STATUS_OPTIONS.find((o) => o.value === status) || SUBMISSION_STATUS_OPTIONS[0];
+  const opt = submissionStatusOption(status);
   if (isSubmissionLocked(comp)) {
     return `
     <span class="sub-status-wrap">
@@ -2017,7 +2026,7 @@ window.openSubmissionStatusMenu = function(companyId, btn) {
   if (wasOpenHere) return;
 
   const comp = (currentSubmissionsData || []).find((c) => c.id === companyId);
-  const current = comp ? getSubmissionStatus(comp) : 'NOT_SUBMITTED';
+  const current = comp ? getSubmissionStatus(comp) : 'NONE';
 
   const menu = document.createElement('div');
   menu.className = 'sub-status-menu';
@@ -2028,7 +2037,7 @@ window.openSubmissionStatusMenu = function(companyId, btn) {
       <button type="button" role="option" class="sub-status-option sub-status-option--${o.tone}${o.value === current ? ' is-current' : ''}"
         aria-selected="${o.value === current}" data-value="${o.value}">
         <span class="sub-status-dot"></span>
-        <span>${o.label}</span>
+        <span>${o.label}${o.hint ? ` <small style="font-weight:400; color:#64748B;">${o.hint}</small>` : ''}</span>
       </button>`).join('')}`;
   menu.addEventListener('click', (e) => {
     const optBtn = (e.target as HTMLElement).closest('.sub-status-option') as HTMLElement | null;
@@ -2066,10 +2075,9 @@ window.addEventListener('scroll', (e) => {
   if (submissionStatusMenuEl && !submissionStatusMenuEl.contains(e.target as Node)) closeSubmissionStatusMenu();
 }, true);
 
-// วันที่ใต้ชื่อบริษัท: ใช้วันที่ตั้งจากปฏิทิน (submission.updatedAt) ถ้ามี, ไม่งั้นใช้วันที่อนุมัติ Checklist
+// วันที่ใต้ชื่อบริษัท = วันที่อาจารย์อนุมัติ Checklist
 function getCompanySubDate(comp) {
-  const setDate = getSubmissionStatus(comp) !== 'NOT_SUBMITTED' && comp.submission && comp.submission.updatedAt;
-  return setDate || comp.reviewedAt || null;
+  return comp.reviewedAt || null;
 }
 
 function renderSubmissionCompanyCell(comp) {
@@ -2090,30 +2098,25 @@ function getMaxScheduleDate() {
 }
 
 function renderSubmissionDateCell(comp) {
+  const at = getInterviewAt(comp);
   const status = getSubmissionStatus(comp);
-  const updatedAt = comp.submission && comp.submission.updatedAt;
-  if (status === 'NOT_SUBMITTED' || !updatedAt) {
-    return '<span class="sub-date-empty">— <span class="sub-chip sub-chip--muted">ยังไม่ได้อัปเดต</span></span>';
+  const text = at ? `${formatSubmissionDate(at)} · ${pad2(at.getHours())}:${pad2(at.getMinutes())} น.` : '';
+  // ผ่าน / ไม่ผ่าน / บริษัทตอบกลับแล้ว / ยังไม่ออกหนังสือ → แสดงวันอย่างเดียว
+  if (status !== 'WAIT_SCHEDULE' && status !== 'SCHEDULED') {
+    return text ? `<span class="sub-date" style="cursor:default;"><span class="material-icons">event</span>${text}</span>` : '<span class="sub-date-empty">—</span>';
   }
-  const d = new Date(updatedAt);
-  const timeText = isNaN(d.getTime()) ? '' : ` · ${pad2(d.getHours())}:${pad2(d.getMinutes())} น.`;
-  if (isSubmissionLocked(comp)) {
-    return `
-    <span class="sub-date-picker">
-      <button type="button" class="sub-date sub-date--locked" disabled title="เจ้าหน้าที่ยืนยันผลแล้ว ไม่สามารถเปลี่ยนวันเวลาได้">
-        <span class="material-icons">event</span>${formatSubmissionDate(updatedAt)}${timeText}
-        <span class="material-icons sub-date-edit">lock</span>
-      </button>
-    </span>`;
-  }
-  // คลิกเพื่อเปิดปฏิทินนัดหมายวันสัมภาษณ์
+  const overdue = comp.interview?.overdue
+    ? '<span class="sub-chip sub-chip--muted" style="display:inline-block; margin-top:4px; background:#FEF3C7; color:#92400E;">เลยวันสัมภาษณ์แล้ว — แจ้งผลที่ช่องสถานะ</span>'
+    : '';
+  // คลิกเพื่อเปิดปฏิทินใส่วันสัมภาษณ์
   return `
     <span class="sub-date-picker">
-      <button type="button" class="sub-date" title="คลิกเพื่อนัดหมายวันสัมภาษณ์" aria-haspopup="dialog"
+      <button type="button" class="sub-date" title="คลิกเพื่อใส่วันสัมภาษณ์" aria-haspopup="dialog"
         onclick="openSubmissionDatePicker(${comp.id}, this)">
-        <span class="material-icons">event</span>${formatSubmissionDate(updatedAt)}${timeText}
+        <span class="material-icons">event</span>${text || 'ใส่วันสัมภาษณ์'}
         <span class="material-icons sub-date-edit">edit_calendar</span>
       </button>
+      ${overdue}
     </span>`;
 }
 
@@ -2123,7 +2126,7 @@ function pad2(n) {
 
 // ---- ปฏิทินนัดหมายวันสัมภาษณ์ (popover) ----
 // หมายเหตุ: รูปแบบ Onsite/Online และลิงก์/สถานที่ ยังเป็นแค่หน้าตา (ยังไม่มีคอลัมน์ในฐานข้อมูล)
-// บันทึกจริงเฉพาะวันที่ + เวลา (เก็บใน submission.updatedAt)
+// บันทึกจริงเฉพาะวันที่ + เวลา (CompanySubmission.interviewAt)
 const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
 const THAI_WEEKDAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
@@ -2220,7 +2223,7 @@ window.openSubmissionDatePicker = function(companyId, btn) {
   if (wasOpenHere) return;
 
   const comp = (currentSubmissionsData || []).find((c) => c.id === companyId);
-  const current = comp && comp.submission && comp.submission.updatedAt ? new Date(comp.submission.updatedAt) : null;
+  const current = getInterviewAt(comp);
   const currentYmd = current && !isNaN(current.getTime()) ? toDateInputValue(current) : '';
   const inRange = currentYmd && currentYmd >= toDateInputValue(null) && currentYmd <= getMaxScheduleDate();
   const view = inRange ? current : new Date();
@@ -2281,7 +2284,7 @@ window.openSubmissionDatePicker = function(companyId, btn) {
         if (wrap) wrap.classList.add('is-saving');
         const { companyId: id, selected } = st;
         closeSubmissionDatePicker();
-        window.updateSubmissionStatus(id, undefined, selected, `${pad2(hh)}:${pad2(mm)}`);
+        window.updateSubmissionStatus(id, 'SCHEDULED', selected, `${pad2(hh)}:${pad2(mm)}`);
       }
     }
   });
@@ -2343,9 +2346,9 @@ function renderNextInterviewStat(companies) {
 
   const todayYmd = toDateInputValue(null);
   const next = companies
-    .filter((c) => getSubmissionStatus(c) !== 'NOT_SUBMITTED' && c.submission && c.submission.updatedAt)
-    .map((c) => new Date(c.submission.updatedAt))
-    .filter((d) => !isNaN(d.getTime()) && toDateInputValue(d) >= todayYmd)
+    .filter((c) => getSubmissionStatus(c) === 'SCHEDULED')
+    .map(getInterviewAt)
+    .filter((d) => d && toDateInputValue(d) >= todayYmd)
     .sort((a, b) => a.getTime() - b.getTime())[0];
 
   if (!next) {
@@ -2370,17 +2373,17 @@ function renderSubmissionTables() {
   const tbody = document.getElementById('submissions-table-body');
   if (!tbody) return;
   const companies = currentSubmissionsData || [];
-  const active = companies.filter((c) => getSubmissionStatus(c) !== 'INTERVIEW_FAILED_REAPPLIED');
-  const failed = companies.filter((c) => getSubmissionStatus(c) === 'INTERVIEW_FAILED_REAPPLIED');
+  const active = companies.filter((c) => getSubmissionStatus(c) !== 'FAILED');
+  const failed = companies.filter((c) => getSubmissionStatus(c) === 'FAILED');
 
   const setText = (id, text) => {
     const el = document.getElementById(id);
     if (el) el.textContent = text;
   };
   const count = (status) => companies.filter((c) => getSubmissionStatus(c) === status).length;
-  setText('sub-stat-total', String(companies.filter((c) => getSubmissionStatus(c) !== 'NOT_SUBMITTED').length));
-  setText('sub-stat-failed', String(count('INTERVIEW_FAILED_REAPPLIED')));
-  setText('sub-stat-passed', String(count('INTERVIEW_PASSED')));
+  setText('sub-stat-total', String(companies.filter((c) => getSubmissionStatus(c) !== 'NONE').length));
+  setText('sub-stat-failed', String(count('FAILED')));
+  setText('sub-stat-passed', String(count('PASSED')));
   renderNextInterviewStat(companies);
   setText('sub-count-text', `แสดงผล ${active.length} จากทั้งหมด ${companies.length} รายการ`);
 
@@ -2397,7 +2400,7 @@ function renderSubmissionTables() {
     tbody.innerHTML = active.map((comp, idx) => {
       const hasToggle = idx === toggleIdx;
       const rowClass = [
-        getSubmissionStatus(comp) === 'SUBMITTED_WAITING' ? 'sub-row--highlight' : '',
+        ['WAIT_SCHEDULE', 'SCHEDULED'].includes(getSubmissionStatus(comp)) ? 'sub-row--highlight' : '',
         hasToggle && acceptanceCardExpanded ? 'sub-row--expanded' : '',
       ].filter(Boolean).join(' ');
       return `
@@ -2439,9 +2442,14 @@ function renderSubmissionTables() {
 }
 
 window.onSubmissionStatusChange = function(companyId, value, pill) {
+  // "รอสัมภาษณ์" ต้องมีวัน → เปิดปฏิทินให้เลือก บันทึกพร้อมกัน
+  if (value === 'SCHEDULED') {
+    window.openSubmissionDatePicker(companyId, pill);
+    return;
+  }
   if (pill) {
     pill.className = `sub-status sub-status--${getSubmissionTone(value)} is-saving`;
-    const opt = SUBMISSION_STATUS_OPTIONS.find((o) => o.value === value);
+    const opt = submissionStatusOption(value);
     const label = pill.querySelector('.sub-status-label');
     if (label && opt) label.textContent = opt.label;
   }
@@ -2489,6 +2497,8 @@ function renderStudentAcceptanceCell() {
     const link = acc.fileUrl
       ? ` <a href="${escapeStudentHtml(acc.fileUrl)}" target="_blank" rel="noopener" class="sub-note-link">ดูไฟล์</a>`
       : '';
+    // ใครเป็นคนส่งต่อ: อาจารย์ประจำวิชาบันทึกให้ (SCRUM-194) / นิสิตอัปโหลดเอง
+    if (acc.courseAcceptance) return callout('sky', 'info', `${escapeStudentHtml(acc.courseAcceptance.text)} · รอเจ้าหน้าที่ยืนยัน`, link);
     return callout('sky', 'info', 'อัปโหลดใบตอบรับแล้ว (รอเจ้าหน้าที่ยืนยัน)', link);
   }
   return callout('sky', 'description', `ออกหนังสือแล้ว (${escapeStudentHtml(acc.requestLetterDocNo || '-')})`);
@@ -2591,7 +2601,11 @@ function renderStudentAcceptanceCard() {
         <span class="material-icons">download</span><span>หนังสือส่งตัว <span class="acc-dispatch-docno">(${escapeStudentHtml(acc.dispatchLetterDocNo || '-')})</span></span>
       </button>`
     : '';
-  const uploadArea = isFinalized
+  const course = acc?.courseAcceptance || null; // อาจารย์ประจำวิชาบันทึกผลให้แล้ว (SCRUM-194)
+  const uploadArea = course
+    ? `<div class="acc-finalized" style="align-items:flex-start; text-align:left;${course.result === 'REJECTED' ? ' background:#FEF2F2; border-color:#FECACA; color:#991B1B;' : ''}"><span class="material-icons">how_to_reg</span><span>${escapeStudentHtml(course.text)}<br>
+        <span style="font-weight:400;">ไม่ต้องอัปโหลดเอง — รอเจ้าหน้าที่ยืนยัน${course.result === 'REJECTED' ? ' แล้วจึงยื่นบริษัทใหม่ได้' : ''}</span></span></div>`
+    : isFinalized
     ? `<div class="acc-finalized"><span class="material-icons">verified</span>เจ้าหน้าที่ยืนยันผลแล้ว ไม่สามารถเปลี่ยนไฟล์ได้</div>`
     : `
       <input type="file" id="student-acceptance-file-input" accept=".pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="studentAcceptancePickFile(this)" />
@@ -2608,7 +2622,9 @@ function renderStudentAcceptanceCard() {
           onclick="document.getElementById('student-acceptance-file-input').click()">เลือกไฟล์</button>
       </div>
       <div class="acc-dropzone-error" id="student-acceptance-error" role="alert" style="display:none;"></div>
-      <div class="acc-dropzone-help">PDF, JPG, PNG • ไม่เกิน 10MB</div>
+      ${issued && !hasFile && (currentSubmissionsData || []).some((c) => getSubmissionStatus(c) === 'FAILED')
+        ? '<div style="margin-top:8px; padding:9px 12px; border-radius:10px; background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; font-size:13px; line-height:1.6;">ไม่ผ่านสัมภาษณ์: แนบหลักฐานที่บริษัทแจ้ง (แบบตอบรับ อีเมล หรือ LINE) ให้อาจารย์ตรวจ แล้วจึงยื่นบริษัทใหม่ได้</div>' : ''}
+      <div class="acc-dropzone-help">PDF, JPG, PNG • ไม่เกิน 10MB<br>บริษัทไม่ส่งแบบตอบรับกลับมา ใช้ภาพอีเมลหรือ LINE ที่บริษัทแจ้งผล (รับ/ไม่รับ) แทนได้</div>
     `;
 
   const stepsHtml = `
@@ -2659,6 +2675,8 @@ function renderStudentAcceptanceCard() {
   // ---- เอกสารที่อัปโหลดแล้ว ----
   const reviewStatus = status === 'ACCEPTED'
     ? { tone: 'green', text: `เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว ${acc.dispatchLetterIssued ? `(ออกหนังสือส่งตัวเลขที่ ${escapeStudentHtml(acc.dispatchLetterDocNo || '-')} แล้ว)` : acc.dispatchHoursShortfall ? `(รอชั่วโมงอบรมครบ — ${escapeStudentHtml(acc.dispatchHoursShortfall)} · ครบแล้วเจ้าหน้าที่จึงออกหนังสือส่งตัวได้)` : '(รอออกหนังสือส่งตัว)'}` }
+    : course
+    ? { tone: course.result === 'REJECTED' ? 'red' : 'blue', text: `${escapeStudentHtml(course.text)} • รอเจ้าหน้าที่ยืนยัน` }
     : status === 'ADVISOR_APPROVED'
     ? { tone: 'blue', text: 'อาจารย์ที่ปรึกษาอนุมัติแล้ว • รอเจ้าหน้าที่คณะยืนยันผล' }
     : status === 'REJECTED'
@@ -2686,7 +2704,7 @@ function renderStudentAcceptanceCard() {
         </div>
         <div class="acc-file-actions">
           <a class="acc-icon-btn" href="${escapeStudentHtml(acc.fileUrl)}" target="_blank" rel="noopener" title="ดูไฟล์" aria-label="ดูไฟล์"><span class="material-icons">visibility</span></a>
-          ${!isFinalized ? `<button type="button" class="acc-icon-btn" title="เปลี่ยนไฟล์" aria-label="เปลี่ยนไฟล์" onclick="document.getElementById('student-acceptance-file-input').click()"><span class="material-icons">sync</span></button>` : ''}
+          ${!isFinalized && !course ? `<button type="button" class="acc-icon-btn" title="เปลี่ยนไฟล์" aria-label="เปลี่ยนไฟล์" onclick="document.getElementById('student-acceptance-file-input').click()"><span class="material-icons">sync</span></button>` : ''}
         </div>
       </div>
     </div>
@@ -2934,23 +2952,21 @@ window.uploadStudentAcceptanceForm = async function(inputEl) {
   }
 };
 
-// status = undefined → เปลี่ยนแค่วันที่ (date = YYYY-MM-DD จากปฏิทิน)
+// status = WAIT_SCHEDULE / SCHEDULED (ต้องมี date YYYY-MM-DD) / PASSED / FAILED
 window.updateSubmissionStatus = async function(companyId, status, date, time) {
   try {
     const res = await fetch(`/api/student/submissions/${companyId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, date, time })
+      body: JSON.stringify({ interview: status, date, time })
     });
     const data = await res.json();
     if (data.success) {
       // อัปเดตข้อมูลในแคชแล้วเช็คเงื่อนไขปลดล็อกทันที
       const target = currentSubmissionsData.find(c => c.id === companyId);
       if (target) {
-        if (!target.submission) target.submission = {};
-        if (data.submission && data.submission.status) target.submission.status = data.submission.status;
-        else if (status) target.submission.status = status;
-        target.submission.updatedAt = (data.submission && data.submission.updatedAt) || new Date().toISOString();
+        target.submission = data.submission || target.submission;
+        target.interview = data.interview || target.interview;
       }
       checkPlacementUnlock();
     } else {
@@ -2999,7 +3015,7 @@ function checkPlacementUnlock() {
   // นับเฉพาะ Checklist ฝึกงาน (Checklist สหกิจเดินต่อในแท็บสหกิจ · SCRUM-173)
   const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED' && c.programType !== 'COOP') && !currentCompanyMeta.needsChoice;
   const isInterviewPassed = currentSubmissionsData.some(
-    comp => getSubmissionStatus(comp) === 'INTERVIEW_PASSED'
+    comp => getSubmissionStatus(comp) === 'PASSED'
   );
   const isAcceptanceFinalized = currentAcceptanceData?.status === 'ACCEPTED';
 

@@ -131,6 +131,7 @@ function renderDashboardStepDeadlines(sd) {
           <div style="font-size:13px; font-weight:700; color:#1E293B;">${escapeDashHtml(st.label)}</div>
           <div style="font-size:12px; color:#64748B;">ภายใน ${escapeDashHtml(fmt(st.date))}</div>
           <div style="font-size:12px; font-weight:700; color:${tone.color};">${tone.text}</div>
+          ${st.contactText ? `<div style="font-size:12px; color:#7F1D1D; margin-top:2px;">${escapeDashHtml(st.contactText)}</div>` : ''}
         </div>
       </li>`;
   };

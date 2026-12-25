@@ -62,6 +62,7 @@ const PAGE_STYLES: string[] = [`
     display: none !important;
   }
 
+  #admin-dashboard #badge-acceptance-waiting.has-work,
   #admin-dashboard #badge-training-pending.has-work {
     border-color: #FDE68A;
     background: #FEF3C7;
@@ -1292,11 +1293,15 @@ const PAGE_SCRIPTS: string[] = [
   "../components/student_overview.js",
   "../components/company_summary.js",
   "../components/doc_queue_rules.js",
+  "../components/company_advisory.js",
+  "../components/staff_fill.js",
+  "../components/course_acceptance.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
   "../api/admin_reg_compare.js",
-  "../api/admin_training_queue.js"
+  "../api/admin_training_queue.js",
+  "../api/admin_course_acceptance.js"
 ];
 const PAGE_BODY_HTML = `
 ${ictMajorsDataScript()}
@@ -1324,6 +1329,11 @@ ${thaiProvincesDataScript()}
             <span class="material-icons" aria-hidden="true">pending_actions</span>
             <span>ชั่วโมงอบรมรออนุมัติ</span>
             <span id="badge-training-pending" class="admin-nav-badge">0</span>
+          </button>
+          <button type="button" id="ws-tab-acceptance" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('acceptance')">
+            <span class="material-icons" aria-hidden="true">assignment_turned_in</span>
+            <span>ผลตอบรับจากบริษัท</span>
+            <span id="badge-acceptance-waiting" class="admin-nav-badge">0 คน</span>
           </button>
           <button type="button" id="ws-tab-events" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('events')">
             <span class="material-icons" aria-hidden="true">event_available</span>
@@ -1764,6 +1774,40 @@ ${thaiProvincesDataScript()}
         </div>
         <div class="card-body">
           <div id="company-summary-root"><div class="rq-empty">กำลังโหลด...</div></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- =====================================================================
+         ผลตอบรับจากบริษัท (อาจารย์ประจำวิชา · SCRUM-194) — สคริปต์ admin_course_acceptance.js
+         ===================================================================== -->
+    <div id="workspace-acceptance" style="display:none;">
+      <section class="card">
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+            <span class="material-icons header-icon">assignment_turned_in</span>
+            <div style="min-width:0;">
+              <h2 class="card-title" style="margin:0;">ผลตอบรับจากบริษัท</h2>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">บันทึกผลแทนนิสิตได้ทีละบริษัท แล้วส่งให้เจ้าหน้าที่ยืนยัน</p>
+            </div>
+          </div>
+          <button type="button" onclick="window.loadCourseAcceptance && window.loadCourseAcceptance()" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 14px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
+            <span class="material-icons" style="font-size:16px;">refresh</span> โหลดใหม่
+          </button>
+        </div>
+        <div class="card-body">
+          <div class="rq-toolbar">
+            <div class="rq-tabs" role="tablist" aria-label="สถานะผลตอบรับ">
+              <button type="button" class="rq-tab rq-tab--wait" role="tab" id="caq-tab-waiting" aria-selected="true" onclick="setCourseAcceptanceTab('waiting')">รอผล <span class="rq-tab-count" id="caq-count-waiting">0</span></button>
+              <button type="button" class="rq-tab" role="tab" id="caq-tab-recorded" aria-selected="false" onclick="setCourseAcceptanceTab('recorded')">บันทึกแล้ว รอเจ้าหน้าที่ยืนยัน <span class="rq-tab-count" id="caq-count-recorded">0</span></button>
+            </div>
+            <label class="rq-search">
+              <span class="material-icons" aria-hidden="true">search</span>
+              <input type="search" id="caq-search" class="input-field" placeholder="ค้นหาบริษัท รหัส หรือชื่อนิสิต" oninput="renderCourseAcceptance()" aria-label="ค้นหาบริษัทหรือนิสิต" />
+            </label>
+          </div>
+          <p class="rq-intro" id="caq-intro"></p>
+          <div class="rq-list" id="caq-list"><div class="rq-empty">กำลังโหลด...</div></div>
         </div>
       </section>
     </div>
@@ -2221,6 +2265,10 @@ ${majorOptionsHtml("                    ")}
             </div>
           </div>
           <div style="display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-shrink:0;">
+            <!-- บริษัทที่ควรพิจารณาก่อนส่งนิสิต (SCRUM-142): เจ้าหน้าที่แก้ได้ · อาจารย์ประจำวิชาดูอย่างเดียว -->
+            <button type="button" onclick="window.openCompanyAdvisories('', window.loadSuperAdminOverview)" style="background:#FFFFFF; color:#1E3A8A; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
+              <span class="material-icons" style="font-size:16px;" aria-hidden="true">fact_check</span> บริษัทที่ควรพิจารณา
+            </button>
             <button type="button" class="staff-only" onclick="openCompanyImportModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">upload_file</span> นำเข้าบริษัท (Excel)
             </button>
@@ -2305,6 +2353,7 @@ ${majorOptionsHtml("                    ")}
             </button>
           </div>
         </div>
+        <div id="pending-companies-branch-note" style="display:none; padding:10px 24px; background:#EFF6FF; border-bottom:1px solid #DBEAFE; font-size:12.5px; color:#1E40AF;"></div>
         <div id="pending-companies-content" style="overflow:hidden; opacity:1; max-height:5000px; transition:max-height 220ms ease, opacity 180ms ease;">
           <div class="card-body">
             <div style="display:flex; justify-content:center; align-items:center; margin-bottom:14px;">
@@ -2557,6 +2606,10 @@ ${majorOptionsHtml("                    ")}
               <input type="text" id="cfg-doc-prefix" class="input-field" value="อว 7316/" style="margin-top:4px;" />
             </div>
             <div>
+              <label for="cfg-next-letter-no" style="font-size:12.5px; font-weight:700; color:#334155;">เลขหนังสือถัดไป <span style="font-weight:500; color:#64748B;">(หลัง "ว" · รันต่อให้เอง เริ่มใหม่ทุกปี)</span></label>
+              <input type="text" id="cfg-next-letter-no" class="input-field" inputmode="numeric" maxlength="5" style="margin-top:4px;" />
+            </div>
+            <div>
               <label style="font-size:12.5px; font-weight:700; color:#334155;">ชื่อผู้ลงนามหนังสือราชการ</label>
               <input type="text" id="cfg-dean-name" class="input-field" value="ผู้ช่วยศาสตราจารย์ ดร.พรเทพ โรจนวสุ" style="margin-top:4px;" />
             </div>
@@ -2618,6 +2671,11 @@ ${majorOptionsHtml("                    ")}
               <option value="CONFIRM_RESPONSE">รอยืนยันแบบตอบรับ</option>
               <option value="ACCEPTED">ตอบรับแล้ว / รอออกหนังสือส่งตัว</option>
               <option value="DISPATCHED">ออกหนังสือส่งตัวแล้ว</option>
+              <optgroup label="สัมภาษณ์">
+                <option value="IV_WAIT">รอนัดสัมภาษณ์ (ยังไม่ได้วัน)</option>
+                <option value="IV_WAIT_LONG">รอนัดสัมภาษณ์ 14 วันขึ้นไป</option>
+                <option value="IV_SCHEDULED">รอสัมภาษณ์ (ได้วันแล้ว)</option>
+              </optgroup>
             </select>
             <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:#475569; cursor:pointer; white-space:nowrap;">
               <input type="checkbox" id="doc-queue-hide-none" onchange="renderDocumentQueueTable()" checked style="width:15px; height:15px; accent-color:#4338CA;" />
@@ -3144,7 +3202,6 @@ ${ICT_MAJORS.map((m) => `            <label style="display:flex; align-items:cen
             <select id="mc-status" class="input-field" style="margin-top:4px; cursor:pointer;">
               <option value="VERIFIED">✅ ยืนยันแล้ว (Master Data)</option>
               <option value="PARTNER">🏛️ สถานประกอบการที่คณะ ICT เป็นผู้เพิ่มข้อมูล</option>
-              <option value="BLACKLIST">⛔ งดส่งนิสิต (Blacklist / เฝ้าระวัง)</option>
               <option id="mc-status-opt-pending" value="PENDING_REVIEW" style="display:none;">⏳ ส่งกลับไปตารางรออนุมัติ / ยุบรวม (เฉพาะที่นิสิตเพิ่ม)</option>
             </select>
           </div>
@@ -4179,7 +4236,7 @@ ${majorOptionsHtml("              ")}
 
 // เมนูที่เปิดจากลิงก์ ?ws= ได้ (ตรงกับรายการใน admin_dashboard.ts)
 const STAFF_WORKSPACES = ["unlock", "events", "companies", "coopjobs", "documents", "regcheck", "coop", "checklist", "issues"];
-const COURSE_WORKSPACES = ["training", "companies", "companysummary"];
+const COURSE_WORKSPACES = ["training", "acceptance", "companies", "companysummary"];
 
 /**
  * ลิงก์ ?ws=xxx → HTML เริ่มต้นเปิดเมนูนั้นเลย (ไม่แสดง "ภาพรวม" ก่อนแล้วค่อยสลับ)
@@ -4216,7 +4273,7 @@ const COURSE_BODY_HTML = PAGE_BODY_HTML
   .replace('id="admin-brand-subtitle">Super Admin · ICT UP<', 'id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<')
   .replace(
     /(<div class="admin-sidebar-note" id="admin-sidebar-note">)[\s\S]*?(<\/div>)/,
-    "$1<strong>อาจารย์ประจำวิชา</strong>ดูรายชื่อนิสิต อนุมัติชั่วโมงอบรม และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)$2"
+    "$1<strong>อาจารย์ประจำวิชา</strong>อนุมัติชั่วโมงอบรม บันทึกผลตอบรับ และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)$2"
   );
 
 const escHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);

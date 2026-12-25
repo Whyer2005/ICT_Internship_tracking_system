@@ -74,12 +74,14 @@ async function initStudentDetail() {
     renderProfile(data.student);
     renderCurriculumCheck(data.curriculumCheck);
     renderProfileEditHistory(data.profileEditHistory);
+    renderStaffFill(data.staffFillLogs);
     renderNotInterning(data);
     renderTrainings(data.trainings, data.trainingSummary);
     renderCv(data.cv, data.cvComments, data.canCommentCv);
     renderCompanies(data.companies, data.acceptanceWorkflow);
     renderSubmissions(data.companies, data.acceptanceWorkflow);
     renderPlacement(data.placement, data);
+    canRecordAcceptance = Boolean(isActingAsCourseAdmin && data.courseAcceptance?.canRecord);
     renderAcceptanceFormReview(data.acceptanceWorkflow);
     renderDocumentSummary(data);
     renderCoopSummary(data.coop);
@@ -243,6 +245,22 @@ window.setStudentInternshipType = async function(studentId, internshipType) {
 // อาจารย์ประจำวิชา (เฉพาะสาขาตน) ตั้ง/ยกเลิกได้ — อาจารย์ที่ปรึกษา / เจ้าหน้าที่ดูอย่างเดียว
 // =====================================================================
 let niStudentLabel = '';
+
+// เจ้าหน้าที่กรอกแทนนิสิต (SCRUM-189): ปุ่มเฉพาะบทบาทเจ้าหน้าที่ + ประวัติให้ทุกบทบาทที่เปิดหน้านี้เห็น
+function renderStaffFill(logs) {
+  const btn = document.getElementById('sd-staff-fill');
+  if (btn) btn.style.display = isActingAsStaff ? 'flex' : 'none';
+  const box = document.getElementById('sd-staff-fill-log');
+  if (!box) return;
+  const list = Array.isArray(logs) ? logs : [];
+  box.style.display = list.length ? 'block' : 'none';
+  if (!list.length) return;
+  const label = { CHECKLIST: 'Checklist', ACCEPTANCE: 'แบบตอบรับ' };
+  const day = (v) => new Date(v).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+  box.innerHTML = `<strong>เจ้าหน้าที่กรอกแทนนิสิต ${list.length} ครั้ง</strong>
+    <ul style="margin:4px 0 0; padding-left:20px;">${list.map((l) => `<li>${niEsc(label[l.action] || l.action)}: ${niEsc(l.detail)}
+      <div style="font-size:13px;">นิสิตมายื่น ${day(l.effectiveDate)} · บันทึก ${day(l.createdAt)} โดย ${niEsc(l.filledBy)} · เหตุผล: ${niEsc(l.reason)}</div></li>`).join('')}</ul>`;
+}
 
 function niEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1218,7 +1236,7 @@ function renderCompanies(companies, acceptanceWf) {
     let acceptanceBadge = '<span class="sd-muted">-</span>';
     if (acceptanceWf && acceptanceWf.companyResponseFileUrl) {
       const isTargetComp = (acceptanceWf.companyName && c.name && acceptanceWf.companyName.trim().toLowerCase() === c.name.trim().toLowerCase()) || companies.length === 1;
-      if (isTargetComp) acceptanceBadge = acceptanceChip(acceptanceWf.companyResponseStatus);
+      if (isTargetComp) acceptanceBadge = acceptanceChip(acceptanceWf.companyResponseStatus, acceptanceWf.courseAcceptance);
     }
 
     // คอลัมน์การดำเนินการ:
@@ -1258,7 +1276,8 @@ function renderCompanies(companies, acceptanceWf) {
 }
 
 // ป้ายสถานะแบบตอบรับ (companyResponseStatus)
-function acceptanceChip(status) {
+function acceptanceChip(status, course = null) {
+  if (status === 'ADVISOR_APPROVED' && course) return sdChip('info', 'pending_actions', `${course.result === 'REJECTED' ? 'ไม่รับ' : 'รับ'} · รอเจ้าหน้าที่ยืนยัน`);
   if (status === 'WAITING_ADVISOR_APPROVAL') return sdChip('wait', 'hourglass_top', 'รอที่ปรึกษาตรวจ');
   if (status === 'ADVISOR_APPROVED') return sdChip('info', 'pending_actions', 'รอตรวจสอบจากแอดมิน');
   if (status === 'ACCEPTED') return sdChip('ok', 'task_alt', 'อนุมัติแล้ว');
@@ -1370,16 +1389,14 @@ window.closeChecklistModal = function() {
 // 5. สถานะการยื่น (อ่านอย่างเดียว)
 // ==========================================
 // สถานะการยื่น/สัมภาษณ์ — หน้าตาและกติกาเดียวกับแท็บ "สถานะการยื่น" ของนิสิต (status_all.ts) แต่ดูอย่างเดียว
-// - วัน/เวลานัดสัมภาษณ์ = submission.updatedAt (นิสิตตั้งจากปฏิทิน)
+// - สถานะ 4 แบบ + วันนัด มาจาก c.interview (src/utils/interviewStatus.ts)
 // - เจ้าหน้าที่ยืนยันใบตอบรับแล้ว (ACCEPTED) → บริษัทที่ออกหนังสือถือว่า "สัมภาษณ์ผ่านแล้ว"
 // - หมายเหตุ (เอกสารราชการ/ใบตอบรับ) เป็นข้อมูลระดับนิสิต → แสดงที่แถวบริษัทที่ออกหนังสือ (ไม่พบใช้แถวแรก)
 const ADMIN_SUB_STATUS = {
-  NOT_SUBMITTED: { tone: 'gray', label: 'ยังไม่ได้ยื่น' },
-  SUBMITTED_WAITING: { tone: 'blue', label: 'ยื่นแล้ว รอสัมภาษณ์' },
-  INTERVIEWED_PENDING: { tone: 'amber', label: 'สัมภาษณ์แล้ว รอผล' },
-  INTERVIEW_PASSED: { tone: 'green', label: 'สัมภาษณ์ผ่านแล้ว' },
-  INTERVIEW_FAILED_REAPPLIED: { tone: 'red', label: 'สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว' },
+  NONE: { tone: 'gray', label: 'ยังไม่ได้ยื่น' },
 };
+/** วันนัดสัมภาษณ์ (null = ยังไม่ได้วัน) — server คำนวณให้ใน c.interview (SCRUM-195) */
+const admInterviewAt = (c) => admSubDate(c.interview?.at);
 
 function admSubDate(value) {
   const d = value ? new Date(value) : null;
@@ -1405,6 +1422,7 @@ function admSubNoteHtml(wf) {
       ? ` <a href="${sdEsc(wf.companyResponseFileUrl)}" target="_blank" rel="noopener noreferrer" class="sub-note-link">ดูไฟล์</a>`
       : '';
     const who = wf.companyResponseStatus === 'WAITING_ADVISOR_APPROVAL' ? 'รออาจารย์ที่ปรึกษาตรวจ'
+      : wf.companyResponseStatus === 'ADVISOR_APPROVED' && wf.courseAcceptance ? `อาจารย์ประจำวิชาบันทึก: ${wf.courseAcceptance.result === 'REJECTED' ? 'ไม่รับ' : 'รับ'} · รอเจ้าหน้าที่ยืนยัน`
       : wf.companyResponseStatus === 'ADVISOR_APPROVED' ? 'อาจารย์ตรวจแล้ว · รอเจ้าหน้าที่ยืนยัน'
       : 'รอเจ้าหน้าที่ยืนยัน';
     return note('sky', 'info', `อัปโหลดใบตอบรับแล้ว (${who})`, link);
@@ -1418,22 +1436,22 @@ function renderSubmissions(companies, wf) {
   const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
   const approved = (companies || []).filter(c => c.checklistStatus === 'APPROVED');
 
-  const rawStatus = (c) => (c.submission && c.submission.status) || 'NOT_SUBMITTED';
-  const activeRaw = approved.filter(c => rawStatus(c) !== 'INTERVIEW_FAILED_REAPPLIED');
+  const rawStatus = (c) => c.interview?.key || 'NONE';
+  const activeRaw = approved.filter(c => rawStatus(c) !== 'FAILED');
   const accName = String(wf?.companyName || '').trim();
   const docRow = (accName && activeRaw.find(c => String(c.name || '').trim() === accName)) || activeRaw[0] || null;
   const lockedId = wf?.companyResponseStatus === 'ACCEPTED' && docRow ? docRow.id : null;
-  const status = (c) => (c.id === lockedId ? 'INTERVIEW_PASSED' : rawStatus(c));
+  const status = (c) => (c.id === lockedId ? 'PASSED' : rawStatus(c));
 
   // การ์ดสรุป
-  setText('adm-sub-stat-total', String(approved.filter(c => status(c) !== 'NOT_SUBMITTED').length));
-  setText('adm-sub-stat-failed', String(approved.filter(c => status(c) === 'INTERVIEW_FAILED_REAPPLIED').length));
-  setText('adm-sub-stat-passed', String(approved.filter(c => status(c) === 'INTERVIEW_PASSED').length));
+  setText('adm-sub-stat-total', String(approved.filter(c => status(c) !== 'NONE').length));
+  setText('adm-sub-stat-failed', String(approved.filter(c => status(c) === 'FAILED').length));
+  setText('adm-sub-stat-passed', String(approved.filter(c => status(c) === 'PASSED').length));
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const next = approved
-    .filter(c => status(c) !== 'NOT_SUBMITTED')
-    .map(c => admSubDate(c.submission?.updatedAt))
+    .filter(c => status(c) === 'SCHEDULED')
+    .map(admInterviewAt)
     .filter(d => d && d.getTime() >= today.getTime())
     .sort((x, y) => x.getTime() - y.getTime())[0];
   const badge = document.getElementById('adm-sub-stat-next-badge');
@@ -1455,16 +1473,16 @@ function renderSubmissions(companies, wf) {
   }
 
   // กำลังดำเนินการก่อน แล้วตามด้วยที่สัมภาษณ์ไม่ผ่าน
-  const failed = approved.filter(c => status(c) === 'INTERVIEW_FAILED_REAPPLIED');
-  const rows = [...approved.filter(c => status(c) !== 'INTERVIEW_FAILED_REAPPLIED'), ...failed];
+  const failed = approved.filter(c => status(c) === 'FAILED');
+  const rows = [...approved.filter(c => status(c) !== 'FAILED'), ...failed];
   setText('adm-sub-count-text', `แสดงผล ${rows.length} บริษัท${failed.length ? ` (ไม่ผ่าน ${failed.length})` : ''}`);
   const noteHtml = admSubNoteHtml(wf);
 
   tbody.innerHTML = rows.map((c, idx) => {
     const st = status(c);
-    const opt = ADMIN_SUB_STATUS[st] || ADMIN_SUB_STATUS.NOT_SUBMITTED;
+    const opt = st === 'PASSED' ? { tone: 'green', label: 'ผ่านสัมภาษณ์' } : c.interview || ADMIN_SUB_STATUS.NONE;
     const approvedAt = admSubDate(c.reviewedAt);
-    const when = st !== 'NOT_SUBMITTED' ? admSubDate(c.submission?.updatedAt) : null;
+    const when = admInterviewAt(c);
     const isFuture = Boolean(when && when.getTime() >= today.getTime());
     const locked = c.id === lockedId;
     // ยืนยันใบตอบรับแล้ว = สีเขียวเหมือนผ่าน + ไอคอนกุญแจ (ฝั่งนิสิตใช้สีเทาเพราะสื่อว่าแก้ไม่ได้)
@@ -1472,10 +1490,10 @@ function renderSubmissions(companies, wf) {
             <span class="sub-status-dot"></span><span class="sub-status-label">${opt.label}</span>${locked ? '<span class="material-icons sub-status-caret">lock</span>' : ''}
           </span>`;
     const dateHtml = when
-      ? `<span class="sub-date" style="cursor:default;" title="${isFuture ? 'วันนัดสัมภาษณ์' : 'อัปเดตล่าสุด'}"><span class="material-icons">event</span>${admSubDateText(when)} · ${admSubTimeText(when)}</span>`
-      : '<span class="sub-date-empty">— <span class="sub-chip sub-chip--muted">ยังไม่ได้อัปเดต</span></span>';
+      ? `<span class="sub-date" style="cursor:default;" title="${c.interview?.note || 'วันนัดสัมภาษณ์'}"><span class="material-icons">event</span>${admSubDateText(when)} · ${admSubTimeText(when)}</span>`
+      : `<span class="sub-date-empty">${st === 'WAIT_SCHEDULE' ? 'ยังไม่ได้วัน' : '—'}</span>`;
     return `
-      <tr class="${st === 'SUBMITTED_WAITING' ? 'sub-row--highlight' : ''}">
+      <tr class="${st === 'WAIT_SCHEDULE' || st === 'SCHEDULED' ? 'sub-row--highlight' : ''}">
         <td class="sub-col-no">${idx + 1}</td>
         <td>
           <div class="sub-company"><div class="sub-company-text">
@@ -1791,6 +1809,21 @@ window.toggleDetailCklHistoryRow = function(key) {
 // 7. ตรวจสอบเอกสารแบบตอบรับจากสถานประกอบการ (Acceptance Form Review)
 // ==========================================
 let lastAcceptanceFileUrl = '';
+let canRecordAcceptance = false; // อาจารย์ประจำวิชาบันทึกผลแทนนิสิตได้ (SCRUM-194)
+
+/** ปุ่มของอาจารย์ประจำวิชา: บริษัทส่งคำตอบมาที่อาจารย์โดยตรง (components/course_acceptance.ts) */
+function recordAcceptanceCallout(again) {
+  if (!canRecordAcceptance) return '';
+  return `
+    <div class="sd-callout sd-callout--info" style="margin-bottom:14px;">
+      <span class="material-icons" aria-hidden="true">forward_to_inbox</span>
+      <div class="sd-callout-text"><b>${again ? 'ต้องการแก้ผลที่บันทึกไว้?' : 'บริษัทส่งคำตอบมาที่อาจารย์โดยตรง?'}</b>
+        <small>${again ? 'บันทึกใหม่ได้จนกว่าเจ้าหน้าที่จะยืนยัน' : 'บันทึกรับ/ไม่รับพร้อมหลักฐาน แล้วส่งให้เจ้าหน้าที่ยืนยัน — นิสิตไม่ต้องอัปโหลดเอง'}</small></div>
+      <button type="button" class="sd-btn sd-btn--primary" onclick="window.openCourseAcceptance(${Number(studentId)}, () => initStudentDetail())">
+        <span class="material-icons">edit_note</span> ${again ? 'บันทึกผลใหม่' : 'บันทึกผลตอบรับ'}
+      </button>
+    </div>`;
+}
 
 function renderAcceptanceFormReview(wf) {
   const section = document.getElementById('admin-acceptance-section');
@@ -1800,12 +1833,12 @@ function renderAcceptanceFormReview(wf) {
   section.style.display = 'block';
 
   if (wf && !wf.companyResponseFileUrl && wf.advisorAcceptanceStatus === 'RETURNED' && wf.companyResponseStatus === 'WAITING_RESPONSE') {
-    body.innerHTML = sdEmpty('undo', 'ส่งแบบตอบรับกลับให้นิสิตแก้แล้ว — รออัปโหลดฉบับใหม่',
+    body.innerHTML = recordAcceptanceCallout(false) + sdEmpty('undo', 'ส่งแบบตอบรับกลับให้นิสิตแก้แล้ว — รออัปโหลดฉบับใหม่',
       `เหตุผล: ${sdEsc(wf.advisorAcceptanceNote || '-')}`);
     return;
   }
   if (!wf || !wf.companyResponseFileUrl) {
-    body.innerHTML = sdEmpty('hourglass_empty', 'นิสิตยังไม่ได้อัปโหลดแบบตอบรับ',
+    body.innerHTML = recordAcceptanceCallout(false) + sdEmpty('hourglass_empty', 'นิสิตยังไม่ได้อัปโหลดแบบตอบรับ',
       'จะปรากฏเมื่อนิสิตนำหนังสือขอความอนุเคราะห์ไปยื่นบริษัทและอัปโหลดแบบตอบรับกลับเข้าระบบ');
     return;
   }
@@ -1845,7 +1878,11 @@ function renderAcceptanceFormReview(wf) {
       <span class="sd-vstep-dot"><span class="material-icons" aria-hidden="true">${icon}</span></span>
       <div class="sd-vstep-text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>
     </li>`;
-  const advisorStep = isPendingAdvisor ? step('now', 'hourglass_top', 'อาจารย์ที่ปรึกษาตรวจ', 'กำลังรอตรวจ')
+  // อาจารย์ประจำวิชาบันทึกผล (SCRUM-194) → ไม่มีขั้นที่ปรึกษาตรวจ
+  const course = (isAdvisorApproved || isAccepted) && wf.courseAcceptance ? wf.courseAcceptance : null;
+  const courseLabel = course ? `${course.result === 'REJECTED' ? 'ไม่รับ' : 'รับเข้าฝึกงาน'} (${{ FORM: 'แบบตอบรับ', EMAIL: 'อีเมล', LINE: 'LINE' }[course.channel] || '-'})` : '';
+  const advisorStep = course ? step('done', 'remove', 'อาจารย์ที่ปรึกษา', 'ไม่ต้องตรวจซ้ำ')
+    : isPendingAdvisor ? step('now', 'hourglass_top', 'อาจารย์ที่ปรึกษาตรวจ', 'กำลังรอตรวจ')
     : isRejected ? step('bad', 'close', 'อาจารย์ที่ปรึกษาตรวจ', 'ไม่อนุมัติ / บริษัทปฏิเสธ')
     : step('done', 'check', 'อาจารย์ที่ปรึกษาอนุมัติ', sdEsc([wf.advisorAcceptanceReviewedBy, fmtDT(wf.advisorAcceptanceReviewedAt)].filter(Boolean).join(' · ')));
   const staffStep = isAccepted ? step('done', 'check', 'เจ้าหน้าที่ยืนยันแล้ว', sdEsc(fmtDT(wf.companyResponseConfirmedAt)))
@@ -1869,6 +1906,11 @@ function renderAcceptanceFormReview(wf) {
   } else if (isPendingAdvisor) {
     actionHtml = `<div class="sd-callout sd-callout--wait"><span class="material-icons" aria-hidden="true">hourglass_top</span>
       <div class="sd-callout-text"><b>รออาจารย์ที่ปรึกษาตรวจประเมินแบบตอบรับ</b><small>การตรวจขั้นนี้เป็นหน้าที่ของอาจารย์ที่ปรึกษา (คุณดูได้อย่างเดียว)</small></div></div>`;
+  } else if (isAdvisorApproved && course) {
+    const prev = course.replaced;
+    actionHtml = `<div class="sd-callout sd-callout--${course.result === 'REJECTED' ? 'bad' : 'info'}"><span class="material-icons" aria-hidden="true">pending_actions</span>
+      <div class="sd-callout-text"><b>อาจารย์ประจำวิชาบันทึกผล: ${sdEsc(courseLabel)} · รอเจ้าหน้าที่ยืนยัน</b>
+      <small>บันทึกโดย ${sdEsc(course.by)} · ${sdEsc(fmtDT(course.at))}${course.note ? ` · หมายเหตุ: "${sdEsc(course.note)}"` : ''}${course.result === 'REJECTED' ? ' · นิสิตยื่นบริษัทใหม่ได้หลังเจ้าหน้าที่ยืนยัน' : ''}${prev && prev.fileUrl ? ` · ใช้แทนไฟล์เดิม <a href="${sdEsc(prev.fileUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">${sdEsc(prev.fileName || 'ดูไฟล์')}</a>` : ''}</small></div></div>`;
   } else if (isAdvisorApproved) {
     actionHtml = `<div class="sd-callout sd-callout--info"><span class="material-icons" aria-hidden="true">pending_actions</span>
       <div class="sd-callout-text"><b>อาจารย์ที่ปรึกษาอนุมัติแล้ว · รอตรวจสอบจากแอดมิน</b>
@@ -1909,16 +1951,19 @@ function renderAcceptanceFormReview(wf) {
             <div class="sd-plc-name">${sdEsc(wf.companyName || 'สถานประกอบการ')}</div>
             <div class="sd-acc-file"><span class="material-icons" aria-hidden="true">picture_as_pdf</span>${sdEsc(wf.companyResponseFileName || 'ไฟล์แบบตอบรับ')}${wf.companyResponseUploadedAt ? ` <span class="sd-dot">·</span> อัปโหลดเมื่อ ${sdEsc(fmtDT(wf.companyResponseUploadedAt))}` : ''}</div>
           </div>
-          ${acceptanceChip(status)}
+          ${acceptanceChip(status, course)}
         </div>
 
         ${actionHtml}
+        ${recordAcceptanceCallout(Boolean(course))}
 
         <div class="sd-acc-grid">
           <div class="sd-acc-card">
             <div class="sd-acc-card-title"><span class="material-icons" aria-hidden="true">timeline</span> ขั้นตอนการอนุมัติ</div>
             <ol class="sd-vsteps" aria-label="ขั้นตอนการอนุมัติแบบตอบรับ">
-              ${step('done', 'upload_file', 'นิสิตอัปโหลดแบบตอบรับ', sdEsc(fmtDT(wf.companyResponseUploadedAt)))}
+              ${course
+                ? step('done', 'edit_note', 'อาจารย์ประจำวิชาบันทึกผล', sdEsc([courseLabel, course.by, fmtDT(course.at)].filter(Boolean).join(' · ')))
+                : step('done', 'upload_file', 'นิสิตอัปโหลดแบบตอบรับ', sdEsc(fmtDT(wf.companyResponseUploadedAt)))}
               ${advisorStep}
               ${staffStep}
             </ol>
@@ -1990,7 +2035,7 @@ function renderDocumentSummary(data) {
     : checklistPending > 0 ? ['wait', `รออาจารย์ตรวจ ${checklistPending} บริษัท`]
     : checklistRejected > 0 ? ['bad', `ไม่ผ่าน ${checklistRejected} บริษัท`]
     : ['muted', 'ยังไม่ได้ยื่น'];
-  const interviewPassed = companies.filter(c => c.submission && c.submission.status === 'INTERVIEW_PASSED').length;
+  const interviewPassed = companies.filter(c => c.interview?.key === 'PASSED').length;
   const interviewRow = interviewPassed > 0 ? ['ok', `ผ่าน ${interviewPassed} บริษัท`] : ['muted', 'ยังไม่มีผล'];
   const wf = data.acceptanceWorkflow;
   const accStatus = wf && wf.companyResponseFileUrl ? wf.companyResponseStatus : '';
@@ -2094,8 +2139,8 @@ function updateDetailNav(data) {
     else if (ckApproved) setNavBadge('checklist', `ผ่าน ${ckApproved}`, 'done');
     else setNavBadge('checklist', 'ไม่ผ่าน', 'fail');
 
-    const passed = companies.filter((c) => c.submission && c.submission.status === 'INTERVIEW_PASSED').length;
-    const submitted = companies.filter((c) => c.submission && c.submission.status && c.submission.status !== 'NOT_SUBMITTED').length;
+    const passed = companies.filter((c) => c.interview?.key === 'PASSED').length;
+    const submitted = companies.filter((c) => c.interview && c.interview.key !== 'NONE').length;
     setNavBadge('submission', passed ? `ผ่าน ${passed}` : submitted ? `ยื่น ${submitted}` : '-', passed ? 'done' : submitted ? 'pending' : 'muted');
 
     const wf = data.acceptanceWorkflow;

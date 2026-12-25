@@ -18,6 +18,7 @@ let isNotInterningStudent = false;
 let notInterningReasonText = '';
 // บริษัทที่อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ หลัง Checklist อนุมัติแล้ว
 let infoEditUnlockedIds: number[] = [];
+let wrongProvinceById: Record<string, string> = {}; // ที่ปรึกษาแจ้งว่าจังหวัดผิด (SCRUM-193)
 // ยื่น Checklist ได้หลายบริษัท (src/utils/multiCompany.ts) — ข้อมูลจาก GET /api/student/companies
 let canAddCompanyFlag = false;
 let addCompanyBlockText = '';
@@ -486,12 +487,43 @@ window.confirmCompanyMapPicker = function() {
   if (addrInput && !addrLocked && !p.address) addrInput.focus();
 };
 
+// =====================================================================
+// โหมดเจ้าหน้าที่กรอกแทนนิสิต (SCRUM-189): /checklist?fill=<studentId> — มาจากหน้าต่าง "กรอกแทนนิสิต" (components/staff_fill.js)
+// ฟอร์มและกติกาเดียวกับนิสิต ต่างที่ API ปลายทาง + ต้องมีเหตุผลที่กรอกไว้ก่อน · เปิดลิงก์ตรงโดยไม่มีเหตุผล = พากลับหน้านิสิต
+// =====================================================================
+const STAFF_FILL = (() => {
+  const id = Number(new URLSearchParams(window.location.search).get('fill')) || 0;
+  if (!id) return null;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('ict:staff-fill') || 'null');
+    if (saved && saved.student && saved.student.id === id && saved.meta) return { id, student: saved.student, meta: saved.meta };
+  } catch (_) { /* ข้อมูลเสีย = ให้เริ่มใหม่ */ }
+  window.location.replace(`/admin-student-detail?id=${id}`);
+  return null;
+})();
+const CHECKLIST_API = STAFF_FILL ? `/api/admin/super-admin/on-behalf/${STAFF_FILL.id}` : '/api/student';
+
+function showStaffFillBanner() {
+  const main = document.querySelector('main.main-content');
+  if (!main || document.getElementById('staff-fill-banner')) return;
+  const box = document.createElement('div');
+  box.id = 'staff-fill-banner';
+  box.style.cssText = 'display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:14px 18px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:14px; color:#78350F; font-size:14px; line-height:1.6;';
+  const s = STAFF_FILL.student;
+  box.innerHTML = `<span class="material-icons" aria-hidden="true">edit_note</span>
+    <div style="flex:1 1 260px; min-width:0;"><b>กำลังกรอกแทน ${escapeHtml(s.nameTh)} (${escapeHtml(s.studentCode)})</b><br>เหตุผล: ${escapeHtml(STAFF_FILL.meta.reason)}</div>
+    <a href="/admin-student-detail?id=${STAFF_FILL.id}" style="color:#92400E; font-weight:700;">ยกเลิก กลับหน้านิสิต</a>`;
+  main.prepend(box);
+}
+
 async function loadData() {
   try {
+    if (STAFF_FILL) showStaffFillBanner();
+    const skip = Promise.resolve({ json: async () => ({ success: true }) }); // ชั่วโมง/CV ไม่ใช้ในโหมดกรอกแทน
     const [trainRes, cvRes, profRes] = await Promise.all([
-      fetch('/api/student/trainings'),
-      fetch('/api/student/cv'),
-      fetch('/api/student/profile')
+      STAFF_FILL ? skip : fetch('/api/student/trainings'),
+      STAFF_FILL ? skip : fetch('/api/student/cv'),
+      fetch(`${CHECKLIST_API}/profile`)
     ]);
     const trainData = await trainRes.json();
     const cvData = await cvRes.json();
@@ -506,8 +538,8 @@ async function loadData() {
     void cvData;
 
     const [tplRes, compRes] = await Promise.all([
-      fetch('/api/student/checklist-template'),
-      fetch('/api/student/companies')
+      fetch(`${CHECKLIST_API}/checklist-template`),
+      fetch(`${CHECKLIST_API}/companies`)
     ]);
 
     const tplData = await tplRes.json();
@@ -521,6 +553,7 @@ async function loadData() {
     canAddCompanyFlag = Boolean(compData.canAddCompany);
     addCompanyBlockText = compData.addCompanyBlockReason || '';
     infoEditUnlockedIds = Array.isArray(compData.infoEditUnlockedCompanyIds) ? compData.infoEditUnlockedCompanyIds : [];
+    wrongProvinceById = compData.wrongProvinceByCompanyId || {};
     renderInternshipWindowBox(compData);
 
     // เติมข้อมูล Auto-suggest รายชื่อบริษัทจากฐานข้อมูลกลาง (Master Data)
@@ -630,7 +663,7 @@ async function loadData() {
     const allCompanies = compData.success && Array.isArray(compData.companies) ? compData.companies : [];
     companiesCount = allCompanies.length;
     const params = new URLSearchParams(window.location.search);
-    const wantNew = params.get('new') === '1' && !isDroppedStudent;
+    const wantNew = (params.get('new') === '1' || Boolean(STAFF_FILL)) && !isDroppedStudent; // กรอกแทน = ยื่นใบใหม่เสมอ
     const wantId = Number(params.get('companyId')) || 0;
     // ยื่นบริษัทเพิ่มไม่ได้ → แจ้งเหตุผลแล้วแสดงบริษัทเดิม
     if (wantNew && allCompanies.length > 0 && !canAddCompanyFlag) {
@@ -1424,7 +1457,11 @@ function renderCompanyCard(comp, index) {
           <span class="material-icons" style="font-size:18px;">lock</span>
           <span>ช่องสีเทาเป็นข้อมูลจากประกาศสหกิจ แก้ไขไม่ได้ — ถ้าข้อมูลไม่ถูกต้อง ให้ติดต่อเจ้าหน้าที่ (Admin)</span>
         </div>
-        ${isInfoEditUnlocked ? `
+        ${comp.id && wrongProvinceById[comp.id] && !isDroppedStudent ? `
+        <div role="alert" style="margin-bottom:12px; padding:10px 14px; background:#FFF7ED; border:1px solid #FDBA74; border-radius:10px; font-size:13px; line-height:1.6; color:#9A3412; display:flex; align-items:flex-start; gap:8px;">
+          <span class="material-icons" style="font-size:20px;">wrong_location</span>
+          <span><b>อาจารย์ที่ปรึกษาแจ้งว่าจังหวัด "${escapeHtml(wrongProvinceById[comp.id])}" ไม่ถูกต้อง</b> — แก้จังหวัด (และที่อยู่ถ้าผิด) แล้วกดบันทึก · สถานะ Checklist ไม่เปลี่ยน${comp.checklistStatus === 'APPROVED' ? ' · บันทึกได้ 1 ครั้ง' : ''}</span>
+        </div>` : isInfoEditUnlocked ? `
         <div style="margin-bottom:12px; padding:10px 14px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; font-size:12.5px; color:#92400E; display:flex; align-items:center; gap:8px;">
           <span class="material-icons" style="font-size:18px;">edit_note</span>
           <span>อาจารย์ที่ปรึกษาอนุญาตให้แก้ไขข้อมูลบริษัท/ผู้ติดต่อ (แก้ได้ 1 ครั้ง) — ชื่อบริษัทและคำตอบ Checklist ยังแก้ไม่ได้</span>
@@ -1697,10 +1734,10 @@ document.getElementById('save-all-btn').addEventListener('click', async () => {
         body: JSON.stringify(payload)
       });
     } else {
-      res = await fetch('/api/student/companies', {
+      res = await fetch(`${CHECKLIST_API}/companies`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(STAFF_FILL ? { ...payload, staffFill: STAFF_FILL.meta } : payload)
       });
     }
 
@@ -1715,7 +1752,8 @@ document.getElementById('save-all-btn').addEventListener('click', async () => {
     }
 
     alert('✅ ' + (data.message || 'บันทึกข้อมูล Checklist สถานประกอบการเรียบร้อยแล้ว'));
-    window.location.href = '/status-all';
+    if (STAFF_FILL) sessionStorage.removeItem('ict:staff-fill');
+    window.location.href = STAFF_FILL ? `/admin-student-detail?id=${STAFF_FILL.id}&tab=checklist` : '/status-all';
   } catch (err) {
     console.error('Error saving companies:', err);
     alert('เกิดข้อผิดพลาดในการบันทึกข้อมูล');
@@ -1742,6 +1780,10 @@ function renderInternshipWindowBox(compData) {
   }
 
   const windows = Array.isArray(compData.openInternshipWindows) ? compData.openInternshipWindows : [];
+  // รอบเดิมเลยกำหนดแล้ว แต่ยังมีรอบอื่นเปิด (SCRUM-189)
+  const lateNote = compData.lateWindowNote
+    ? `<div style="display:flex; gap:8px; align-items:flex-start; margin-bottom:10px; padding:12px 16px; background:#FEF2F2; border:1px solid #FECACA; border-radius:14px; color:#7F1D1D; font-size:13.5px; line-height:1.6;"><span class="material-icons" aria-hidden="true" style="font-size:20px;">info</span><span>${escapeHtml(compData.lateWindowNote)} หรือยื่นรอบถัดไปด้านล่าง</span></div>`
+    : '';
   if (windows.length === 0) {
     box.innerHTML = '';
     box.style.display = 'none';
@@ -1750,15 +1792,15 @@ function renderInternshipWindowBox(compData) {
   box.style.display = '';
 
   const closeText = (w) => w.closeDate ? ` • ยื่นได้ถึง ${new Date(w.closeDate + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
-  const cohortText = (w) => compData.isStraggler ? ` (รอบของรุ่น ${escapeHtml(w.cohortCode)})` : '';
+  const cohortText = (w) => (compData.isStraggler ? ` (รอบของรุ่น ${escapeHtml(w.cohortCode)})` : '') + (STAFF_FILL ? ` — ${escapeHtml(w.statusLabel || '')}` : '');
 
   if (windows.length === 1) {
     const w = windows[0];
-    box.innerHTML = `
+    box.innerHTML = lateNote + `
       <div style="display:flex; align-items:center; gap:10px; padding:12px 16px; background:#EEF2FF; border:1px solid #C7D2FE; border-radius:14px;">
         <span class="material-icons" style="color:#4338CA;">event_available</span>
         <div style="font-size:13.5px; color:#1E1B4B;">
-          รอบออกฝึกของคุณ: <strong>${escapeHtml(w.label)}</strong>${cohortText(w)}
+          ${STAFF_FILL ? 'รอบออกฝึกของนิสิต' : 'รอบออกฝึกของคุณ'}: <strong>${escapeHtml(w.label)}</strong>${cohortText(w)}
           <div style="font-size:12px; color:#4338CA; margin-top:2px;">ระบบเลือกให้อัตโนมัติ${closeText(w)}</div>
         </div>
       </div>`;
@@ -1766,14 +1808,16 @@ function renderInternshipWindowBox(compData) {
   }
 
   const assigned = windows.some(w => w.id === compData.assignedWindowId) ? compData.assignedWindowId : '';
-  box.innerHTML = `
+  box.innerHTML = lateNote + `
     <div style="padding:14px 16px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:14px;">
       <label for="internship-window-select" style="display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:800; color:#92400E; margin-bottom:6px;">
         <span class="material-icons" style="font-size:20px;">event</span>
         เลือกรอบออกฝึกงาน <span style="color:#DC2626;">*</span>
       </label>
       <div style="font-size:12px; color:#92400E; margin-bottom:8px;">
-        ${compData.isStraggler
+        ${STAFF_FILL
+          ? 'เลือกรอบที่นิสิตจะออกฝึก — เลือกรอบที่เลยวันปิดแล้วได้'
+          : compData.isStraggler
           ? 'คุณมีสิทธิ์เลือกรอบออกฝึกที่เปิดอยู่ของรุ่นถัดไปได้'
           : 'ขณะนี้เปิดรับหลายรอบพร้อมกัน — เลือกรอบที่คุณจะออกฝึก'}
       </div>
@@ -1866,6 +1910,10 @@ function setSubmitButtonLabel(text) {
 function renderCompanySwitcher(companies, shownId, compData) {
   const box = document.getElementById('company-switcher');
   if (!box) return;
+  if (STAFF_FILL) { // กรอกแทน: ใบใหม่ใบเดียว ไม่ต้องสลับบริษัท
+    box.style.display = 'none';
+    return;
+  }
   const canAdd = canAddCompanyFlag && !isDroppedStudent;
   // บริษัทเดียวและยื่นเพิ่มไม่ได้ → ไม่ต้องมีแถบ
   if (companies.length === 0 || (companies.length === 1 && !canAdd)) {

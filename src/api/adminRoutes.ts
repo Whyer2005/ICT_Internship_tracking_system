@@ -3,8 +3,12 @@ import multer from "multer";
 import prisma from "../db";
 import requireAdmin from "../auth/requireAdmin";
 import { isStaffRequest, requireStaffOnly } from "../auth/requireStaffOnly";
-import { undoBlockReason } from "../utils/companyReview";
-import { undoCompanyMerge } from "../utils/companyMergeDb";
+import { inCourseAdminScope, isCourseAdminRequest } from "../auth/courseAdminScope";
+import { branchPendingNotForStaff, canMergeIntoBranch, toReviewStudent, undoBlockReason } from "../utils/companyReview";
+import { advisoryReasonFor, type AdvisoryRow } from "../utils/companyAdvisory";
+import { findSameLetterNo, parseNextLetterNo, rememberLetterNo, suggestLetterNo } from "../utils/letterNumber";
+import { renameCompanyRows, rowsOfMasterBranch, undoCompanyMerge } from "../utils/companyMergeDb";
+import { findMasterCompanyBranch } from "../utils/companyBranch";
 import { parseStudentSpreadsheet, parseCheckInSpreadsheet } from "../utils/studentImportParser";
 import {
   loadSuperAdminState,
@@ -16,6 +20,7 @@ import {
   getStudentRoundState,
   MasterCompanyRecord,
   type LetterBatch,
+  type StudentDocWorkflowRecord,
 } from "../utils/superAdminStore";
 import { ISSUE_ADMIN_NOTE_MAX, ISSUE_STATUS, isIssueStatus } from "../utils/issueReports";
 import {
@@ -30,6 +35,10 @@ import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/ac
 import cohortRouter, { getOpenMajorsSummary } from "./cohortRoutes";
 import { adminCoopRouter, buildCoopExportRows, coopSummaryForProfile } from "./coopRoutes";
 import { regCompareRouter } from "./regCompareRoutes";
+import { staffFillRouter } from "./staffFillRoutes";
+import { courseAcceptanceRouter } from "./courseAcceptanceRoutes";
+import { courseAcceptanceBlockReason, courseAcceptanceText } from "../utils/courseAcceptance";
+import { bestInterviewView, interviewContextFor, interviewText, interviewViewOf, interviewWaitDays, withInterview, type SubmissionLike } from "../utils/interviewStatus";
 import { CV_CATEGORY, CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvCommentError, cvCommentRole, cvState, hasCv, isCommentForOlderFile, uploadedAfterLastComment } from "../utils/cvReview";
 import {
   activeFormMajorsChangeError,
@@ -104,7 +113,7 @@ import {
   trainingResultPayload,
   withNote,
 } from "../utils/notificationRules";
-import { cohortAcademicYear, cohortCodeOf, ymd } from "../utils/internshipWindowRules";
+import { cohortAcademicYear, cohortCodeOf, todayYmdBangkok, ymd } from "../utils/internshipWindowRules";
 import {
   NOT_INTERNING_LABEL,
   NotInterningSkipCode,
@@ -171,6 +180,10 @@ router.use(cohortRouter);
 router.use(adminCoopRouter);
 // ตรวจสอบกับ REG หลังเตรียมความพร้อม (SCRUM-179)
 router.use(regCompareRouter);
+// เจ้าหน้าที่กรอกแทนนิสิตที่เลยกำหนด (SCRUM-189)
+router.use("/super-admin/on-behalf/:studentId", staffFillRouter);
+// อาจารย์ประจำวิชาบันทึกผลแบบตอบรับที่บริษัทส่งให้โดยตรง (SCRUM-194)
+router.use("/course-acceptance", courseAcceptanceRouter);
 
 const STATUS_LABELS: Record<string, Record<string, string>> = {
   readiness: {
@@ -1179,7 +1192,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       canCommentCv: Boolean(cvCommentRoleFor(req, student)),
       trainings: student.trainingRecords,
       trainingSummary: { totalSoft, totalHard, totalFacultyHard, approvedSoft, approvedHard, approvedFacultyHard },
-      companies: student.companies,
+      companies: withInterview(student.companies, state.docWorkflowMap[String(student.id)]), // + interview (SCRUM-195)
       placement: student.placement
         ? {
             ...student.placement,
@@ -1187,6 +1200,21 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
           }
         : null,
       acceptanceWorkflow: state.docWorkflowMap[String(student.id)] || null,
+      // อาจารย์ประจำวิชาบันทึกผลแบบตอบรับแทนนิสิต (SCRUM-194) — ปุ่มแสดงเฉพาะสาขาตัวเอง
+      courseAcceptance: {
+        canRecord:
+          isCourseAdminRequest(req) &&
+          inCourseAdminScope(req, student.major) &&
+          !student.isDropped &&
+          !courseAcceptanceBlockReason(state.docWorkflowMap[String(student.id)]),
+      },
+      // ประวัติที่เจ้าหน้าที่กรอกแทนนิสิต (SCRUM-189) — ทุกบทบาทที่เปิดหน้านี้ได้เห็นเหมือนกัน
+      staffFillLogs: await prisma.staffFillLog
+        .findMany({ where: { studentId: student.id }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, action: true, detail: true, effectiveDate: true, reason: true, filledBy: true, createdAt: true } })
+        .catch((err) => {
+          console.error("load staff fill logs error:", err);
+          return [];
+        }),
       // ประวัติการยื่นบริษัทที่ปิดไปแล้ว (Archive) — การ์ด "ประวัติการยื่นบริษัท" หน้าดูข้อมูลนิสิต
       archivedApplications: state.archivedApplications.filter(
         (a) => a.studentId === student.id || a.studentCode === student.studentCode
@@ -1885,18 +1913,6 @@ router.put("/students/restore", async (req: Request, res: Response) => {
 //     อาจารย์ประจำวิชาเท่านั้น (เฉพาะนิสิตในสาขาตน) · ต้องใส่เหตุผล · ตั้งได้ก่อนออกหนังสือส่งตัว
 //     body: { notInterning: true, reasonCode, reasonDetail } | { notInterning: false }
 // ==========================================
-function isCourseAdminRequest(req: Request): boolean {
-  return Boolean(req.staff?.isCourseAdmin || req.session.user?.role === "ADMIN");
-}
-
-/** อาจารย์ประจำวิชาที่ผูกสาขา (ไม่ใช่เจ้าหน้าที่กลาง) จัดการได้เฉพาะนิสิตในสาขาตน — แบบเดียวกับการตั้งตกค้าง */
-function inCourseAdminScope(req: Request, studentMajor: string | null): boolean {
-  const isCentral = Boolean(req.staff?.isStaff || req.session.user?.role === "STAFF");
-  const deptCode = findMajor(req.staff?.department)?.code;
-  if (isCentral || !deptCode) return true;
-  return findMajor(studentMajor)?.code === deptCode;
-}
-
 // ข้อมูลที่ต้อง include เพื่อคำนวณขั้นเอกสาร (ตรวจ "ออกหนังสือส่งตัวแล้วหรือยัง")
 const NOT_INTERNING_STUDENT_INCLUDE = {
   placement: true,
@@ -2336,6 +2352,7 @@ router.get("/export", async (req: Request, res: Response) => {
       orderBy: { studentCode: "asc" },
     });
 
+    const exportWf = loadSuperAdminState().docWorkflowMap;
     let exportData = (await applyWindowTermFilter(students, req.query.windowTerm)).map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
       const hoursSum = sumTrainingHours(s.trainingRecords);
@@ -2362,20 +2379,8 @@ router.get("/export", async (req: Request, res: Response) => {
         else checklistStatus = "รอผล";
       }
 
-      // 8. ผลการสมัคร/สัมภาษณ์
-      const submissions = companies.map((c: any) => c.submission).filter(Boolean);
-      let interviewStatus = "ยังไม่ได้ยื่น";
-      if (submissions.some((sub: any) => sub.status === "INTERVIEW_PASSED")) {
-        interviewStatus = "สัมภาษณ์ผ่านแล้ว";
-      } else if (submissions.some((sub: any) => sub.status === "INTERVIEWED_PENDING")) {
-        interviewStatus = "สัมภาษณ์แล้ว รอผล";
-      } else if (submissions.some((sub: any) => sub.status === "SUBMITTED_WAITING")) {
-        interviewStatus = "ยื่นแล้ว รอสัมภาษณ์";
-      } else if (submissions.some((sub: any) => sub.status === "INTERVIEW_FAILED_REAPPLIED")) {
-        interviewStatus = "สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว";
-      } else {
-        interviewStatus = "ยังไม่ได้ยื่น";
-      }
+      // 8. ผลการสมัคร/สัมภาษณ์ (4 สถานะ · SCRUM-195)
+      const interviewStatus = interviewText(bestInterviewView(companies, exportWf[String(s.id)]));
 
       // ข้อมูล Placement และบริษัท
       const p = s.placement;
@@ -3062,6 +3067,15 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     };
     // ติดวิชา (UP23) และที่ปรึกษายังไม่อนุญาต / รอบ 2 ยังไม่ตรวจ UP23 → ออกหนังสือไม่ได้
     const up23Blocks = await up23LetterBlocks(allStudents, state);
+    // ป้าย "ควรพิจารณา" ในคิวออกหนังสือ (SCRUM-142) — ส่งให้เจ้าหน้าที่เท่านั้น · โหลดไม่ได้ = ไม่มีป้าย แต่หน้าต้องเปิดได้
+    const advisories = isStaffRequest(req) ? await loadAdvisoryRows() : [];
+    // สถานะสัมภาษณ์จริงจากนิสิต + รอนัดมากี่วันนับจากวันที่ในหนังสือ (SCRUM-195)
+    const todayYmd = todayYmdBangkok();
+    const interviewOf = (wf: Partial<StudentDocWorkflowRecord>, company: { name: string; checklistStatus: string; submission: SubmissionLike | null } | null | undefined) => {
+      if (!company || company.checklistStatus !== "APPROVED") return null;
+      const v = interviewViewOf(company.submission, interviewContextFor(company.name, wf));
+      return { ...v, waitDays: wf.requestLetterIssued ? interviewWaitDays(v, wf.requestLetterDate, todayYmd) : null };
+    };
     const documentQueue = allStudents.map((s) => {
       const cat = categorizeStudent(s);
       // บริษัทฝึกงานที่ดำเนินการอยู่ = เลือกยื่นจริง / มีแห่งเดียว (บริษัทที่พักไว้และ Checklist สหกิจไม่เข้าคิวหนังสือ · SCRUM-161/173)
@@ -3080,7 +3094,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         activeCompany?.name ||
         "";
       const masterRec = companyName
-        ? state.companyMasterData.find((c) => normalizeName(c.nameTh) === normalizeName(companyName))
+        ? findMasterCompanyBranch(state.companyMasterData, companyName, placementProvinceFor(s.placement, companyName))
         : null;
       const inMasterData = Boolean(masterRec && masterRec.status !== "PENDING_REVIEW");
       const position = s.placement?.position || "นิสิตฝึกงาน / สหกิจศึกษา";
@@ -3092,7 +3106,6 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         studentId: s.id,
         studentCode: s.studentCode,
         companyName,
-        interviewDate: "",
         requestLetterIssued: false,
         companyResponseStatus: s.placement?.status === "APPROVED" ? "ACCEPTED" : "NOT_SENT",
         dispatchLetterIssued: s.placement?.status === "APPROVED",
@@ -3121,6 +3134,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         cvFileUrl: s.cv?.fileUrl || null,
         companyId: activeCompany?.id || null,
         companyName: companyName || "ยังไม่ยื่นบริษัท",
+        advisoryReason: companyName && advisories.length ? advisoryReasonFor(advisories, companyName, s.placement?.province) : "", // ป้าย "ควรพิจารณา" (เจ้าหน้าที่เท่านั้น)
         inMasterData,
         cohortCode: (s.studentCode || "").slice(0, 2),
         windowTerm: s.internshipWindowId ? windowsById.get(s.internshipWindowId)?.term || "" : "",
@@ -3140,7 +3154,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         // วันที่ยื่น / อาจารย์ตรวจ Checklist — ใช้เรียงคิว "รอนานก่อน" (doc_queue_rules.ts)
         checklistSubmittedAt: activeCompany?.createdAt || "",
         checklistReviewedAt: activeCompany?.reviewedAt || "",
-        interviewDate: wf.interviewDate || "2026-02-15",
+        interview: interviewOf(wf, activeCompany),
         requestLetterIssued: Boolean(wf.requestLetterIssued),
         requestLetterDocNo: wf.requestLetterDocNo || "",
         requestLetterDate: wf.requestLetterDate || "",
@@ -3156,6 +3170,10 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         advisorAcceptanceStatus: wf.advisorAcceptanceStatus || "NONE",
         advisorAcceptanceNote: wf.advisorAcceptanceNote || "",
         advisorAcceptanceReviewedAt: wf.advisorAcceptanceReviewedAt || "",
+        // อาจารย์ประจำวิชาบันทึกผลให้ (SCRUM-194) — เจ้าหน้าที่ยืนยันต่อได้เลย
+        courseAcceptance: wf.courseAcceptance
+          ? { result: wf.courseAcceptance.result, by: wf.courseAcceptance.by, note: wf.courseAcceptance.note, text: courseAcceptanceText(wf.courseAcceptance) }
+          : null,
         companyResponseConfirmedAt: wf.companyResponseConfirmedAt || "",
         dispatchLetterIssued: Boolean(wf.dispatchLetterIssued),
         dispatchLetterDocNo: wf.dispatchLetterDocNo || "",
@@ -3212,16 +3230,27 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       });
     }
 
+    // บริษัทเดิมแต่จังหวัดใหม่ = ที่ปรึกษาตรวจ ไม่ขึ้นในรายการรอตรวจของเจ้าหน้าที่ (SCRUM-193)
+    const branchPending = branchPendingNotForStaff(
+      allStudents.map((s) => ({ ...toReviewStudent(s, state.companyInfoById), hasAdvisor: Boolean(s.advisorId) })),
+      state.companyMasterData,
+      state.docWorkflowMap,
+      state.dismissedCompanyNames || []
+    );
+    const notForStaff = (id: string) => branchPending.waiting.has(id) || branchPending.unused.has(id);
+
     res.json({
       success: true,
       academicConfig: state.academicConfig,
+      suggestedLetterNo: suggestLetterNo(state, todayYmdBangkok()), // เลขที่ของหนังสือฉบับถัดไป (SCRUM-139)
       internshipOverview: await getOpenMajorsSummary(),
       trainingEvents: state.trainingEvents,
       // เติมสายงาน / จังหวัดมาตรฐาน / ผู้ติดต่อไม่ครบ ให้ตัวกรองหน้าฐานข้อมูลบริษัท (ไม่แก้ข้อมูลที่เก็บไว้)
-      companyMasterData: state.companyMasterData.map(withCompanyFilterFields),
+      companyMasterData: state.companyMasterData.filter((c) => !notForStaff(c.id)).map(withCompanyFilterFields),
       pendingMasterCompaniesCount: state.companyMasterData.filter(
-        (c) => c.status === "PENDING_REVIEW"
+        (c) => c.status === "PENDING_REVIEW" && !notForStaff(c.id)
       ).length,
+      branchesWaitingAdvisor: branchPending.waiting.size,
       // ประวัติการยุบรวมชื่อบริษัท (อาจารย์ที่ปรึกษา + เจ้าหน้าที่) — เจ้าหน้าที่ย้อนกลับได้ทุกรายการ (CR-042)
       companyMergeLogs: (state.companyMergeLogs || []).slice(0, 100).map((l) => ({
         id: l.id,
@@ -3292,7 +3321,15 @@ router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (r
       deanPosition,
       officePhone,
       courseInstructors,
+      nextLetterNo,
     } = req.body;
+
+    // เลขหนังสือถัดไป (SCRUM-139): ตรวจก่อนแก้ค่าอื่น · ไม่ส่งมา/เว้นว่าง = ไม่เปลี่ยน
+    const nextNo = parseNextLetterNo(nextLetterNo);
+    if (nextLetterNo !== undefined && String(nextLetterNo).trim() !== "" && nextNo === null) {
+      return res.status(400).json({ success: false, message: "เลขหนังสือถัดไปต้องเป็นตัวเลข 1–99999" });
+    }
+    if (nextNo !== null) state.academicConfig.letterNumber = { next: nextNo, year: todayYmdBangkok().slice(0, 4) };
 
     if (currentAcademicYear) state.academicConfig.currentAcademicYear = String(currentAcademicYear).trim();
     if (currentSemester) state.academicConfig.currentSemester = String(currentSemester).trim();
@@ -3992,6 +4029,8 @@ router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, 
         return res.status(404).json({ success: false, message: "ไม่พบข้อมูลบริษัทในระบบ" });
       }
       const oldName = existing.nameTh;
+      // แถวของนิสิตที่ใช้บริษัทนี้ (ชื่อ + จังหวัด) — หาก่อนแก้ค่า ให้การเปลี่ยนชื่อไม่กระทบสาขาจังหวัดอื่น (SCRUM-193)
+      const branchRows = oldName && oldName !== cleanNameTh ? await rowsOfMasterBranch(state, { ...existing }) : null;
       existing.nameTh = cleanNameTh;
       if (nameEn !== undefined) existing.nameEn = String(nameEn).trim();
       if (province !== undefined) existing.province = String(province).trim();
@@ -4026,20 +4065,15 @@ router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, 
 
       // หากมีการแก้ชื่อมาตรฐาน ให้อัปเดตชื่อในตาราง Company และ InternshipPlacement ของนิสิตให้ตรงกันอัตโนมัติ
       const normalizeName = (n: string) => n.replace(/\s+/g, "").toLowerCase();
-      if (oldName && oldName !== cleanNameTh) {
-        await prisma.company.updateMany({
-          where: { name: oldName },
-          data: { name: cleanNameTh },
-        });
-        await prisma.internshipPlacement.updateMany({
-          where: { companyNameTh: oldName },
-          data: { companyNameTh: cleanNameTh },
-        });
+      if (branchRows) {
+        await renameCompanyRows(branchRows, cleanNameTh);
         if (!Array.isArray(state.dismissedCompanyNames)) {
           state.dismissedCompanyNames = [];
         }
         const oldNorm = normalizeName(oldName);
-        if (oldNorm && !state.dismissedCompanyNames.includes(oldNorm)) {
+        // ยังมีสาขาอื่นใช้ชื่อเดิม → ไม่ตัดชื่อเดิมออกจากรายการรอตรวจ
+        const usedByOtherBranch = state.companyMasterData.some((c) => normalizeName(c.nameTh) === oldNorm);
+        if (oldNorm && !usedByOtherBranch && !state.dismissedCompanyNames.includes(oldNorm)) {
           state.dismissedCompanyNames.push(oldNorm);
         }
       }
@@ -4330,19 +4364,17 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
       if (!masterComp) {
         return res.status(404).json({ success: false, message: "ไม่พบบริษัทหลักที่ต้องการยุบรวม" });
       }
+      // ชื่อเดียวกันคนละจังหวัด = คนละสาขา ยุบรวมไม่ได้ (SCRUM-193)
+      if (normalizeCompanyName(masterComp.nameTh) === normalizeCompanyName(originalName) && !canMergeIntoBranch(target.province, masterComp.province)) {
+        return res.status(400).json({
+          success: false,
+          message: `"${originalName}" (${target.province}) เป็นคนละสาขากับ ${masterComp.province} ยุบรวมไม่ได้ — กดยืนยันเป็นสาขาใหม่แทน`,
+        });
+      }
       // เก็บแถวที่จะถูกเปลี่ยนชื่อไว้ใน log เพื่อกด "ย้อนกลับ" ได้ (CR-042)
-      const [affectedCompanies, affectedPlacements] = await Promise.all([
-        prisma.company.findMany({ where: { name: originalName }, select: { id: true, studentId: true } }),
-        prisma.internshipPlacement.findMany({ where: { companyNameTh: originalName }, select: { id: true, studentId: true } }),
-      ]);
-      await prisma.company.updateMany({
-        where: { name: originalName },
-        data: { name: masterComp.nameTh },
-      });
-      await prisma.internshipPlacement.updateMany({
-        where: { companyNameTh: originalName },
-        data: { companyNameTh: masterComp.nameTh },
-      });
+      // เฉพาะสาขานี้ (ชื่อ + จังหวัด) — บริษัทชื่อเดียวกันจังหวัดอื่นไม่ถูกแตะ (SCRUM-193)
+      const affected = await rowsOfMasterBranch(state, target);
+      await renameCompanyRows(affected, masterComp.nameTh);
       state.companyMasterData = state.companyMasterData.filter((c) => c.id !== id);
       state.companyMergeLogs = state.companyMergeLogs || [];
       state.companyMergeLogs.unshift({
@@ -4354,9 +4386,9 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
         fromName: originalName,
         targetId: masterComp.id,
         targetName: masterComp.nameTh,
-        companyIds: affectedCompanies.map((c) => c.id),
-        placementIds: affectedPlacements.map((p) => p.id),
-        studentIds: [...new Set([...affectedCompanies, ...affectedPlacements].map((r) => r.studentId))],
+        companyIds: affected.companyIds,
+        placementIds: affected.placementIds,
+        studentIds: affected.studentIds,
         removedPending: { ...target },
       });
       saveSuperAdminState(state);
@@ -4369,6 +4401,8 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
 
     // กรณียืนยันเพิ่มเข้าเป็นบริษัทมาตรฐานใน Master Data
     const finalName = standardizedNameTh ? String(standardizedNameTh).trim() : originalName;
+    // แถวของนิสิตที่ใช้สาขานี้ (หาก่อนแก้ชื่อ/จังหวัด) — SCRUM-193
+    const branchRows = finalName !== originalName ? await rowsOfMasterBranch(state, { ...target }) : null;
     target.nameTh = finalName;
     if (province) target.province = String(province).trim();
     if (address) target.address = String(address).trim();
@@ -4377,16 +4411,7 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
     target.verifiedByRole = "STAFF";
     target.verifiedByName = req.staff?.name || req.session.user?.username || "เจ้าหน้าที่";
 
-    if (finalName !== originalName) {
-      await prisma.company.updateMany({
-        where: { name: originalName },
-        data: { name: finalName },
-      });
-      await prisma.internshipPlacement.updateMany({
-        where: { companyNameTh: originalName },
-        data: { companyNameTh: finalName },
-      });
-    }
+    if (branchRows) await renameCompanyRows(branchRows, finalName);
 
     saveSuperAdminState(state);
     res.json({
@@ -4452,10 +4477,27 @@ async function up23LetterBlockError(
   return `ออก${letterLabel}ให้นิสิตต่อไปนี้ไม่ได้:\n${names.join("\n")}`;
 }
 
+/** รายการบริษัทที่ควรพิจารณา — โหลดไม่ได้ทุกกรณี (เช่น ยังไม่ได้ prisma generate) = ไม่มีป้าย หน้าเจ้าหน้าที่ต้องเปิดได้ */
+async function loadAdvisoryRows(): Promise<AdvisoryRow[]> {
+  try {
+    return await prisma.companyAdvisory.findMany({ select: { nameKey: true, province: true, reason: true } });
+  } catch (err) {
+    console.error("load company advisories error:", err);
+    return [];
+  }
+}
+
+/** เลขที่นี้ถูกใช้ไปแล้วในปีเดียวกัน → ข้อความให้เจ้าหน้าที่ยืนยันก่อนใช้ซ้ำ (SCRUM-139) · ไม่ซ้ำ = "" */
+function duplicateLetterNoMessage(state: ReturnType<typeof loadSuperAdminState>, docNo: string, letterDate: string): string {
+  const same = findSameLetterNo(state, docNo, letterDate);
+  return same ? `เลขที่ ${docNo} ใช้ไปแล้วกับหนังสือของ "${same.companyName || "-"}"${same.cancelledAt ? " (ฉบับที่ยกเลิก)" : ""}` : "";
+}
+
 router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
-    const { studentIds, docNo, letterDate, interviewDate, companyName, appendToBatchId } = req.body;
+    const { studentIds, docNo: rawDocNo, letterDate, companyName, appendToBatchId, allowDuplicateNo } = req.body;
+    const docNo = String(rawDocNo ?? "").trim();
 
     const ids: number[] = Array.isArray(studentIds)
       ? studentIds.map((n) => Number(n)).filter((n) => !isNaN(n))
@@ -4516,11 +4558,13 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       }
     }
 
-    const finalDocNo =
-      appendTarget?.docNo ||
-      docNo ||
-      `${state.academicConfig.defaultDocPrefix}ว ${String(Math.floor(100 + Math.random() * 899))}`;
     const finalDate = appendTarget?.letterDate || letterDate || new Date().toISOString().slice(0, 10);
+    const finalDocNo = appendTarget?.docNo || docNo || suggestLetterNo(state, finalDate).docNo;
+    if (!appendTarget) {
+      const duplicate = duplicateLetterNoMessage(state, finalDocNo, finalDate);
+      if (duplicate && allowDuplicateNo !== true) return res.status(409).json({ success: false, duplicateNo: true, message: duplicate });
+      if (!duplicate) rememberLetterNo(state, finalDocNo, finalDate); // ตั้งใจใช้เลขเก่าซ้ำ → เลขถัดไปไม่ขยับตาม
+    }
     const batchId = appendTarget?.batchId || newBatchId("REQUEST");
     const signatureSnapshot = appendTarget ? appendTarget.signatureSnapshot : state.academicConfig.signatureDataUrl || "";
 
@@ -4557,7 +4601,6 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
         studentId: s.id,
         studentCode: s.studentCode,
         companyName: compName,
-        interviewDate: interviewDate || existingWf?.interviewDate || "2026-02-15",
         requestLetterIssued: true,
         requestLetterDocNo: finalDocNo,
         requestLetterDate: finalDate,
@@ -4596,7 +4639,6 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
         companyName || students[0]?.placement?.companyNameTh || students[0]?.companies?.[0]?.name || "สถานประกอบการ",
       docNo: finalDocNo,
       letterDate: finalDate,
-      interviewDate: interviewDate || "",
       signatureSnapshot,
       ...letterHeaderSnapshot(state.academicConfig, students),
       students: students.map(toBatchStudent),
@@ -4698,7 +4740,7 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
       prevWf?.advisorAcceptanceStatus === "APPROVED" || prevWf?.companyResponseStatus === "ADVISOR_APPROVED";
     if (!advisorApproved) {
       const why = !prevWf?.companyResponseFileUrl && !prevWf?.companyResponseSubmittedByStudent
-        ? "นิสิตยังไม่ได้อัปโหลดแบบตอบรับ"
+        ? "นิสิตยังไม่ได้อัปโหลดแบบตอบรับ และอาจารย์ประจำวิชายังไม่ได้บันทึกผล"
         : "อาจารย์ที่ปรึกษายังไม่ได้ตรวจแบบตอบรับ";
       return res.status(400).json({
         success: false,
@@ -4731,7 +4773,9 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
         phone: student.placement?.companyPhone1 || "-",
         email: student.placement?.companyEmail || "-",
         reason: "COMPANY_REJECTED",
-        note: note || "สถานประกอบการแจ้งปฏิเสธในใบตอบรับ (ปลดล็อกให้ยื่นบริษัทแห่งใหม่แล้ว)",
+        note:
+          (note || "สถานประกอบการแจ้งปฏิเสธในใบตอบรับ (ปลดล็อกให้ยื่นบริษัทแห่งใหม่แล้ว)") +
+          (prevWf?.courseAcceptance ? ` · ${courseAcceptanceText(prevWf.courseAcceptance)} โดย ${prevWf.courseAcceptance.by}` : ""),
         // หนังสือขอความอนุเคราะห์ฉบับเดิมยังอยู่ใน letterBatches (รายชื่อเดิมครบ) และนิสิตดาวน์โหลดย้อนหลังได้
         requestLetterBatchId: prevWf?.requestLetterBatchId || "",
         requestLetterDocNo: prevWf?.requestLetterDocNo || "",
@@ -4827,10 +4871,9 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
       studentId: student.id,
       studentCode: student.studentCode,
       companyName,
-      interviewDate: existingWf?.interviewDate || "2026-02-15",
       requestLetterIssued: true,
       requestLetterDocNo:
-        existingWf?.requestLetterDocNo || `${state.academicConfig.defaultDocPrefix}ว 0142`,
+        existingWf?.requestLetterDocNo || "",
       requestLetterDate: existingWf?.requestLetterDate || new Date().toISOString().slice(0, 10),
       companyResponseStatus: "ACCEPTED",
       companyResponseFileName:
@@ -4889,7 +4932,8 @@ router.post("/super-admin/documents/rescan-company-response", requireDocumentSta
 router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const state = loadSuperAdminState();
-    const { studentIds, docNo, letterDate, companyName, appendToBatchId } = req.body;
+    const { studentIds, docNo: rawDocNo, letterDate, companyName, appendToBatchId, allowDuplicateNo } = req.body;
+    const docNo = String(rawDocNo ?? "").trim();
 
     const ids: number[] = Array.isArray(studentIds)
       ? studentIds.map((n) => Number(n)).filter((n) => !isNaN(n))
@@ -4948,11 +4992,13 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
       return res.status(400).json({ success: false, message: `ออกหนังสือส่งตัวให้นิสิตต่อไปนี้ไม่ได้:\n${names}` });
     }
 
-    const finalDocNo =
-      appendTarget?.docNo ||
-      docNo ||
-      `${state.academicConfig.defaultDocPrefix}ว ${String(Math.floor(500 + Math.random() * 499))}`;
     const finalDate = appendTarget?.letterDate || letterDate || new Date().toISOString().slice(0, 10);
+    const finalDocNo = appendTarget?.docNo || docNo || suggestLetterNo(state, finalDate).docNo;
+    if (!appendTarget) {
+      const duplicate = duplicateLetterNoMessage(state, finalDocNo, finalDate);
+      if (duplicate && allowDuplicateNo !== true) return res.status(409).json({ success: false, duplicateNo: true, message: duplicate });
+      if (!duplicate) rememberLetterNo(state, finalDocNo, finalDate); // ตั้งใจใช้เลขเก่าซ้ำ → เลขถัดไปไม่ขยับตาม
+    }
     const batchId = appendTarget?.batchId || newBatchId("DISPATCH");
     const signatureSnapshot = appendTarget ? appendTarget.signatureSnapshot : state.academicConfig.signatureDataUrl || "";
 
@@ -4968,10 +5014,9 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
         studentId: s.id,
         studentCode: s.studentCode,
         companyName: compName,
-        interviewDate: existingWf?.interviewDate || "2026-02-15",
         requestLetterIssued: true,
         requestLetterDocNo:
-          existingWf?.requestLetterDocNo || `${state.academicConfig.defaultDocPrefix}ว 0142`,
+          existingWf?.requestLetterDocNo || "",
         requestLetterDate: existingWf?.requestLetterDate || finalDate,
         companyResponseStatus: "ACCEPTED",
         companyResponseFileName:

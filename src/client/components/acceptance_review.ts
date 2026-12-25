@@ -224,9 +224,13 @@ window.IctAcceptanceReview = {
       return;
     }
 
-    const statusInfo = A.STATUS_LABEL[wf.companyResponseStatus] || [wf.companyResponseStatus || 'ไม่ทราบสถานะ', 'wait'];
+    // อาจารย์ประจำวิชาบันทึกผลให้แล้ว (SCRUM-194) → ดูได้อย่างเดียว ไม่ต้องตรวจซ้ำ
+    const course = wf.companyResponseStatus === 'ADVISOR_APPROVED' ? wf.courseAcceptance : null;
+    const statusInfo = course
+      ? [`อาจารย์ประจำวิชาบันทึก: ${course.result === 'REJECTED' ? 'ไม่รับ' : 'รับเข้าฝึกงาน'} · รอเจ้าหน้าที่ยืนยัน`, course.result === 'REJECTED' ? 'bad' : 'ok']
+      : A.STATUS_LABEL[wf.companyResponseStatus] || [wf.companyResponseStatus || 'ไม่ทราบสถานะ', 'wait'];
     // อนุมัติไปแล้วแต่เจ้าหน้าที่ยังไม่ยืนยัน → เปลี่ยนเป็นไม่อนุมัติได้ (ตรวจผิด · CR-044 / acceptanceReviewBlockReason ฝั่ง server)
-    const changingApproved = Boolean(data.canReview) && wf.companyResponseStatus === 'ADVISOR_APPROVED';
+    const changingApproved = Boolean(data.canReview) && !course && wf.companyResponseStatus === 'ADVISOR_APPROVED';
     const reviewable = Boolean(data.canReview) && (wf.companyResponseStatus === 'WAITING_ADVISOR_APPROVAL' || changingApproved);
 
     overlay.querySelector('#acr-body').innerHTML = `

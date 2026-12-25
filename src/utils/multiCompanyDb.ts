@@ -45,7 +45,6 @@ export async function refocusAfterInternshipCompanyRemoved(
     studentId: student.id,
     studentCode: student.studentCode,
     companyName: next.name,
-    interviewDate: "",
     requestLetterIssued: false,
     requestLetterDocNo: "",
     requestLetterDate: "",

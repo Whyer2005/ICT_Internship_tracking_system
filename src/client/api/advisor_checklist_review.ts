@@ -353,9 +353,12 @@ function renderCompanyReviewCard(comp, sections, index, canReview = true, letter
           ${canReview && !letterLock ? `
           <!-- Dropdown สถานะผลรีวิว -->
           <div>
-            <label class="block text-base font-bold text-gray-800 mb-2">
-              สถานะผลรีวิว
-            </label>
+            <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <label class="block text-base font-bold text-gray-800" for="review-status-${comp.id}">สถานะผลรีวิว</label>
+              <button type="button" onclick="window.openCompanyAdvisories()" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border:1px solid #C7D2FE; border-radius:10px; background:#fff; color:#3730A3; font-size:14px; font-weight:700; cursor:pointer;">
+                <span class="material-icons" style="font-size:18px;" aria-hidden="true">fact_check</span>ดูบริษัทที่ควรพิจารณา
+              </button>
+            </div>
             <div class="relative">
               <select id="review-status-${comp.id}" class="w-full text-base font-semibold py-3 px-4 rounded-xl border border-gray-300 shadow-sm focus:outline-none focus:border-blue-500 cursor-pointer ${
                 comp.checklistStatus === 'APPROVED' ? 'bg-green-100 text-green-800' :
@@ -568,18 +571,23 @@ async function showNewCompanyHint(el, companyIds) {
     const data = await res.json();
     if (!data.success) return;
     const ids = new Set(companyIds);
-    const names = (data.items || [])
-      .filter((item) => (item.students || []).some((r) => (r.companyIds || []).some((id) => ids.has(id))))
-      .map((item) => item.name);
-    if (names.length === 0) return;
+    const items = (data.items || [])
+      .filter((item) => (item.students || []).some((r) => (r.companyIds || []).some((id) => ids.has(id))));
+    if (items.length === 0) return;
+    const names = items.map((item) => item.name);
+    // บริษัทเดิมแต่จังหวัดใหม่ (SCRUM-193) → ชื่อตรวจแล้ว เหลือยืนยันสาขา
+    const branch = items.every((item) => item.isBranch);
     el.setAttribute('style', 'margin-bottom:24px; padding:14px 18px; border:1px solid #BFDBFE; border-radius:16px; background:#EFF6FF; color:#1E3A8A; display:flex; align-items:center; gap:12px; flex-wrap:wrap;');
     el.innerHTML = `
       <span class="material-icons" style="color:#2563EB;" aria-hidden="true">domain_add</span>
       <div style="flex:1; min-width:220px; font-size:13.5px; line-height:1.6;">
-        <strong>บริษัทใหม่ ยังไม่อยู่ในฐานข้อมูลกลาง:</strong> ${names.map((n) => `"${escapeHtmlText(n)}"`).join(', ')}<br>
-        ยืนยันชื่อ (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้ว ได้ที่เมนู "บริษัทใหม่รอตรวจ"
+        ${branch
+          ? `<strong>บริษัทเดิม แต่จังหวัดใหม่:</strong> ${items.map((i) => `"${escapeHtmlText(i.name)}" ที่ ${escapeHtmlText(i.province)} (ในระบบมีที่ ${escapeHtmlText((i.otherBranches || []).join(', '))})`).join(', ')}<br>
+        ยืนยันสาขานี้ หรือให้นิสิตแก้จังหวัด ได้ที่เมนู "บริษัทใหม่รอตรวจ"`
+          : `<strong>บริษัทใหม่ ยังไม่อยู่ในฐานข้อมูลกลาง:</strong> ${names.map((n) => `"${escapeHtmlText(n)}"`).join(', ')}<br>
+        ยืนยันชื่อ (แก้ตัวสะกดได้) หรือยุบรวมกับบริษัทที่มีอยู่แล้ว ได้ที่เมนู "บริษัทใหม่รอตรวจ"`}
       </div>
-      <a href="/advisor-dashboard?ws=companies" style="padding:8px 14px; border-radius:10px; background:#4338CA; color:#FFFFFF; font-size:13px; font-weight:700; text-decoration:none; white-space:nowrap;">ไปตรวจบริษัทใหม่</a>`;
+      <a href="/advisor-dashboard?ws=companies" style="padding:8px 14px; border-radius:10px; background:#4338CA; color:#FFFFFF; font-size:13px; font-weight:700; text-decoration:none; white-space:nowrap;">${branch ? 'ไปยืนยันสาขา' : 'ไปตรวจบริษัทใหม่'}</a>`;
   } catch (err) {
     console.error('Load new company hint error:', err);
   }
@@ -616,6 +624,8 @@ function renderAcceptanceReviewCard(wf, canReview) {
   }
 
   const isApprovedByAdvisor = wf.companyResponseStatus === 'ADVISOR_APPROVED' || wf.companyResponseStatus === 'ACCEPTED';
+  // อาจารย์ประจำวิชาบันทึกผลให้แล้ว (SCRUM-194) → ที่ปรึกษาไม่ต้องตรวจ
+  const course = isApprovedByAdvisor ? wf.courseAcceptance : null;
 
   card.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
@@ -626,13 +636,13 @@ function renderAcceptanceReviewCard(wf, canReview) {
             ตรวจสอบแบบตอบรับจากสถานประกอบการ (${escapeHtmlText(wf.companyName || 'บริษัท')})
           </h3>
           <p style="font-size:12.5px; color:#64748B; margin:2px 0 0 0;">
-            นิสิตได้อัปโหลดเอกสารแบบตอบรับกลับมาแล้ว กรุณาเปิดตรวจสอบความถูกต้องและกดยืนยันผล
+            ${course ? `อาจารย์ประจำวิชาบันทึกผลจากบริษัทให้แล้ว ไม่ต้องตรวจซ้ำ (โดย ${escapeHtmlText(course.by)})` : 'นิสิตได้อัปโหลดเอกสารแบบตอบรับกลับมาแล้ว กรุณาเปิดตรวจสอบความถูกต้องและกดยืนยันผล'}
           </p>
         </div>
       </div>
       <div>
         <a href="${wf.companyResponseFileUrl}" target="_blank" rel="noopener" style="background:#EEF2FF; color:#312E81; border:1px solid #C7D2FE; padding:7px 14px; border-radius:8px; font-size:12.5px; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; gap:5px;">
-          👁️ เปิดดูใบตอบรับที่นิสิตแนบ (PDF / รูปภาพ)
+          👁️ ${course ? 'เปิดดูหลักฐานจากบริษัท' : 'เปิดดูใบตอบรับที่นิสิตแนบ'} (PDF / รูปภาพ)
         </a>
       </div>
     </div>
@@ -641,7 +651,7 @@ function renderAcceptanceReviewCard(wf, canReview) {
       <div>
         ${isApprovedByAdvisor ? `
           <span style="background:#DCFCE7; color:#166534; font-weight:700; padding:5px 12px; border-radius:999px; font-size:12.5px;">
-            ✓ อาจารย์ที่ปรึกษาอนุมัติแบบตอบรับแล้ว (ส่งต่อไปยังคิวของ Super Admin แล้ว)
+            ${course ? `อาจารย์ประจำวิชาบันทึก: ${course.result === 'REJECTED' ? 'ไม่รับ' : 'รับเข้าฝึกงาน'} (ส่งต่อเจ้าหน้าที่แล้ว)` : '✓ อาจารย์ที่ปรึกษาอนุมัติแบบตอบรับแล้ว (ส่งต่อไปยังคิวของ Super Admin แล้ว)'}
           </span>
         ` : `
           <span style="background:#FEF3C7; color:#92400E; font-weight:700; padding:5px 12px; border-radius:999px; font-size:12.5px;">

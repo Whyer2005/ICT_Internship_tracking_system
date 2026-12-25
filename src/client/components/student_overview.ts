@@ -22,13 +22,6 @@ window.IctStudentOverview = {
     return d.toLocaleString('th-TH', opts) + (withTime ? ' น.' : '');
   },
 
-  SUBMISSION: {
-    NOT_SUBMITTED: ['ยังไม่ได้ยื่น', 'gray'],
-    SUBMITTED_WAITING: ['ยื่นแล้ว รอสัมภาษณ์', 'blue'],
-    INTERVIEWED_PENDING: ['สัมภาษณ์แล้ว รอผล', 'amber'],
-    INTERVIEW_PASSED: ['สัมภาษณ์ผ่านแล้ว', 'green'],
-    INTERVIEW_FAILED_REAPPLIED: ['สัมภาษณ์ไม่ผ่าน ยื่นเพิ่มแล้ว', 'red'],
-  },
 
   CHECKLIST: {
     PENDING: ['Checklist รอตรวจ', 'amber'],
@@ -99,7 +92,7 @@ window.IctStudentOverview = {
   /** บริษัทที่เจ้าหน้าที่ยืนยันแบบตอบรับแล้ว = ถือว่าสัมภาษณ์ผ่าน (เหมือนหน้าสถานะการยื่นของนิสิต) */
   lockedCompanyId(companies, wf) {
     if (!wf || wf.companyResponseStatus !== 'ACCEPTED') return null;
-    const active = companies.filter((c) => c.checklistStatus === 'APPROVED' && c.submission?.status !== 'INTERVIEW_FAILED_REAPPLIED');
+    const active = companies.filter((c) => c.checklistStatus === 'APPROVED' && c.interview?.key !== 'FAILED');
     if (!active.length) return null;
     const name = String(wf.companyName || '').trim();
     const match = name ? active.find((c) => String(c.name || '').trim() === name) : null;
@@ -115,11 +108,10 @@ window.IctStudentOverview = {
       let subHtml = '';
       let dateHtml = '';
       if (c.checklistStatus === 'APPROVED') {
-        const status = c.id === lockedId ? 'INTERVIEW_PASSED' : (c.submission?.status || 'NOT_SUBMITTED');
-        const [label, tone] = O.SUBMISSION[status] || O.SUBMISSION.NOT_SUBMITTED;
-        subHtml = O.pill(label, tone);
-        if (status !== 'NOT_SUBMITTED' && c.submission?.updatedAt) {
-          dateHtml = `<div class="sov-date"><span class="material-icons" aria-hidden="true">event</span>อัปเดตสถานะล่าสุด ${O.esc(O.fmtDate(c.submission.updatedAt, true))}</div>`;
+        const iv = c.interview || { label: 'ยังไม่ได้ยื่น', tone: 'gray' }; // 4 สถานะ (SCRUM-195)
+        subHtml = c.id === lockedId ? O.pill('ผ่านสัมภาษณ์', 'green') : O.pill(iv.label, iv.tone);
+        if (iv.at || iv.note) {
+          dateHtml = `<div class="sov-date"><span class="material-icons" aria-hidden="true">event</span>${iv.at ? `วันสัมภาษณ์ ${O.esc(O.fmtDate(iv.at, true))}` : ''}${iv.note ? ` ${O.esc(iv.note)}` : ''}</div>`;
         }
       }
       return `
@@ -141,13 +133,15 @@ window.IctStudentOverview = {
     const legacyIssued = !wf && placement?.status === 'APPROVED';
     if (!wf && !legacyIssued) return stepper + '<div class="sov-empty">ยังไม่มีการออกเอกสาร</div>';
     if (!wf) return stepper + '<div class="sov-note">อนุมัติสถานที่ฝึกก่อนใช้ระบบออกเอกสาร — ถือว่าออกหนังสือส่งตัวแล้ว</div>';
-    const resp = O.RESPONSE[wf.companyResponseStatus] || null;
+    const course = wf.companyResponseStatus === 'ADVISOR_APPROVED' ? wf.courseAcceptance : null; // SCRUM-194
+    const resp = course
+      ? [`อาจารย์ประจำวิชาบันทึก: ${course.result === 'REJECTED' ? 'ไม่รับ' : 'รับ'} · รอเจ้าหน้าที่ยืนยัน`, course.result === 'REJECTED' ? 'red' : 'blue']
+      : O.RESPONSE[wf.companyResponseStatus] || null;
     const rows = [
       O.row('บริษัทในหนังสือ', O.esc(wf.companyName || '')),
       O.row('หนังสือขอความอนุเคราะห์', wf.requestLetterIssued
         ? `ออกแล้ว${wf.requestLetterDocNo ? ` · เลขที่ ${O.esc(wf.requestLetterDocNo)}` : ''}${wf.requestLetterDate ? ` · ลงวันที่ ${O.esc(O.fmtDate(wf.requestLetterDate))}` : ''}`
         : '<span class="sov-muted">ยังไม่ออก</span>'),
-      O.row('นัดสัมภาษณ์ (ในหนังสือ)', wf.interviewDate ? O.esc(O.fmtDate(wf.interviewDate)) : ''),
       O.row('แบบตอบรับ', resp
         ? `${O.pill(resp[0], resp[1])}${wf.companyResponseUploadedAt ? ` <span class="sov-muted">อัปโหลด ${O.esc(O.fmtDate(wf.companyResponseUploadedAt, true))}</span>` : ''} ${O.fileLink(wf.companyResponseFileUrl, wf.companyResponseFileName || 'ไฟล์แบบตอบรับ')}`
         : ''),
