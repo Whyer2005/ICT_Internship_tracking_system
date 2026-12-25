@@ -7,6 +7,8 @@ let companiesData = [];
 let masterCompaniesList = [];
 // ประกาศสหกิจที่เปิดรับ — รายชื่อบริษัทของ Checklist ประเภทสหกิจ (SCRUM-173: บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
 let coopPostingsList: any[] = [];
+// รวมประกาศที่ปิดรับแล้วของ Checklist ที่ยื่นไว้ (ใช้ตอนเปิดดู/แก้ไข)
+let coopPostingsAll: any[] = [];
 // บริษัทในประกาศสหกิจทั้งหมด (รวมที่ปิดรับ) — ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) · message = ข้อความจาก server
 let coopLockedList: any[] = [];
 let currentPlacementData = null;
@@ -470,15 +472,18 @@ window.confirmCompanyMapPicker = function() {
   const index = mapPicker.index;
   const addrInput = document.getElementById(`company-address-${index}`);
   const provInput = document.getElementById(`company-province-${index}`);
-  if (addrInput) {
+  // ที่อยู่/จังหวัดที่ล็อกตามประกาศสหกิจ: เก็บหมุดอย่างเดียว ไม่เขียนทับ
+  const addrLocked = Boolean(addrInput?.dataset.coopLocked);
+  const provLocked = cardProgramType(index) === 'COOP' && Boolean(cardCoopPosting(index)?.province);
+  if (addrInput && !addrLocked) {
     // ไม่พบที่อยู่ของจุดที่ปัก → ล้างที่อยู่เดิม (ซึ่งไม่ตรงกับหมุด) แล้วให้นิสิตกรอกเอง
     addrInput.value = p.address || '';
     if (!p.address) addrInput.placeholder = 'ไม่พบที่อยู่ของจุดที่ปักหมุด กรุณากรอกที่อยู่สถานประกอบการเอง';
   }
-  if (provInput && p.province) provInput.value = p.province;
+  if (provInput && p.province && !provLocked) provInput.value = p.province;
   setCompanyPin(index, p.lat, p.lng);
   window.closeCompanyMapPicker();
-  if (addrInput && !p.address) addrInput.focus();
+  if (addrInput && !addrLocked && !p.address) addrInput.focus();
 };
 
 async function loadData() {
@@ -520,7 +525,8 @@ async function loadData() {
 
     // เติมข้อมูล Auto-suggest รายชื่อบริษัทจากฐานข้อมูลกลาง (Master Data)
     masterCompaniesList = compData.masterCompanies || [];
-    coopPostingsList = Array.isArray(compData.coopPostings) ? compData.coopPostings : [];
+    coopPostingsAll = Array.isArray(compData.coopPostings) ? compData.coopPostings : [];
+    coopPostingsList = coopPostingsAll.filter((p) => p.isOpen);
     coopLockedList = Array.isArray(compData.coopLockedCompanies) ? compData.coopLockedCompanies : [];
     // รายชื่อแสดงใน dropdown ของช่องชื่อบริษัท (renderCompanyNameOptions) — ชื่อ + จังหวัด/ที่อยู่ แยกสาขาได้ (SCRUM-164)
 
@@ -688,6 +694,11 @@ window.renderPositionOptions = function(index: number, showAll = false) {
   const list = document.getElementById(`company-position-list-${index}`);
   if (!input || !list || input.readOnly) return;
 
+  if (cardProgramType(index) === 'COOP') {
+    renderCoopPositionOptions(index, input, list, showAll ? '' : input.value.trim());
+    return;
+  }
+
   // ตอนเพิ่งคลิกช่อง (มีค่าเดิมอยู่แล้ว) ให้เห็นรายการทั้งหมดก่อน แล้วค่อยกรองเมื่อเริ่มพิมพ์
   const query = showAll ? '' : input.value;
   const groups = positionMatches(query);
@@ -733,6 +744,29 @@ window.renderPositionOptions = function(index: number, showAll = false) {
     }
   }
 };
+
+// สหกิจ: เลือกได้เฉพาะตำแหน่งที่ประกาศของบริษัทระบุไว้ (พิมพ์ตำแหน่งเองไม่ได้)
+function renderCoopPositionOptions(index, input, list, typed) {
+  const posting = cardCoopPosting(index);
+  const note = (text) => `<div style="padding:10px 14px; font-size:12px; color:#64748B;">${text}</div>`;
+  positionActiveIdx[index] = -1;
+  list.style.display = 'block';
+  if (!posting) {
+    list.innerHTML = note(coopBranches(index).length > 1 ? 'เลือกจังหวัดก่อน แล้วจะเห็นตำแหน่งที่เปิดรับ' : 'เลือกบริษัทจากประกาศสหกิจก่อน แล้วจะเห็นตำแหน่งที่เปิดรับ');
+    return;
+  }
+  const q = typed.toLowerCase();
+  const current = companyNorm(input.value);
+  const items = (posting.positions || []).filter((p) => !q || String(p.title).toLowerCase().includes(q));
+  list.innerHTML = `<div style="padding:6px 12px; font-size:11px; font-weight:800; color:#6D28D9; background:#F5F3FF; position:sticky; top:0;">ตำแหน่งในประกาศสหกิจ (${items.length})</div>`
+    + (items.map((p, i) => `
+      <div class="position-option" data-idx="${i}" data-value="${escapeHtml(p.title)}"
+        onmousedown="event.preventDefault(); window.selectPosition(${index}, this.dataset.value)"
+        style="padding:7px 14px; font-size:12.5px; cursor:pointer; color:${companyNorm(p.title) === current ? '#4338CA; font-weight:700' : '#1E293B'};">
+        ${highlightMatch(p.title, typed)}${p.seats ? ` <span style="color:#64748B; font-weight:500;">· รับ ${p.seats} คน</span>` : ''}
+      </div>`).join('') || note('ไม่มีตำแหน่งนี้ในประกาศ'))
+    + '<div style="padding:7px 14px; font-size:11.5px; color:#64748B; border-top:1px solid #E2E8F0;">ต้องการตำแหน่งอื่น ให้ติดต่อเจ้าหน้าที่ (Admin)</div>';
+}
 
 function setActivePositionOption(index: number, next: number) {
   const list = document.getElementById(`company-position-list-${index}`);
@@ -798,6 +832,7 @@ function fillCompanyFromMaster(index, mc) {
     province: [`company-province-${index}`, masterValue(mc.province)],
     contact: [`company-contact-name-${index}`, masterValue(mc.hrContactName)],
     phone: [`company-phone1-${index}`, masterValue(mc.hrPhone)],
+    phone2: [`company-phone2-${index}`, masterValue(mc.hrPhone2)],
     email: [`company-email-${index}`, masterValue(mc.hrEmail)],
   };
   const prev = companyAutoFilled[index] || {};
@@ -879,10 +914,10 @@ window.onCompanyNameInput = function(index) {
   const val = companyNorm(nameInput.value);
   showCoopLockNotice(index, cardCoopLock(index));
   if (cardProgramType(index) === 'COOP') {
-    // สหกิจ: ต้องเลือกจากประกาศ — พิมพ์ชื่อตรงกับประกาศเดียวพอดี = เลือกให้ · ไม่ตรง = ยังไม่ได้เลือก
+    // สหกิจ: ต้องเลือกจากประกาศ — พิมพ์ชื่อตรงกับประกาศเดียวพอดี = เลือกให้ · หลายจังหวัด = ให้เลือกจังหวัด · ไม่ตรง = ยังไม่ได้เลือก
     const hits = coopPostingsList.filter((p) => companyNorm(p.companyName) === val);
-    card.dataset.coopPostingId = hits.length === 1 ? String(hits[0].id) : '';
-    if (hits.length === 1) fillCompanyFromMaster(index, { address: hits[0].address, province: hits[0].province });
+    const selected = hits.find((p) => String(p.id) === card.dataset.coopPostingId);
+    applyCoopPosting(index, selected || (hits.length === 1 ? hits[0] : null));
     return;
   }
   if (!val) return;
@@ -973,6 +1008,165 @@ window.renderCompanyNameOptions = function(index) {
 };
 
 // ---------------------------------------------------------------------
+// สหกิจ: ข้อมูลบริษัท / จังหวัด / ตำแหน่ง มาจากประกาศที่เลือก
+// บริษัทชื่อเดียวกันคนละจังหวัด = คนละประกาศ → เปลี่ยนได้ที่ช่องจังหวัด แล้วข้อมูลของจังหวัดนั้นขึ้นแทน
+// ---------------------------------------------------------------------
+function cardCoopPosting(index) {
+  const id = document.getElementById(`company-card-${index}`)?.dataset.coopPostingId;
+  return id ? coopPostingsAll.find((p) => String(p.id) === id) || null : null;
+}
+
+// ประกาศทุกจังหวัดของบริษัทในการ์ดนี้ (เปิดรับ + ประกาศที่เลือกอยู่)
+function coopBranches(index) {
+  const current = cardCoopPosting(index);
+  const input = document.getElementById(`company-name-input-${index}`) as HTMLInputElement | null;
+  const key = companyNorm(current ? current.companyName : input?.value);
+  if (!key) return [];
+  return coopPostingsAll.filter((p) => (p.isOpen || p === current) && companyNorm(p.companyName) === key);
+}
+
+// เลือกประกาศ → เติมที่อยู่/จังหวัดตามประกาศ · ตำแหน่งเดิมที่ไม่มีในประกาศใหม่ถูกล้าง (null = ยังไม่ได้เลือก)
+function applyCoopPosting(index, p) {
+  const card = document.getElementById(`company-card-${index}`);
+  if (!card) return;
+  const nextId = p ? String(p.id) : '';
+  if (card.dataset.coopPostingId !== nextId) {
+    card.dataset.coopPostingId = nextId;
+    invalidateCompanyPin(index);
+    if (p) {
+      const contact = p.contact || {};
+      // ประกาศเป็นตัวจริง: ช่องที่ประกาศมีข้อมูลใช้ค่าตามประกาศเสมอ (ที่อยู่/จังหวัดเปลี่ยนตามแม้ว่าง) · ล็อกไว้ใน lockCoopInfo
+      const clear = (id, when) => {
+        const el = document.getElementById(`${id}-${index}`) as HTMLInputElement | null;
+        if (el && when) el.value = '';
+      };
+      clear('company-address', true);
+      clear('company-province', true);
+      clear('company-contact-name', contact.contactName);
+      clear('company-phone1', contact.phone1);
+      clear('company-phone2', contact.phone2);
+      clear('company-email', contact.email);
+      fillCompanyFromMaster(index, {
+        address: p.address, province: p.province,
+        hrContactName: contact.contactName, hrPhone: contact.phone1, hrPhone2: contact.phone2, hrEmail: contact.email,
+      });
+    } else {
+      fillCompanyFromMaster(index, {}); // ล้างเฉพาะค่าที่ระบบเติมจากประกาศเดิม
+    }
+    const position = document.getElementById(`company-position-input-${index}`) as HTMLInputElement | null;
+    if (position && !(p?.positions || []).some((x) => companyNorm(x.title) === companyNorm(position.value))) position.value = '';
+  }
+  renderCoopFields(index);
+}
+
+// ล็อกช่องที่ข้อมูลมาจากประกาศสหกิจ (API บังคับค่าเดียวกัน — coopLockedInfo) · ช่องที่ประกาศเว้นว่างยังกรอกเองได้
+function lockCoopInfo(index) {
+  const posting = cardProgramType(index) === 'COOP' ? cardCoopPosting(index) : null;
+  const contact = posting?.contact || {};
+  const fields = {
+    address: ['company-address', posting?.address],
+    contact: ['company-contact-name', contact.contactName],
+    phone: ['company-phone1', contact.phone1],
+    phone2: ['company-phone2', contact.phone2],
+    email: ['company-email', contact.email],
+  };
+  let locked = 0;
+  Object.keys(fields).forEach((key) => {
+    const el = document.getElementById(`${fields[key][0]}-${index}`) as HTMLInputElement | null;
+    // การ์ดที่ล็อกทั้งใบอยู่แล้ว (อนุมัติแล้ว / ดรอป) ไม่แตะค่าที่บันทึกไว้
+    if (!el || (el.readOnly && !el.dataset.coopLocked)) return;
+    const value = masterValue(fields[key][1]);
+    if (value) {
+      el.value = value;
+      el.readOnly = true;
+      el.dataset.coopLocked = '1';
+      el.style.backgroundColor = '#F1F5F9';
+      el.style.cursor = 'not-allowed';
+      el.title = 'ข้อมูลจากประกาศสหกิจ แก้ไขไม่ได้';
+      companyAutoFilled[index] = { ...(companyAutoFilled[index] || {}), [key]: value };
+      locked++;
+    } else if (el.dataset.coopLocked) {
+      el.readOnly = false;
+      delete el.dataset.coopLocked;
+      el.style.backgroundColor = '';
+      el.style.cursor = '';
+      el.title = '';
+    }
+  });
+  const note = document.getElementById(`coop-info-note-${index}`);
+  if (note) note.style.display = locked ? 'flex' : 'none';
+}
+
+// ช่องจังหวัดของสหกิจ = รายการจังหวัดที่บริษัทนี้มีประกาศ (ช่องพิมพ์เดิมซ่อนไว้ ใช้เก็บค่าที่ส่ง)
+function renderCoopFields(index) {
+  const input = document.getElementById(`company-province-${index}`) as HTMLInputElement | null;
+  const select = document.getElementById(`company-province-select-${index}`) as HTMLSelectElement | null;
+  const position = document.getElementById(`company-position-input-${index}`) as HTMLInputElement | null;
+  if (!input || !select || !position) return;
+  const isCoop = cardProgramType(index) === 'COOP';
+  const detailBox = document.getElementById(`coop-detail-box-${index}`);
+  if (detailBox) detailBox.style.display = isCoop && cardCoopPosting(index) ? 'flex' : 'none';
+  lockCoopInfo(index);
+  position.placeholder = isCoop ? 'เลือกตำแหน่งที่ประกาศสหกิจระบุไว้' : 'พิมพ์ค้นหา เช่น frontend, ข้อมูล, เกม, ออกแบบ';
+  const branches = isCoop && !input.readOnly ? coopBranches(index) : [];
+  const current = cardCoopPosting(index);
+  // ล็อกอยู่ / ประกาศไม่มีจังหวัด (หรือถูกลบ) = ใช้ช่องพิมพ์เดิม
+  const useSelect = isCoop && !input.readOnly && !(current && branches.length === 1 && !current.province)
+    && !(document.getElementById(`company-card-${index}`)?.dataset.coopPostingId && !current);
+  input.style.display = useSelect ? 'none' : '';
+  select.style.display = useSelect ? '' : 'none';
+  if (!useSelect) return;
+  // อนุมัติแล้ว (แก้ได้เฉพาะข้อมูลผู้ติดต่อ) เปลี่ยนจังหวัดไม่ได้
+  const fixed = document.getElementById(`company-card-${index}`)?.dataset.checklistStatus === 'APPROVED';
+  const options = fixed && current ? [current] : branches;
+  // มีจังหวัดเดียว = ล็อกตามประกาศ · หลายจังหวัด = เลือกได้
+  select.disabled = !options.length || (Boolean(current) && options.length === 1);
+  select.style.backgroundColor = select.disabled ? '#F1F5F9' : 'white';
+  select.style.cursor = select.disabled ? 'not-allowed' : '';
+  select.innerHTML = (current ? '' : `<option value="">${options.length ? 'เลือกจังหวัด' : 'เลือกบริษัทก่อน'}</option>`)
+    + options.map((p) => `<option value="${p.id}" ${p === current ? 'selected' : ''}>${escapeHtml(p.province || 'ไม่ระบุจังหวัด')}${p.isOpen ? '' : ' (ปิดรับแล้ว)'}</option>`).join('');
+}
+
+// หน้าต่างรายละเอียดประกาศ (เนื้อหาเดียวกับแท็บสหกิจศึกษา) — เน้นตำแหน่งที่เลือกไว้ในฟอร์ม
+window.openChecklistCoopDetail = async function(index, btn) {
+  const chosen = cardCoopPosting(index);
+  const modal = document.getElementById('coop-detail-modal');
+  if (!chosen || !modal) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/student/coop-postings');
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'โหลดไม่สำเร็จ');
+    const p = (data.postings || []).find((x) => Number(x.id) === Number(chosen.id));
+    if (!p) throw new Error('ไม่พบประกาศนี้แล้ว');
+    const position = document.getElementById(`company-position-input-${index}`) as HTMLInputElement | null;
+    const pos = p.positions.find((x) => companyNorm(x.title) === companyNorm(position?.value));
+    document.getElementById('coop-detail-title').textContent = p.companyName;
+    document.getElementById('coop-detail-subtitle').textContent = p.companyNameEn || '';
+    document.getElementById('coop-detail-body').innerHTML = window.CoopPostingDetail.bodyHtml(p, pos ? pos.id : null, data.student, data.round || null);
+    modal.style.display = 'flex';
+    document.getElementById('coop-detail-close')?.focus();
+  } catch (err: any) {
+    alert('⚠️ เปิดรายละเอียดประกาศไม่สำเร็จ: ' + (err?.message || 'กรุณาลองใหม่'));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+function closeChecklistCoopDetail() {
+  const modal = document.getElementById('coop-detail-modal');
+  if (modal) modal.style.display = 'none';
+}
+document.getElementById('coop-detail-close')?.addEventListener('click', closeChecklistCoopDetail);
+document.getElementById('coop-detail-modal')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) closeChecklistCoopDetail(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChecklistCoopDetail(); });
+
+window.onCoopProvinceChange = function(index, id) {
+  const p = coopPostingsAll.find((x) => String(x.id) === String(id));
+  if (p) applyCoopPosting(index, p);
+};
+
+// ---------------------------------------------------------------------
 // ประเภท Checklist (SCRUM-173): ฝึกงาน / สหกิจศึกษา — สหกิจเลือกบริษัทจากประกาศของเจ้าหน้าที่เท่านั้น
 // ---------------------------------------------------------------------
 function cardProgramType(index) {
@@ -1000,7 +1194,12 @@ window.onProgramTypeChange = function(index, value) {
       ? 'พิมพ์เพื่อเลือกบริษัทจากประกาศสหกิจศึกษา...'
       : 'พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่...';
   }
+  // ล้างที่อยู่/จังหวัดที่ระบบเติมจากบริษัทเดิม และตำแหน่ง (สหกิจใช้ตำแหน่งตามประกาศ)
+  fillCompanyFromMaster(index, {});
   companyAutoFilled[index] = {};
+  const position = document.getElementById(`company-position-input-${index}`) as HTMLInputElement | null;
+  if (position) position.value = '';
+  renderCoopFields(index);
   showCoopLockNotice(index, null);
   const hint = document.getElementById(`program-type-hint-${index}`);
   if (hint) hint.textContent = programTypeHint(type);
@@ -1024,7 +1223,7 @@ function renderCoopPostingOptions(index, input, list, typed) {
       <div class="company-name-option" data-idx="${i}" data-coop-id="${p.id}" role="option"
         onmousedown="event.preventDefault(); window.selectCoopPostingOption(${index}, ${p.id})"
         style="padding:8px 14px; cursor:pointer; border-bottom:1px solid #F1F5F9;">
-        <div style="font-size:13px; font-weight:700; color:#1E1B4B;">${highlightMatch(p.companyName, typed)}${p.companyNameEn ? ` <span style="font-weight:500; color:#64748B; font-size:12px;">${highlightMatch(p.companyNameEn, typed)}</span>` : ''}</div>
+        <div style="font-size:13px; font-weight:700; color:#1E1B4B;">${highlightMatch(p.companyName, typed)}${p.companyNameEn ? ` <span style="font-weight:500; color:#64748B; font-size:12px;">${highlightMatch(p.companyNameEn, typed)}</span>` : ''}${coopPostingsList.filter((x) => companyNorm(x.companyName) === companyNorm(p.companyName)).length > 1 ? ' <span style="font-size:10.5px; font-weight:700; color:#B45309; background:#FEF3C7; border-radius:999px; padding:1px 7px;">หลายจังหวัด</span>' : ''}</div>
         <div style="font-size:11.5px; color:#64748B; margin-top:1px;">📍 ${p.province ? escapeHtml(p.province) : '<i>ยังไม่ระบุจังหวัด</i>'}</div>
       </div>`).join('');
   }
@@ -1037,9 +1236,7 @@ window.selectCoopPostingOption = function(index, id) {
   const input = document.getElementById(`company-name-input-${index}`) as HTMLInputElement | null;
   if (!p || !card || !input) return;
   input.value = p.companyName;
-  card.dataset.coopPostingId = String(p.id);
-  invalidateCompanyPin(index);
-  fillCompanyFromMaster(index, { address: p.address, province: p.province });
+  applyCoopPosting(index, p);
   window.closeCompanyNameList(index);
   checklistFormDirty = true;
 };
@@ -1102,6 +1299,7 @@ function renderCompanyCard(comp, index) {
   card.className = 'company-card';
   card.id = `company-card-${index}`;
   card.dataset.companyId = comp.id || '';
+  card.dataset.checklistStatus = comp.checklistStatus || '';
   card.dataset.originalName = comp.id ? comp.name || '' : '';
   // ประเภท Checklist (SCRUM-173) — บริษัทที่ยื่นแล้วเปลี่ยนประเภทไม่ได้
   const ptype = comp.programType === 'COOP' ? 'COOP' : 'INTERNSHIP';
@@ -1196,7 +1394,7 @@ function renderCompanyCard(comp, index) {
         <div style="position:relative; flex:1; min-width:240px; max-width:440px;">
           <input type="text" id="company-name-input-${index}" class="company-name-input" value="${escapeHtml(comp.name || (ptype === 'COOP' ? '' : plc.companyNameTh) || '')}" placeholder="${ptype === 'COOP' ? 'พิมพ์เพื่อเลือกบริษัทจากประกาศสหกิจศึกษา...' : 'พิมพ์เพื่อเลือกบริษัทจากฐานข้อมูลกลาง หรือพิมพ์ชื่อบริษัทใหม่...'}"
             autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="company-name-list-${index}"
-            ${isLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : `onfocus="window.renderCompanyNameOptions(${index})" oninput="window.onCompanyNameInput(${index}); window.renderCompanyNameOptions(${index})" onkeydown="window.handleCompanyNameKeydown(${index}, event)" onblur="setTimeout(() => window.closeCompanyNameList(${index}), 150)"`} />
+            ${isLocked || (comp.id && ptype === 'COOP') ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : `onfocus="window.renderCompanyNameOptions(${index})" oninput="window.onCompanyNameInput(${index}); window.renderCompanyNameOptions(${index})" onkeydown="window.handleCompanyNameKeydown(${index}, event)" onblur="setTimeout(() => window.closeCompanyNameList(${index}), 150)"`} />
           <div id="company-name-list-${index}" role="listbox"
             style="display:none; position:absolute; top:calc(100% + 4px); left:0; width:min(520px, 86vw); z-index:60; max-height:320px; overflow-y:auto; background:white; border:1px solid #CBD5E1; border-radius:10px; box-shadow:0 12px 28px -6px rgba(15,23,42,0.22); text-align:left; font-weight:400;"></div>
         </div>
@@ -1221,6 +1419,10 @@ function renderCompanyCard(comp, index) {
           <h4 style="font-size:14px; font-weight:800; color:#1E1B4B; margin:0;">
             ข้อมูลสถานประกอบการและตำแหน่งงานสำหรับออกหนังสือขอความอนุเคราะห์ (+แบบตอบรับ)
           </h4>
+        </div>
+        <div id="coop-info-note-${index}" style="display:none; margin-bottom:12px; padding:8px 14px; background:#F5F3FF; border:1px solid #DDD6FE; border-radius:10px; font-size:12.5px; color:#5B21B6; align-items:center; gap:8px;">
+          <span class="material-icons" style="font-size:18px;">lock</span>
+          <span>ช่องสีเทาเป็นข้อมูลจากประกาศสหกิจ แก้ไขไม่ได้ — ถ้าข้อมูลไม่ถูกต้อง ให้ติดต่อเจ้าหน้าที่ (Admin)</span>
         </div>
         ${isInfoEditUnlocked ? `
         <div style="margin-bottom:12px; padding:10px 14px; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; font-size:12.5px; color:#92400E; display:flex; align-items:center; gap:8px;">
@@ -1257,6 +1459,7 @@ function renderCompanyCard(comp, index) {
               จังหวัดที่ตั้งสถานประกอบการ <span style="color:#DC2626;">*</span>
             </label>
             <input type="text" id="company-province-${index}" list="provinces-datalist" value="${escapeHtml(plc.province || '')}" placeholder="เช่น กรุงเทพมหานคร, เชียงใหม่, พะเยา" class="input-field" style="width:100%; padding:7px 10px; font-size:12.5px; border:1px solid #CBD5E1; border-radius:8px;" ${infoLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : ''} />
+            <select id="company-province-select-${index}" aria-label="จังหวัดที่ตั้งสถานประกอบการ (ตามประกาศสหกิจ)" onchange="window.onCoopProvinceChange(${index}, this.value)" class="input-field" style="display:none; width:100%; padding:7px 10px; font-size:12.5px; border:1px solid #CBD5E1; border-radius:8px; background:white;"></select>
           </div>
 
           <!-- ชื่อบุคคลที่ให้ทำหนังสือขอความอนุเคราะห์ (เรียน...) -->
@@ -1310,6 +1513,13 @@ function renderCompanyCard(comp, index) {
             </label>
             <input type="email" id="company-email-${index}" value="${escapeHtml(plc.companyEmail || '')}" placeholder="hr@company.com" class="input-field" style="width:100%; padding:7px 10px; font-size:12.5px; border:1px solid #CBD5E1; border-radius:8px;" ${infoLocked ? 'readonly style="background-color: #f8fafc; cursor: not-allowed;"' : ''} />
           </div>
+
+          <!-- รายละเอียดประกาศสหกิจของบริษัทที่เลือก (แสดงเมื่อเลือกบริษัทสหกิจแล้ว) -->
+          <div id="coop-detail-box-${index}" style="display:none; align-items:flex-end; justify-content:flex-end; grid-column-end:-1;">
+            <button type="button" onclick="window.openChecklistCoopDetail(${index}, this)" style="display:inline-flex; align-items:center; gap:6px; padding:8px 14px; font-size:12.5px; font-weight:700; color:#5B21B6; background:#F5F3FF; border:1px solid #C4B5FD; border-radius:8px; cursor:pointer; white-space:nowrap;">
+              <span class="material-icons" style="font-size:18px;">visibility</span> ดูรายละเอียดประกาศ
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1330,6 +1540,7 @@ function renderCompanyCard(comp, index) {
 
   container.appendChild(card);
   showCoopLockNotice(index, cardCoopLock(index));
+  renderCoopFields(index);
 }
 
 function addNewCompanyCard(name = '') {
@@ -1418,6 +1629,12 @@ document.getElementById('save-all-btn').addEventListener('click', async () => {
 
     const posInput = document.getElementById(`company-position-input-0`) as HTMLInputElement | null;
     const position = posInput ? posInput.value.trim() : '';
+    const coopPosting = cardCoopPosting(0);
+    if (cardProgramType(0) === 'COOP' && !coopPosting && coopBranches(0).length > 1) {
+      alert('กรุณาเลือกจังหวัดของบริษัทสหกิจ');
+      document.getElementById('company-province-select-0')?.focus();
+      return;
+    }
     if (!position) {
       alert('กรุณาระบุตำแหน่งที่เข้าฝึกงาน');
       if (posInput) posInput.focus();

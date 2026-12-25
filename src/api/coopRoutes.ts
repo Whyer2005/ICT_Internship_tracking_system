@@ -51,7 +51,7 @@ import {
   CoopPostingInput,
   buildCoopImportPlan,
   buildCoopImportTemplate,
-  coopPostingKey,
+  findDuplicateCoopPosting,
   coopPostingStatus,
   coopPostingStatusLabel,
   coopDeadlineInfo,
@@ -157,11 +157,12 @@ function postingFields(d: CoopPostingInput) {
   return { ...fields, applyUntil: applyUntil ? new Date(`${applyUntil}T00:00:00.000Z`) : null };
 }
 
-/** 1 บริษัท = 1 ประกาศ (ถ้าเคยมีแล้วให้แก้/เปิดรับประกาศเดิม) */
-async function findDuplicatePosting(companyName: string, exceptId?: number) {
-  const all = await prisma.coopPosting.findMany({ select: { id: true, companyName: true } });
-  const key = coopPostingKey(companyName);
-  return all.find((p) => p.id !== exceptId && coopPostingKey(p.companyName) === key) || null;
+/** 1 บริษัทต่อ 1 จังหวัด = 1 ประกาศ (ถ้าเคยมีแล้วให้แก้/เปิดรับประกาศเดิม) — คืนข้อความถ้าซ้ำ */
+async function duplicatePostingMessage(d: CoopPostingInput, exceptId?: number): Promise<string | null> {
+  const all = await prisma.coopPosting.findMany({ select: { id: true, companyName: true, province: true } });
+  const dup = findDuplicateCoopPosting(all, d.companyName, d.province, exceptId);
+  if (!dup) return null;
+  return `มีประกาศของ "${dup.companyName}" (${dup.province || "ไม่ระบุจังหวัด"}) อยู่แล้ว — แก้ไขหรือเปิดรับประกาศเดิมแทน · ถ้าเป็นคนละจังหวัด ให้ระบุจังหวัดของทั้งสองประกาศให้ต่างกัน`;
 }
 
 // =====================================================================
@@ -205,10 +206,8 @@ adminCoopRouter.post("/super-admin/coop-postings", requireStaffOnly, async (req:
   try {
     const { data, error } = validateCoopPostingInput(req.body);
     if (!data) return res.status(400).json({ success: false, message: error });
-    const dup = await findDuplicatePosting(data.companyName);
-    if (dup) {
-      return res.status(400).json({ success: false, message: `มีประกาศของ "${dup.companyName}" อยู่แล้ว — แก้ไขหรือเปิดรับประกาศเดิมแทน` });
-    }
+    const dup = await duplicatePostingMessage(data);
+    if (dup) return res.status(400).json({ success: false, message: dup });
     const actor = req.session.user?.username || req.session.user?.email || "Staff";
     const created = await prisma.coopPosting.create({
       data: {
@@ -231,10 +230,8 @@ adminCoopRouter.put("/super-admin/coop-postings/:id", requireStaffOnly, async (r
     if (!current) return res.status(404).json({ success: false, message: "ไม่พบประกาศนี้" });
     const { data, error } = validateCoopPostingInput(req.body);
     if (!data) return res.status(400).json({ success: false, message: error });
-    const dup = await findDuplicatePosting(data.companyName, id);
-    if (dup) {
-      return res.status(400).json({ success: false, message: `มีประกาศของ "${dup.companyName}" อยู่แล้ว` });
-    }
+    const dup = await duplicatePostingMessage(data, id);
+    if (dup) return res.status(400).json({ success: false, message: dup });
 
     // ตำแหน่ง: มี id ของประกาศนี้ = แก้ไข | ไม่มี id = เพิ่ม | ตำแหน่งเดิมที่หายไปจากฟอร์ม = ลบ
     const currentIds = new Set(current.positions.map((p) => p.id));
@@ -324,7 +321,7 @@ async function planFromUpload(req: Request) {
   if (!req.file?.buffer) throw new Error("กรุณาเลือกไฟล์ Excel (.xlsx, .xls) หรือ .csv");
   const rows = parseCoopPostingSheet(req.file.buffer);
   const existing = await prisma.coopPosting.findMany({
-    select: { id: true, companyName: true, positions: { select: { id: true, title: true } } },
+    select: { id: true, companyName: true, province: true, positions: { select: { id: true, title: true } } },
   });
   return buildCoopImportPlan(rows, existing);
 }

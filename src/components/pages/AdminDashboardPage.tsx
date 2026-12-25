@@ -2394,7 +2394,7 @@ ${majorOptionsHtml("                    ")}
             <span class="material-icons header-icon">campaign</span>
             <div style="min-width:0;">
               <h2 class="card-title" style="margin:0;">ประกาศรับนิสิตสหกิจศึกษา</h2>
-              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">นิสิตทุกคนเห็นตารางนี้ในแท็บ "สหกิจศึกษา" (ไม่แสดงข้อมูลผู้ติดต่อ HR) · 1 ประกาศ = 1 บริษัท · รอบ/ช่วงฝึก/วันปิดยื่น ตามรอบออกฝึกของแต่ละสาขา · GPAX ขั้นต่ำ 2.00</p>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">นิสิตทุกคนเห็นตารางนี้ในแท็บ "สหกิจศึกษา" (ผู้ติดต่อ HR แสดงในฟอร์ม Checklist สหกิจ) · 1 ประกาศ = 1 บริษัท (คนละจังหวัดแยกประกาศ) · รอบ/ช่วงฝึก/วันปิดยื่น ตามรอบออกฝึกของแต่ละสาขา · GPAX ขั้นต่ำ 2.00</p>
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -3584,7 +3584,7 @@ ${majorOptionsHtml("              ")}
         </div>
         <div id="cp-positions" style="display:flex; flex-direction:column; gap:8px;"></div>
 
-        <div style="font-size:13px; font-weight:800; color:#334155; margin:16px 0 8px;">4. ผู้ติดต่อ HR <span style="font-weight:600; color:#B45309; font-size:12px;">🔒 เห็นเฉพาะเจ้าหน้าที่</span></div>
+        <div style="font-size:13px; font-weight:800; color:#334155; margin:16px 0 8px;">4. ผู้ติดต่อ HR <span style="font-weight:600; color:#B45309; font-size:12px;">👁 นิสิตเห็นในฟอร์ม Checklist สหกิจ</span></div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px 12px;">
           <label style="font-size:12.5px; font-weight:600; color:#475569;">ชื่อผู้ติดต่อ
             <input id="cp-hr-name" class="input-field" style="margin:4px 0 0; width:100%;" />

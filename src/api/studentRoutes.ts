@@ -93,7 +93,7 @@ import {
   placementIsFor,
   withCompanyInfo,
 } from "../utils/multiCompany";
-import { coopPostingStatus } from "../utils/coopPostings";
+import { coopLockedInfo, coopPostingContact, coopPostingKey, coopPostingStatus, matchCoopPosition } from "../utils/coopPostings";
 import { coopLockKey, coopLockMessage, findCoopPostingForCompany } from "../utils/coopCompanyLock";
 
 const router = express.Router();
@@ -1442,9 +1442,15 @@ router.get("/companies", async (req: Request, res: Response) => {
       : up23BlockReason;
     // ประกาศสหกิจที่เปิดรับ — ใช้เป็นรายชื่อบริษัทของ Checklist ประเภทสหกิจ (บริษัทสหกิจต้องมาจากประกาศเท่านั้น)
     const allCoopPostings = await prisma.coopPosting.findMany({
-      select: { id: true, companyName: true, companyNameEn: true, province: true, address: true, isClosed: true, applyUntil: true },
+      select: {
+        id: true, companyName: true, companyNameEn: true, province: true, address: true, isClosed: true, applyUntil: true,
+        hrContactName: true, hrPhone: true, hrEmail: true,
+        positions: { select: { title: true, seats: true }, orderBy: { sortOrder: "asc" } },
+      },
       orderBy: { companyName: "asc" },
     });
+    // ประกาศที่เปิดรับมาก่อน (บริษัทเดียวกันหลายจังหวัด → หน้าเว็บใช้ข้อความของประกาศที่เปิดรับ)
+    allCoopPostings.sort((a, b) => Number(coopPostingStatus(b) === "OPEN") - Number(coopPostingStatus(a) === "OPEN"));
     // บริษัทในประกาศสหกิจ (รวมที่ปิดรับ) ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — หน้าเว็บใช้แสดงล็อก · API ตรวจซ้ำทุกครั้ง
     const coopLockedCompanies = allCoopPostings.map((p) => ({
       companyName: p.companyName,
@@ -1459,9 +1465,21 @@ router.get("/companies", async (req: Request, res: Response) => {
       const posting = findCoopPostingForCompany(allCoopPostings, c.name, state.companyMasterData);
       if (posting) coopLockByCompanyId[String(c.id)] = coopLockMessage(posting);
     }
+    // + ประกาศของ Checklist ที่ยื่นไว้แล้ว (แม้ปิดรับ · isOpen = false) ให้หน้าแก้ไขแสดงตำแหน่งของประกาศได้
+    // contact = ผู้ติดต่อ HR สำหรับเติมในฟอร์ม Checklist (ผู้ใช้ให้นิสิตเห็นได้ 25 ธ.ค. 2569 — แทน BR-71 เดิมที่เห็นเฉพาะเจ้าหน้าที่)
+    const ownPostingIds = new Set(companies.filter(isCoopChecklist).map((c) => c.coopPostingId));
     const coopPostings = allCoopPostings
-      .filter((p) => coopPostingStatus(p) === "OPEN")
-      .map((p) => ({ id: p.id, companyName: p.companyName, companyNameEn: p.companyNameEn || "", province: p.province || "", address: p.address || "" }));
+      .map((p) => ({
+        id: p.id,
+        companyName: p.companyName,
+        companyNameEn: p.companyNameEn || "",
+        province: p.province || "",
+        address: p.address || "",
+        isOpen: coopPostingStatus(p) === "OPEN",
+        contact: coopPostingContact(p),
+        positions: p.positions,
+      }))
+      .filter((p) => p.isOpen || ownPostingIds.has(p.id));
 
     res.json({
       success: true,
@@ -1518,6 +1536,55 @@ async function archiveRejectedChecklistCompany(
   companyId: number
 ) {
   return archiveChecklistCompany(state, student, companyId, "ADVISOR_REJECTED");
+}
+
+const coopChecklistPostingSelect = {
+  id: true, companyName: true, province: true, address: true, isClosed: true, applyUntil: true,
+  hrContactName: true, hrPhone: true, hrEmail: true,
+  positions: { select: { title: true } },
+} as const;
+
+const coopPositionError = (companyName: string) =>
+  `กรุณาเลือกตำแหน่งที่ "${companyName}" ระบุไว้ในประกาศสหกิจ — ถ้าต้องการตำแหน่งอื่น ให้ติดต่อเจ้าหน้าที่ (Admin)`;
+
+/**
+ * แก้ไข Checklist สหกิจ: ตำแหน่งต้องอยู่ในประกาศ · เปลี่ยนจังหวัด = เปลี่ยนเป็นประกาศของบริษัทเดียวกันอีกจังหวัด
+ * ประกาศถูกลบไปแล้ว = ไม่ตรวจ · ตำแหน่งเดิมที่ยื่นไว้ (ประกาศเดิม) ใช้ต่อได้
+ */
+async function resolveCoopChecklistEdit(
+  company: { id: number; coopPostingId: number | null },
+  siblings: { id: number; checklistStatus: string; coopPostingId: number | null }[],
+  body: any,
+  prevPosition: string,
+  canSwitch: boolean
+): Promise<{ error?: string; postingId?: number; companyName?: string; position?: string; locked?: ReturnType<typeof coopLockedInfo> }> {
+  const current = company.coopPostingId
+    ? await prisma.coopPosting.findUnique({ where: { id: company.coopPostingId }, select: coopChecklistPostingSelect })
+    : null;
+  if (!current) return {};
+  let target = current;
+  const wantedId = parseInt(String(body.coopPostingId || ""), 10);
+  if (canSwitch && Number.isInteger(wantedId) && wantedId !== current.id) {
+    const next = await prisma.coopPosting.findUnique({ where: { id: wantedId }, select: coopChecklistPostingSelect });
+    if (!next || coopPostingKey(next.companyName) !== coopPostingKey(current.companyName)) {
+      return { error: "เปลี่ยนได้เฉพาะจังหวัดของบริษัทเดิม — ถ้าต้องการบริษัทอื่น ให้ยื่น Checklist ใหม่" };
+    }
+    if (coopPostingStatus(next) !== "OPEN") return { error: `ประกาศสหกิจ "${next.companyName}" (${next.province || "ไม่ระบุจังหวัด"}) ปิดรับสมัครแล้ว` };
+    if (siblings.some((c) => c.id !== company.id && c.checklistStatus !== "REJECTED" && c.coopPostingId === next.id)) {
+      return { error: `คุณยื่น Checklist "${next.companyName}" (${next.province || "ไม่ระบุจังหวัด"}) อยู่แล้ว` };
+    }
+    target = next;
+  }
+  const sent = String(body.position ?? "").trim();
+  const unchanged = target.id === current.id && (!sent || sent === prevPosition.trim());
+  const position = matchCoopPosition(target.positions, sent);
+  if (!position && !unchanged) return { error: coopPositionError(target.companyName) };
+  return {
+    postingId: target.id,
+    companyName: target.companyName,
+    position: position || sent,
+    locked: coopLockedInfo(target),
+  };
 }
 
 // บริษัทที่อยู่ในประกาศสหกิจ ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — คืนข้อความเหตุผล หรือ null = ยื่นได้
@@ -1914,12 +1981,14 @@ router.post("/companies", async (req: Request, res: Response) => {
     const programType = normalizeProgramType(req.body.programType);
     const isCoop = programType === "COOP";
     let coopPosting: { id: number; companyName: string; province: string | null; address: string | null } | null = null;
+    let coopLocked: ReturnType<typeof coopLockedInfo> = {};
+    let coopPosition: string | null = null;
     if (isCoop) {
       const postingId = parseInt(String(req.body.coopPostingId || ""), 10);
       const posting = Number.isInteger(postingId)
         ? await prisma.coopPosting.findUnique({
             where: { id: postingId },
-            select: { id: true, companyName: true, province: true, address: true, isClosed: true, applyUntil: true },
+            select: coopChecklistPostingSelect,
           })
         : null;
       if (!posting) {
@@ -1928,7 +1997,13 @@ router.post("/companies", async (req: Request, res: Response) => {
       if (coopPostingStatus(posting) !== "OPEN") {
         return res.status(400).json({ success: false, message: `ประกาศสหกิจ "${posting.companyName}" ปิดรับสมัครแล้ว` });
       }
+      // ตำแหน่งต้องเป็นตำแหน่งที่ประกาศระบุไว้เท่านั้น
+      coopPosition = matchCoopPosition(posting.positions, position);
+      if (!coopPosition) {
+        return res.status(400).json({ success: false, message: coopPositionError(posting.companyName) });
+      }
       coopPosting = posting;
+      coopLocked = coopLockedInfo(posting);
     }
     if (!isCoop && (!name || !name.trim())) {
       return res.status(400).json({ success: false, message: "กรุณาระบุชื่อบริษัท" });
@@ -1944,8 +2019,11 @@ router.post("/companies", async (req: Request, res: Response) => {
     const cleanName = coopPosting ? coopPosting.companyName.trim() : name.trim();
     const norm = cleanName.replace(/\s+/g, "").toLowerCase();
     // ยื่นบริษัทเดียวกันซ้ำไม่ได้ (บริษัทที่ยังรอผล/อนุมัติอยู่)
-    const duplicate = activeChecklistCompanies(existingCompanies).find(
-      (c) => c.name.replace(/\s+/g, "").toLowerCase() === norm
+    // สหกิจ: ชื่อเดียวกันคนละจังหวัด = คนละประกาศ ยื่นแยกได้
+    const duplicate = activeChecklistCompanies(existingCompanies).find((c) =>
+      coopPosting && c.coopPostingId
+        ? c.coopPostingId === coopPosting.id
+        : c.name.replace(/\s+/g, "").toLowerCase() === norm
     );
     if (duplicate) {
       return res.status(400).json({
@@ -1984,14 +2062,15 @@ router.post("/companies", async (req: Request, res: Response) => {
 
     // สร้างหรืออัปเดตข้อมูลสถานที่ฝึกงาน (InternshipPlacement) ให้ตรงกับที่นิสิตกรอกใน Checklist
     const finalCompName = matchedMaster ? matchedMaster.nameTh : cleanName;
-    const finalAddress = companyAddress || matchedMaster?.address || coopPosting?.address || "รอระบุที่อยู่";
-    const finalProvince = province || matchedMaster?.province || coopPosting?.province || "รอระบุจังหวัด";
-    const finalContact = contactPersonName || matchedMaster?.hrContactName || "ฝ่ายทรัพยากรบุคคล (HR)";
+    // สหกิจ: ช่องที่ประกาศมีข้อมูลล็อกตามประกาศ (ไม่ใช้ค่าที่ส่งมา)
+    const finalAddress = coopLocked.companyAddress || companyAddress || matchedMaster?.address || "รอระบุที่อยู่";
+    const finalProvince = coopLocked.province || province || matchedMaster?.province || "รอระบุจังหวัด";
+    const finalContact = coopLocked.contactPersonName || contactPersonName || matchedMaster?.hrContactName || "ฝ่ายทรัพยากรบุคคล (HR)";
     const finalContactPos = contactPersonPosition || "ผู้จัดการฝ่ายบุคคล";
-    const finalPhone = companyPhone1 || matchedMaster?.hrPhone || "-";
-    const finalPhone2 = companyPhone2 || "-";
-    const finalEmail = companyEmail || matchedMaster?.hrEmail || "-";
-    const finalPosition = position || "Software Developer";
+    const finalPhone = coopLocked.companyPhone1 || companyPhone1 || matchedMaster?.hrPhone || "-";
+    const finalPhone2 = coopLocked.companyPhone2 || companyPhone2 || "-";
+    const finalEmail = coopLocked.companyEmail || companyEmail || matchedMaster?.hrEmail || "-";
+    const finalPosition = coopPosition || position || "Software Developer";
 
     // Placement / คิวเอกสาร = บริษัทฝึกงานที่กำลังโฟกัส: มีบริษัทฝึกงานอื่นที่ยังรอผล/อนุมัติอยู่ → คงไว้เป็นบริษัทเดิม
     // (นิสิตกด "เลือกบริษัทนี้ยื่นจริง" แล้วจึงย้ายไปบริษัทที่เลือก — POST /companies/:id/choose)
@@ -2195,6 +2274,13 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: "กรุณากรอกตำแหน่ง ที่อยู่ และจังหวัดให้ครบ" });
       }
       const prevInfo = companyInfoFor(editState.companyInfoById, company, student.placement);
+      if (isCoopChecklist(company)) {
+        // อนุมัติแล้ว: เปลี่ยนตำแหน่งได้เฉพาะในประกาศเดิม เปลี่ยนจังหวัดไม่ได้
+        const coopEdit = await resolveCoopChecklistEdit(company, student.companies || [], req.body, prevInfo?.position || "", false);
+        if (coopEdit.error) return res.status(400).json({ success: false, message: coopEdit.error });
+        if (coopEdit.position) infoData.position = coopEdit.position;
+        Object.assign(infoData, coopEdit.locked);
+      }
       editState.companyInfoById = editState.companyInfoById || {};
       editState.companyInfoById[unlockKey] = {
         ...infoData,
@@ -2226,6 +2312,23 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       });
     }
 
+    // Checklist สหกิจ: ตำแหน่งตามประกาศ + เปลี่ยนจังหวัด (ประกาศของบริษัทเดียวกัน) ได้ก่อนอนุมัติ
+    let coopSwitched = false;
+    if (isCoopChecklist(company)) {
+      const prevInfo = companyInfoFor(loadSuperAdminState().companyInfoById, company, student.placement);
+      const coopEdit = await resolveCoopChecklistEdit(company, student.companies || [], req.body, prevInfo?.position || "", true);
+      if (coopEdit.error) return res.status(400).json({ success: false, message: coopEdit.error });
+      if (coopEdit.position) req.body.position = coopEdit.position;
+      Object.assign(req.body, coopEdit.locked);
+      if (coopEdit.postingId && coopEdit.postingId !== company.coopPostingId) {
+        coopSwitched = true;
+        await prisma.company.update({
+          where: { id: companyId },
+          data: { coopPostingId: coopEdit.postingId, name: coopEdit.companyName!.trim() },
+        });
+      }
+    }
+
     // อัปเดตชื่อบริษัท (Checklist สหกิจ: ชื่อตามประกาศ แก้ไม่ได้)
     if (name && name.trim() && !isCoopChecklist(company)) {
       // เปลี่ยนชื่อเป็นบริษัทในประกาศสหกิจไม่ได้ (BR-74.1) · ชื่อเดิมที่ยื่นไว้ก่อนมีประกาศ ยังแก้ข้อมูลอื่นได้
@@ -2248,7 +2351,8 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       const infoState = loadSuperAdminState();
       const prev = companyInfoFor(infoState.companyInfoById, company, student.placement);
       const sent = cleanCompanyInfo(req.body);
-      const keep = (k: keyof CompanyInfo) => ((sent as any)[k] ? (sent as any)[k] : (prev as any)?.[k] ?? "");
+      // ช่องที่ส่งมาว่าง = คงค่าเดิม · ยกเว้นเปลี่ยนจังหวัดสหกิจ (ข้อมูลเดิมเป็นของอีกสาขา)
+      const keep = (k: keyof CompanyInfo) => ((sent as any)[k] ? (sent as any)[k] : coopSwitched ? "" : (prev as any)?.[k] ?? "");
       const coordsSent = latitude !== undefined || longitude !== undefined;
       infoState.companyInfoById = infoState.companyInfoById || {};
       infoState.companyInfoById[String(company.id)] = {

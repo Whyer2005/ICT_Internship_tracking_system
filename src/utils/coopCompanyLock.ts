@@ -47,7 +47,9 @@ export function findCoopPostingForCompany<T extends CoopLockPosting>(
     if (own.includes(key)) own.forEach((k) => keys.add(k));
   }
   const matches = (p: T) => [p.companyName, p.companyNameEn].some((n) => keys.has(coopLockKey(n)));
-  return postings.find((p) => matches(p)) || null;
+  const hits = postings.filter(matches);
+  // บริษัทเดียวกันมีได้หลายประกาศ (คนละจังหวัด) — ใช้ประกาศที่เปิดรับก่อน เพื่อแจ้งให้เลือกสหกิจได้
+  return hits.find((p) => coopPostingStatus(p) === "OPEN") || hits[0] || null;
 }
 
 /** ข้อความแจ้งนิสิต (ใช้ทั้งหน้าเว็บและ API) */

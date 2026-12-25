@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { COOP_DETAIL_MODAL_HTML } from "./coopDetailModal";
 import PageShell from "./PageShell";
 import { trainingRulesDataScript } from "../../utils/trainingHours";
 import { jobPositionsDataScript } from "../../utils/jobPositions";
@@ -101,6 +102,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/training_rules.js",
   "../components/company_map.js",
   "../components/coop_company_lock.js",
+  "../components/coop_posting_detail.js",
   "../api/checklist.js"
 ];
 const PAGE_BODY_HTML = `
@@ -186,6 +188,7 @@ ${trainingRulesDataScript()}
     </div>
 
   </main>
+${COOP_DETAIL_MODAL_HTML}
 `;
 
 export default function ChecklistPage() {

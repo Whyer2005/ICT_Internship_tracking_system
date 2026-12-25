@@ -6,12 +6,13 @@
 // - เปิดรับทุกสาขา · GPAX ขั้นต่ำคงที่ 2.00 (แค่เตือน) · ปิดรับรายบริษัทได้ด้วยปุ่ม "ปิดรับ"
 // - "รับสมัครถึงวันที่" ของบริษัท (ไม่บังคับ · SCRUM-177 ยืนยันโดยผู้ใช้ 21 ธ.ค. 2569): เลยวันแล้วปิดรับเอง
 //   สมัครได้ถึงสิ้นวันนั้น (เวลาไทย) · ว่าง = เปิดจนเจ้าหน้าที่กดปิด · บริษัทเปิดรอบใหม่ = แก้วันในประกาศเดิม
-// - นำเข้า Excel: 1 แถว = 1 ตำแหน่ง, แถวที่ชื่อบริษัทเดียวกันรวมเป็น 1 ประกาศ
+// - นำเข้า Excel: 1 แถว = 1 ตำแหน่ง, แถวที่ชื่อบริษัท + จังหวัดเดียวกันรวมเป็น 1 ประกาศ (คนละจังหวัด = คนละประกาศ)
 // ไฟล์นี้ไม่แตะฐานข้อมูล (ทดสอบได้ใน tests/coopPostings.test.ts)
 // =====================================================================
 import * as xlsx from "xlsx";
 import { normalizeCompanyName } from "./companyImportParser";
 import { normalizeProvince } from "./thaiProvinces";
+import { normProvince } from "./companyBranch";
 
 /** GPAX ขั้นต่ำของสหกิจศึกษา (ใช้ทุกประกาศ) — ต่ำกว่านี้ระบบแค่เตือน ไม่ห้ามสมัคร */
 export const COOP_MIN_GPAX = 2.0;
@@ -523,7 +524,7 @@ export const COOP_IMPORT_COLUMNS: { field: CoopImportField; header: string; widt
   { field: "address", header: "ที่อยู่", width: 50 },
   { field: "province", header: "จังหวัด (หรือ ต่างประเทศ)", width: 16 },
   { field: "website", header: "เว็บไซต์", width: 26 },
-  { field: "hrContactName", header: "ผู้ติดต่อ HR (เห็นเฉพาะเจ้าหน้าที่)", width: 22 },
+  { field: "hrContactName", header: "ผู้ติดต่อ HR (นิสิตเห็นใน Checklist)", width: 22 },
   { field: "hrPhone", header: "เบอร์โทร HR", width: 14 },
   { field: "hrEmail", header: "อีเมล HR", width: 26 },
 ];
@@ -616,24 +617,82 @@ export interface CoopImportPlan {
   errors: { rowNumber: number; message: string }[];
 }
 
-/** 1 บริษัท = 1 ประกาศ (เทียบชื่อแบบตัดช่องว่าง/ตัวพิมพ์) */
+/** ชื่อบริษัทสำหรับเทียบประกาศ (ตัดช่องว่าง/ตัวพิมพ์) */
 export function coopPostingKey(companyName: string): string {
   return normalizeCompanyName(companyName);
 }
 
 /**
- * จัดกลุ่มแถว -> ประกาศ (ตามชื่อบริษัท) และเทียบกับประกาศที่มีอยู่
+ * ประกาศที่ซ้ำกับบริษัท + จังหวัดนี้ — 1 บริษัทต่อ 1 จังหวัด = 1 ประกาศ (ชื่อเดียวกันคนละจังหวัด = คนละประกาศ)
+ * ฝั่งใดฝั่งหนึ่งไม่ระบุจังหวัด = แยกสาขาไม่ได้ ถือว่าซ้ำ
+ */
+export function findDuplicateCoopPosting<T extends { id: number; companyName: string; province?: string | null }>(
+  postings: T[],
+  companyName: string,
+  province: string | null | undefined,
+  exceptId?: number
+): T | null {
+  const key = coopPostingKey(companyName);
+  const prov = normProvince(province);
+  return postings.find((p) => {
+    if (p.id === exceptId || coopPostingKey(p.companyName) !== key) return false;
+    const other = normProvince(p.province);
+    return !prov || !other || prov === other;
+  }) || null;
+}
+
+/** ผู้ติดต่อของประกาศ สำหรับเติมใน Checklist สหกิจของนิสิต · ใส่หลายเบอร์ (คั่นด้วย , / ; หรือ) = เบอร์หลัก + เบอร์สำรอง */
+export function coopPostingContact(p: { hrContactName?: string | null; hrPhone?: string | null; hrEmail?: string | null }) {
+  const clean = (v: unknown) => { const t = String(v ?? "").trim(); return t === "-" ? "" : t; };
+  const phones = clean(p.hrPhone).split(/\s*(?:[,/;]|หรือ)\s*/).map(clean).filter(Boolean);
+  return {
+    contactName: clean(p.hrContactName),
+    phone1: phones[0] || "",
+    phone2: phones.slice(1).join(", "),
+    email: clean(p.hrEmail),
+  };
+}
+
+/**
+ * ข้อมูลบริษัทของ Checklist สหกิจที่ล็อกตามประกาศ (นิสิตแก้ไม่ได้) — คืนเฉพาะช่องที่ประกาศมีข้อมูล
+ * ช่องที่ประกาศเว้นว่าง นิสิตกรอกเองได้
+ */
+export function coopLockedInfo(p: { address?: string | null; province?: string | null; hrContactName?: string | null; hrPhone?: string | null; hrEmail?: string | null }) {
+  const c = coopPostingContact(p);
+  const all = {
+    companyAddress: (p.address || "").trim(),
+    province: (p.province || "").trim(),
+    contactPersonName: c.contactName,
+    companyPhone1: c.phone1,
+    companyPhone2: c.phone2,
+    companyEmail: c.email,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v && v !== "-")) as Partial<typeof all>;
+}
+
+/** ตำแหน่งในประกาศที่ตรงกับที่นิสิตเลือก (คืนชื่อตามประกาศ) · ไม่มีในประกาศ = null */
+export function matchCoopPosition(positions: { title: string }[], title: unknown): string | null {
+  const t = normalizePositionTitle(String(title ?? ""));
+  if (!t) return null;
+  return positions.find((p) => normalizePositionTitle(p.title) === t)?.title ?? null;
+}
+
+/**
+ * จัดกลุ่มแถว -> ประกาศ (ตามชื่อบริษัท + จังหวัด) และเทียบกับประกาศที่มีอยู่
+ * - แถวที่ไม่ระบุจังหวัด = ต่อจากแถวก่อนหน้าของบริษัทเดียวกัน หรือประกาศเดิมถ้ามีจังหวัดเดียว
  * - ข้อมูลระดับประกาศ (ที่อยู่ สวัสดิการ ฯลฯ) ใช้ค่าแรกที่ไม่ว่างในกลุ่ม
  * - ประกาศเดิม: ตำแหน่งชื่อเดียวกันจะอัปเดต ตำแหน่งใหม่จะเพิ่ม (ตำแหน่งเดิมที่ไม่อยู่ในไฟล์ไม่ถูกลบ)
  * - แถวที่ข้อมูลผิดจะถูกข้ามและแจ้งใน errors
  */
 export function buildCoopImportPlan(
   rows: CoopImportRow[],
-  existing: { id: number; companyName: string; positions: { id: number; title: string }[] }[]
+  existing: { id: number; companyName: string; province?: string | null; positions: { id: number; title: string }[] }[]
 ): CoopImportPlan {
   const errors: CoopImportPlan["errors"] = [];
-  const groups = new Map<string, CoopImportGroup>();
-  const existingByKey = new Map(existing.map((p) => [coopPostingKey(p.companyName), p]));
+  const groups: CoopImportGroup[] = [];
+  const existingById = new Map(existing.map((p) => [p.id, p]));
+  const provinceOfGroup = (g: CoopImportGroup) =>
+    normProvince(g.data.province) || normProvince(g.existingId ? existingById.get(g.existingId)?.province : "");
 
   for (const row of rows) {
     const c = row.cells;
@@ -651,9 +710,18 @@ export function buildCoopImportPlan(
     if (applyUntil === "INVALID") { fail(APPLY_UNTIL_INVALID_MESSAGE); continue; }
 
     const key = coopPostingKey(companyName);
-    let group = groups.get(key);
+    const prov = normProvince(province.value);
+    const sameName = groups.filter((g) => g.key === key);
+    // ไม่ระบุจังหวัด = กลุ่มล่าสุดของบริษัทนี้ในไฟล์ · ระบุ = กลุ่มจังหวัดเดียวกัน หรือกลุ่มที่ยังไม่มีจังหวัด
+    let group = prov
+      ? sameName.find((g) => provinceOfGroup(g) === prov) || sameName.find((g) => !provinceOfGroup(g))
+      : sameName[sameName.length - 1];
     if (!group) {
-      const found = existingByKey.get(key);
+      const branches = existing.filter((p) => coopPostingKey(p.companyName) === key);
+      if (!prov && branches.length > 1) { fail(`"${companyName}" มีประกาศหลายจังหวัด กรุณาระบุจังหวัด`); continue; }
+      const found = prov
+        ? branches.find((p) => normProvince(p.province) === prov) || branches.find((p) => !normProvince(p.province))
+        : branches[0];
       group = {
         key,
         action: found ? "UPDATE" : "CREATE",
@@ -667,7 +735,7 @@ export function buildCoopImportPlan(
         },
         positions: [],
       };
-      groups.set(key, group);
+      groups.push(group);
     }
     const d = group.data;
     // ค่าแรกที่ไม่ว่างของกลุ่ม
@@ -688,7 +756,7 @@ export function buildCoopImportPlan(
       fail(`ตำแหน่ง "${title}" ซ้ำกับแถวก่อนหน้าของบริษัทเดียวกัน (ใช้แถวแรก)`);
       continue;
     }
-    const existingPosting = existingByKey.get(key);
+    const existingPosting = group.existingId ? existingById.get(group.existingId) : undefined;
     const existingPosition = existingPosting?.positions.find((p) => normalizePositionTitle(p.title) === titleKey);
     group.positions.push({
       title,
@@ -700,8 +768,8 @@ export function buildCoopImportPlan(
     group.rowNumbers.push(row.rowNumber);
   }
 
-  for (const g of groups.values()) g.data.positions = g.positions.map(({ title, seats, description }) => ({ title, seats, description }));
-  return { groups: Array.from(groups.values()), errors };
+  for (const g of groups) g.data.positions = g.positions.map(({ title, seats, description }) => ({ title, seats, description }));
+  return { groups, errors };
 }
 
 /** ไฟล์ตัวอย่าง .xlsx สำหรับนำเข้าประกาศสหกิจ */

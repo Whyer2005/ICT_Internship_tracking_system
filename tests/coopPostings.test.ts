@@ -22,6 +22,10 @@ import {
   isActiveCoopApplication,
   isCoopRoundFinished,
   coopRoundHistoryFields,
+  findDuplicateCoopPosting,
+  matchCoopPosition,
+  coopPostingContact,
+  coopLockedInfo,
 } from "../src/utils/coopPostings";
 import { THAI_PROVINCES, normalizeProvince } from "../src/utils/thaiProvinces";
 
@@ -203,6 +207,59 @@ describe("นำเข้า Excel", () => {
       ["Designer", "CREATE", undefined],
     ]);
     assert.deepEqual(plan.errors.map((e) => e.rowNumber), [4, 5, 6, 7]);
+  });
+});
+
+describe("บริษัทชื่อเดียวกันคนละจังหวัด = คนละประกาศ", () => {
+  const branches = [
+    { id: 1, companyName: "บริษัท ก จำกัด", province: "พะเยา", positions: [{ id: 10, title: "Dev" }] },
+    { id: 2, companyName: "บริษัท ก จำกัด", province: "เชียงใหม่", positions: [{ id: 20, title: "Dev" }] },
+  ];
+  const row = (rowNumber: number, positionTitle: string, province = "") => ({ rowNumber, cells: { companyName: "บริษัท  ก จำกัด", positionTitle, province } });
+
+  test("ประกาศซ้ำ: ชื่อ + จังหวัดตรงกัน หรือฝั่งใดไม่ระบุจังหวัด", () => {
+    assert.equal(findDuplicateCoopPosting(branches, "บริษัทก จำกัด", "เชียงใหม่")?.id, 2);
+    assert.equal(findDuplicateCoopPosting(branches, "บริษัท ก จำกัด", "ลำปาง"), null);
+    assert.equal(findDuplicateCoopPosting(branches, "บริษัท ก จำกัด", null)?.id, 1);
+    assert.equal(findDuplicateCoopPosting(branches, "บริษัท ก จำกัด", "พะเยา", 1), null); // แก้ประกาศตัวเอง
+    assert.equal(findDuplicateCoopPosting(branches, "บริษัท ข จำกัด", "พะเยา"), null);
+  });
+
+  test("Excel: จังหวัดใหม่ = ประกาศใหม่ · จังหวัดเดิม = อัปเดตประกาศนั้น · แถวว่างต่อจากแถวก่อนหน้า", () => {
+    const plan = buildCoopImportPlan([row(2, "Dev", "เชียงใหม่"), row(3, "Tester"), row(4, "Dev", "ลำปาง")], branches);
+    assert.deepEqual(plan.errors, []);
+    assert.deepEqual(plan.groups.map((g) => [g.action, g.existingId, g.data.province, g.positions.map((p) => p.existingPositionId)]), [
+      ["UPDATE", 2, "เชียงใหม่", [20, undefined]],
+      ["CREATE", undefined, "ลำปาง", [undefined]],
+    ]);
+  });
+
+  test("Excel: ไม่ระบุจังหวัดและมีหลายประกาศ = แจ้งข้อผิดพลาด ไม่เดา", () => {
+    const plan = buildCoopImportPlan([row(2, "Dev")], branches);
+    assert.equal(plan.groups.length, 0);
+    assert.match(plan.errors[0].message, /ระบุจังหวัด/);
+    assert.equal(buildCoopImportPlan([row(2, "Dev")], branches.slice(0, 1)).groups[0].existingId, 1);
+  });
+
+  test("ผู้ติดต่อของประกาศ: หลายเบอร์ = เบอร์หลัก + สำรอง · ว่างได้", () => {
+    assert.deepEqual(coopPostingContact({ hrContactName: " คุณ ก ", hrPhone: "02-123-4567, 081-234-5678", hrEmail: "hr@a.co" }), {
+      contactName: "คุณ ก", phone1: "02-123-4567", phone2: "081-234-5678", email: "hr@a.co",
+    });
+    assert.deepEqual(coopPostingContact({ hrPhone: "02-123-4567 ต่อ 12" }), { contactName: "", phone1: "02-123-4567 ต่อ 12", phone2: "", email: "" });
+  });
+
+  test("ข้อมูลที่ล็อกตามประกาศ: เฉพาะช่องที่ประกาศมีข้อมูล ( - = ว่าง )", () => {
+    assert.deepEqual(coopLockedInfo({ address: "1 ถนน ก", province: "พะเยา", hrContactName: "-", hrPhone: "02-1", hrEmail: null }), {
+      companyAddress: "1 ถนน ก", province: "พะเยา", companyPhone1: "02-1",
+    });
+    assert.deepEqual(coopLockedInfo({ address: " ", province: null }), {});
+  });
+
+  test("ตำแหน่งต้องอยู่ในประกาศ (คืนชื่อตามประกาศ)", () => {
+    const positions = [{ title: "Game Developer (Unity)" }, { title: "3D Artist" }];
+    assert.equal(matchCoopPosition(positions, " game developer  (unity) "), "Game Developer (Unity)");
+    assert.equal(matchCoopPosition(positions, "Backend Developer"), null);
+    assert.equal(matchCoopPosition(positions, ""), null);
   });
 });
 
