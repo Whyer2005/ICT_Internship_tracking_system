@@ -2882,7 +2882,7 @@ window.loadSuperAdminOverview = async function() {
     renderPendingCompaniesTable();
     renderMasterCompanyTable();
     renderCompanyGroups();
-    window.LetterRounds.render(data.letterRounds);
+    window.LetterRounds.render(data.letterRounds, data.documentQueue);
     renderDocumentQueueTable();
     renderArchiveHistoryTable();
     renderCoop01PreviewTable();
@@ -3393,12 +3393,13 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
     const p = `win-${w.id}`;
     // แก้ช่องไหนก็ตาม -> แถวเป็นสีเหลือง + ปุ่ม "บันทึก" โผล่
     const onEdit = readOnly ? '' : `oninput="window.markWindowDirty(${w.id})"`;
-    // Deadline ที่ตั้งได้: ขอหนังสือ (ยื่นความประสงค์) + ส่งแบบตอบรับ — ไม่มีสัมภาษณ์ (บริษัทกำหนดวันเอง)
-    // + ปิดรับชั่วโมงอบรม (SCRUM-167) — แถวเดียวในกล่องนี้ที่ "ล็อกจริง"
-    const deadlineCount = [w.trainingDeadline, w.requestLetterDeadline, w.acceptanceDeadline].filter(Boolean).length;
-    const trainingDlChip = w.trainingDeadline
-      ? `<span class="cw-dl-lock-chip" title="ปิดรับชั่วโมงอบรม (ล็อกจริง)"><span class="material-icons" aria-hidden="true">lock</span>${escapeHtmlText(new Date(w.trainingDeadline + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }))}</span>`
-      : '';
+    // วันสุดท้ายที่นิสิตส่งเองได้: ชั่วโมงอบรม (SCRUM-167) + แบบตอบรับ (SCRUM-191) — เลยแล้วล็อกทั้งคู่
+    // วันออกหนังสือตั้งที่การ์ด "รอบส่งหนังสือ" (SCRUM-140) · ไม่มีวันสัมภาษณ์ (บริษัทกำหนดเอง)
+    // หัวกล่อง (ตอนพับ): บอกวันที่ตั้งไว้เลย ไม่ต้องกางดู
+    const dlChip = (name: string, value: string) => !value ? '' :
+      `<span class="cw-dl-lock-chip"><span class="material-icons" aria-hidden="true">lock</span>${name} ${escapeHtmlText(new Date(value + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }))}</span>`;
+    const lockRow = (key: string, name: string, value: string, hint: string) =>
+      `<label class="cw-dl-row cw-dl-row--lock" title="${hint} · ว่าง = ไม่ล็อก"><span class="cw-dl-step cw-dl-step--lock"><span class="material-icons" aria-hidden="true">lock</span></span><span class="cw-dl-name">${name}</span><input type="date" id="${p}-dl-${key}" value="${value || ''}" ${dis} ${onEdit} class="input-field" /></label>`;
     const actions = readOnly ? '' : `
       <div class="cw-actions">
         <span class="cw-dirty-note">ยังไม่บันทึก</span>
@@ -3423,18 +3424,16 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
           </div>
           <input type="text" id="${p}-note" value="${escapeHtmlText(w.note)}" ${dis} ${onEdit} placeholder="หมายเหตุแจ้งนิสิต..." class="input-field" style="margin-top:4px; width:100%; box-sizing:border-box; padding:4px 8px !important; font-size:11.5px;" />
           <details class="cw-deadlines" ${openDeadlineWindowIds.has(w.id) ? 'open' : ''} ontoggle="window.rememberDeadlineToggle(${w.id}, this.open)"
-            title="ปิดรับชั่วโมงอบรม = ล็อกจริง (นิสิตยื่น/แก้ชั่วโมงเองไม่ได้หลังวันนี้) · Deadline ขอหนังสือ / แบบตอบรับ = แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน (ยื่น Checklist = วันปิดยื่น)">
+            title="เลยวันที่ตั้งไว้ นิสิตส่งเองไม่ได้ ระบบบอกให้ติดต่อห้องสำนักงาน (วันสุดท้ายยื่น Checklist = วันปิดยื่น)">
             <summary class="cw-deadlines-title">
-              <span class="material-icons" aria-hidden="true">event_note</span><span>Deadline รายขั้นตอน</span>
-              <span class="cw-deadlines-count${deadlineCount ? '' : ' is-empty'}">${deadlineCount ? `ตั้งแล้ว ${deadlineCount}/3` : 'ยังไม่ตั้ง'}</span>
-              ${trainingDlChip}
-              <span class="cw-deadlines-hint" title="ปิดรับชั่วโมงอบรม = ล็อกจริง · ขอหนังสือ / ส่งแบบตอบรับ = แจ้งเตือนเท่านั้น">🔒 = ล็อก</span>
+              <span class="material-icons" aria-hidden="true">event_note</span><span>วันสุดท้ายที่นิสิตส่งเองได้</span>
+              ${dlChip('ชั่วโมง', w.trainingDeadline) + dlChip('แบบตอบรับ', w.acceptanceDeadline) || '<span class="cw-deadlines-count is-empty">ยังไม่ตั้ง</span>'}
               <span class="material-icons cw-deadlines-caret" aria-hidden="true">expand_more</span>
             </summary>
             <div class="cw-dl-body">
-              <label class="cw-dl-row cw-dl-row--lock" title="เลยวันนี้นิสิตยื่น/แก้ชั่วโมงอบรมเองไม่ได้ (ล็อกจริง) · เจ้าหน้าที่/อาจารย์ยังเพิ่มให้ได้ · ว่าง = ไม่ล็อก"><span class="cw-dl-step cw-dl-step--lock"><span class="material-icons" aria-hidden="true">lock</span></span><span class="cw-dl-name">ปิดรับชั่วโมง</span><input type="date" id="${p}-dl-training" value="${w.trainingDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-              <label class="cw-dl-row"><span class="cw-dl-step">1</span><span class="cw-dl-name">ขอหนังสือ</span><input type="date" id="${p}-dl-letter" value="${w.requestLetterDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
-              <label class="cw-dl-row"><span class="cw-dl-step">2</span><span class="cw-dl-name">ส่งแบบตอบรับ</span><input type="date" id="${p}-dl-acceptance" value="${w.acceptanceDeadline || ''}" ${dis} ${onEdit} class="input-field" /></label>
+              ${lockRow('training', 'ยื่นชั่วโมงอบรม', w.trainingDeadline, 'เลยวันนี้นิสิตยื่นหรือแก้ชั่วโมงเองไม่ได้ เจ้าหน้าที่และอาจารย์ยังเพิ่มให้ได้')}
+              ${lockRow('acceptance', 'ส่งแบบตอบรับจากบริษัท', w.acceptanceDeadline, 'เลยวันนี้นิสิตส่งแบบตอบรับเองไม่ได้ เจ้าหน้าที่กรอกแทนได้')}
+              <div class="cw-dl-note">วันออกหนังสือขอความอนุเคราะห์และหนังสือส่งตัว ตั้งที่ <a href="/admin-dashboard?ws=documents">รอบส่งหนังสือ</a></div>
             </div>
           </details>
         </td>
@@ -3607,7 +3606,6 @@ function readWindowRow(id: number) {
     term: v('term')?.value.trim(),
     openDate: v('open')?.value || '',
     closeDate: v('close')?.value || '',
-    requestLetterDeadline: v('dl-letter')?.value || '',
     acceptanceDeadline: v('dl-acceptance')?.value || '',
     trainingDeadline: v('dl-training')?.value || '',
     internStartDate: v('start')?.value || '',
@@ -3689,7 +3687,7 @@ window.saveBatchWindows = async function() {
   const body: any = { cohortId: cohort.id, majorCodes: majors, term };
   const dates: Array<[string, string]> = [
     ['openDate', 'cb-open'], ['closeDate', 'cb-close'],
-    ['requestLetterDeadline', 'cb-dl-letter'], ['acceptanceDeadline', 'cb-dl-acceptance'],
+    ['acceptanceDeadline', 'cb-dl-acceptance'],
     ['trainingDeadline', 'cb-dl-training'],
     ['internStartDate', 'cb-start'], ['internEndDate', 'cb-end'],
   ];
@@ -6627,13 +6625,14 @@ function fillCohortSelect(el: HTMLSelectElement | null, items: any[]) {
   el.value = codes.includes(cur) ? cur : 'ALL';
 }
 
-function fillWindowSelect(el: HTMLSelectElement | null, items: any[]) {
+/** extraTerms = เทอมที่ยังไม่มีนิสิตในรายการ แต่ต้องเลือกได้ (การ์ดรอบส่งหนังสือ) */
+function fillWindowSelect(el: HTMLSelectElement | null, items: any[], label: (t: string) => string = windowTermLabel, all = 'ทุกรอบออกฝึก', extraTerms: string[] = []) {
   if (!el) return;
   const cur = el.value || 'ALL';
-  const terms = Array.from(new Set(items.map(d => d.windowTerm).filter(Boolean))).sort((a, b) => windowTermKey(b) - windowTermKey(a));
+  const terms = Array.from(new Set([...items.map(d => d.windowTerm), ...extraTerms].filter(Boolean))).sort((a, b) => windowTermKey(b) - windowTermKey(a));
   const hasNone = items.some(d => !d.windowTerm);
-  el.innerHTML = '<option value="ALL">ทุกรอบออกฝึก</option>' +
-    terms.map(t => `<option value="${t}">${windowTermLabel(t)}</option>`).join('') +
+  el.innerHTML = `<option value="ALL">${all}</option>` +
+    terms.map(t => `<option value="${t}">${label(t)}</option>`).join('') +
     (hasNone ? '<option value="NONE">ยังไม่ผูกรอบ</option>' : '');
   el.value = Array.from(el.options).some(o => o.value === cur) ? cur : 'ALL';
 }
@@ -6656,8 +6655,29 @@ function populateDocQueueFilterOptions(all: any[]) {
     majorEl.value = Array.from(majorEl.options).some(o => o.value === cur) ? cur : 'ALL';
   }
   fillCohortSelect(yearEl, all);
-  fillWindowSelect(document.getElementById('doc-queue-window') as HTMLSelectElement | null, all);
+  // ใช้คำว่า "เทอม" ในหน้านี้ — กันสับสนกับ "รอบส่งหนังสือ" รอบที่ 1 / 2
+  fillWindowSelect(document.getElementById('doc-queue-window') as HTMLSelectElement | null, all,
+    (t) => `ออกฝึกเทอม ${t}`, 'ทุกเทอมที่ออกฝึก', (superAdminData.letterRounds?.terms || []).map((t: any) => t.term));
+  const silentOpt = document.querySelector('#doc-queue-filter option[value="IV_WAIT_LONG"]');
+  if (silentOpt) silentOpt.textContent = `บริษัทไม่ตอบ 2 สัปดาห์ขึ้นไป (${all.filter((d) => matchesInterviewFilter(d, 'IV_WAIT_LONG')).length} คน)`;
 }
+
+/** ตั้งตัวกรองของคิวจากการ์ดรอบส่งหนังสือ (letter_rounds.ts) — stage ว่าง = คงตัวกรองสถานะเดิม */
+window.setDocQueueTerm = function(term: string, stage = '') {
+  const set = (id: string, v: string) => { const el = document.getElementById(id) as HTMLSelectElement | null; if (el) el.value = v; };
+  set('doc-queue-window', term);
+  if (stage) {
+    // ปุ่ม "ดูรายชื่อ" ต้องได้ครบตามจำนวนที่บอก → ล้างตัวกรองอื่น
+    set('doc-queue-filter', stage);
+    set('doc-queue-major', 'ALL');
+    set('doc-queue-year', 'ALL');
+    const kw = document.getElementById('doc-queue-keyword') as HTMLInputElement | null;
+    if (kw) kw.value = '';
+    docQueueTab = 'ALL';
+  }
+  window.renderDocumentQueueTable();
+  if (stage) document.getElementById('doc-queue-summary')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
 
 window.toggleDocGroup = function(key: string) {
   if (expandedDocGroups.has(key)) expandedDocGroups.delete(key);
@@ -6698,7 +6718,7 @@ function docInterviewHtml(d: any): string {
   if (!iv || iv.key === 'NONE' || iv.key === 'RESPONDED') return '';
   if (iv.key === 'WAIT_SCHEDULE') {
     const late = (iv.waitDays ?? 0) >= INTERVIEW_WAIT_ALERT_DAYS;
-    return `<div style="font-size:11.5px; font-weight:${late ? 700 : 600}; color:${late ? '#B91C1C' : '#92400E'};">รอนัดสัมภาษณ์${iv.waitDays != null ? ` ${iv.waitDays} วัน` : ''}${late ? ' — ควรติดตาม' : ''}</div>`;
+    return `<div style="font-size:11.5px; font-weight:${late ? 700 : 600}; color:${late ? '#B91C1C' : '#92400E'};">รอนัดสัมภาษณ์${iv.waitDays != null ? ` ${iv.waitDays} วัน` : ''}${!late ? '' : iv.waitedAt ? ' — นิสิตเลือกรอต่อ' : ' — ควรติดตาม'}</div>`;
   }
   const at = iv.at ? new Date(iv.at).toLocaleString('th-TH', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' น.' : '';
   const text = iv.key === 'SCHEDULED' ? (iv.overdue ? iv.note : iv.label) : iv.label;
@@ -6926,7 +6946,7 @@ window.renderDocumentQueueTable = function() {
         <td>
           <div style="font-weight:800; color:#1E1B4B;">${d.studentCode}</div>
           <div style="font-size:12.5px; color:#334155; font-weight:600;">${d.nameTh}</div>
-          <div style="font-size:11px; color:#64748B;">สาขา${d.major}</div>
+          <div style="font-size:11px; color:#64748B;">สาขา${d.major}${d.windowTerm ? ` · ออกฝึกเทอม ${escapeHtmlText(d.windowTerm)}` : ''}</div>
           <div style="font-size:11px; color:#64748B;">ตำแหน่ง: ${d.position}</div>
           ${d.archiveCount > 0 ? `
             <div style="margin-top:4px;">
@@ -7347,7 +7367,7 @@ function renderArchiveHistoryTable() {
       <td style="font-weight:700; color:#991B1B;">${a.companyName}</td>
       <td>
         <span style="background:#FEE2E2; color:#991B1B; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">
-          ${a.reason === 'COMPANY_REJECTED' ? 'บริษัทปฏิเสธในใบตอบรับ' : a.reason === 'CANCELLED' ? 'นิสิตปิดคำขอ (เลือกยื่นบริษัทอื่น)' : 'ที่ปรึกษาไม่อนุมัติ Checklist'}
+          ${a.reason === 'COMPANY_REJECTED' ? 'บริษัทปฏิเสธในใบตอบรับ' : a.reason === 'NO_RESPONSE' ? 'บริษัทไม่ตอบ' : a.reason === 'CANCELLED' ? 'นิสิตปิดคำขอ (เลือกยื่นบริษัทอื่น)' : 'ที่ปรึกษาไม่อนุมัติ Checklist'}
         </span>
       </td>
       <td style="font-size:12px; color:#475569;">${a.note || '-'}</td>
@@ -7498,6 +7518,8 @@ window.openStudentArchiveModal = function(studentId: number) {
             ? 'บริษัทปฏิเสธในใบตอบรับ'
             : a.reason === 'ADVISOR_REJECTED'
             ? 'ที่ปรึกษาไม่อนุมัติ Checklist'
+            : a.reason === 'NO_RESPONSE'
+            ? 'บริษัทไม่ตอบ'
             : 'ยกเลิกการสมัคร';
           const reasonColor = a.reason === 'COMPANY_REJECTED' ? '#DC2626' : '#D97706';
           const reasonBg = a.reason === 'COMPANY_REJECTED' ? '#FEF2F2' : '#FFFBEB';

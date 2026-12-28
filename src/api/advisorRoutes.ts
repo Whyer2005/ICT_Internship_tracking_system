@@ -66,7 +66,7 @@ import {
   trainingHoursText,
   hoursSummaryOf,
 } from "../utils/trainingHours";
-import { chosenCompanyId, companyInfoFor, companyInfoFromPlacement, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
+import { NO_COMPANY_YET, chosenCompanyId, companyInfoFor, companyInfoFromPlacement, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
 import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
 const router = express.Router();
@@ -2211,7 +2211,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
       state.docWorkflowMap[wfKey] = {
         studentId: student.id,
         studentCode: student.studentCode,
-        companyName: "รอเลือกบริษัทใหม่ (ปลดล็อกแล้ว)",
+        companyName: NO_COMPANY_YET,
         requestLetterIssued: false,
         requestLetterDocNo: "",
         requestLetterDate: "",

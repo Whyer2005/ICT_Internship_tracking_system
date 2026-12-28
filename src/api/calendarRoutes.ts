@@ -124,7 +124,9 @@ router.get("/", async (req: Request, res: Response) => {
       facultyItems: items.length,
       canEdit,
       mismatches: canEdit ? calendarMismatches(items, system) : [],
-      missing: canEdit && term ? calendarMissingSteps(items, system) : [],
+      missing: canEdit && term
+        ? [...calendarMissingSteps(items, system), ...(rounds && !rounds.has(term) ? ["รอบส่งหนังสือ (ตั้งที่เมนูออกหนังสือ & ใบตอบรับ)"] : [])]
+        : [],
       guide: guide ? { url: guide.url, fileName: guide.fileName, uploadedAt: guide.uploadedAt } : null,
     });
   } catch (err) {

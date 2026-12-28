@@ -1402,6 +1402,7 @@ const CKL_STATUS = {
   APPROVED: { tone: 'green', text: 'อนุมัติ', icon: 'check_circle' },
   REJECTED: { tone: 'red', text: 'ไม่อนุมัติ', icon: 'cancel' },
   COMPANY_REJECTED: { tone: 'slate', text: 'บริษัทปฏิเสธ', icon: 'block' },
+  NO_RESPONSE: { tone: 'slate', text: 'บริษัทไม่ตอบ', icon: 'hourglass_disabled' },
   CANCELLED: { tone: 'gray', text: 'ยกเลิกโดยนิสิต', icon: 'do_not_disturb_on' },
 };
 
@@ -1676,7 +1677,7 @@ function getChecklistHistoryItems() {
   const items = (currentArchivedCompanies || []).map((a) => {
     // id รูปแบบ ARCH-xxxxxx-<companyId>
     const companyId = String(a.id || '').split('-').pop();
-    const statusKey = a.reason === 'COMPANY_REJECTED' ? 'COMPANY_REJECTED' : a.reason === 'CANCELLED' ? 'CANCELLED' : 'REJECTED';
+    const statusKey = ['COMPANY_REJECTED', 'NO_RESPONSE', 'CANCELLED'].includes(a.reason) ? a.reason : 'REJECTED';
     const reviewer = statusKey === 'REJECTED' ? advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
     const submittedAt = a.createdAt || a.submittedAt || '';
     return {
@@ -1859,6 +1860,9 @@ async function loadSubmissions() {
     const data = await res.json();
     const accData = accRes ? await accRes.json().catch(() => null) : null;
     currentAcceptanceData = accData?.success ? accData.acceptance : null;
+    // บริษัทเงียบครบ 2 สัปดาห์ ยังไม่ได้เลือก → กางการ์ดให้เห็นตัวเลือกเลย (SCRUM-138)
+    const silent = currentAcceptanceData?.silentCompany;
+    if (silent?.due && !silent.waitedAt) acceptanceCardExpanded = true;
 
     if (data.success && data.approvedCompanies) {
       currentSubmissionsData = data.approvedCompanies;
@@ -2509,6 +2513,57 @@ function isAcceptanceReturned(acc) {
   return Boolean(acc && acc.advisorAcceptanceStatus === 'RETURNED' && acc.status === 'WAITING_RESPONSE' && !acc.fileUrl);
 }
 
+const formatAccDate = (v) => new Date(v.length === 10 ? `${v}T00:00:00` : v).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** บริษัทยังไม่ตอบ (SCRUM-138): ก่อนครบ 2 สัปดาห์บอกวันที่เลือกได้ · ครบแล้ว = เลือกหาที่ใหม่หรือรอต่อ */
+function silentCompanyHtml(s) {
+  if (!s) return '';
+  if (!s.due) {
+    return `<div style="margin:-6px 0 16px; padding:0 14px; font-size:13px; color:#64748b;">ถ้าบริษัทยังไม่ตอบหรือนัดสัมภาษณ์ เลือกหาที่ใหม่ได้ตั้งแต่ ${formatAccDate(s.dueDate)}</div>`;
+  }
+  const waited = Boolean(s.waitedAt);
+  return `
+    <div role="status" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:14px 16px; border-radius:12px; border:1px solid ${waited ? '#E2E8F0' : '#FCD34D'}; background:${waited ? '#F8FAFC' : '#FFFBEB'};">
+      <div style="flex:1 1 260px; min-width:0; font-size:13.5px; line-height:1.6; color:#475569;">
+        <strong style="display:block; font-size:15px; color:${waited ? '#1E293B' : '#92400E'};">${escapeStudentHtml(s.companyName)} ยังไม่ตอบมา ${s.days} วัน</strong>
+        ${waited ? `คุณเลือกรอต่อเมื่อ ${formatAccDate(s.waitedAt)} เปลี่ยนใจหาที่ใหม่ได้ทุกเมื่อ` : 'หาที่ใหม่ได้เลย หรือจะรอบริษัทนี้ต่อก็ได้'}
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        ${waited ? '' : '<button type="button" class="acc-btn-outline" onclick="chooseSilentCompany(\'WAIT\', this)">รอต่อ</button>'}
+        <button type="button" class="${waited ? 'acc-btn-outline' : 'acc-btn-primary'}" onclick="chooseSilentCompany('NEW', this)">หาที่ใหม่</button>
+      </div>
+    </div>`;
+}
+
+window.chooseSilentCompany = async function(action, btn) {
+  const s = currentAcceptanceData?.silentCompany;
+  if (!s) return;
+  if (action === 'NEW' && !confirm(
+    `หาที่ฝึกใหม่แทน "${s.companyName}"?\n\n` +
+    `• บริษัทนี้จะเก็บเข้าประวัติ และกลับมาใช้หนังสือฉบับเดิมไม่ได้\n` +
+    `• ${s.afterText}\n` +
+    `• บริษัทใหม่ต้องรอหนังสือฉบับใหม่`)) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/student/silent-company', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json();
+    alert(data.success ? '✅ ' + data.message : 'เกิดข้อผิดพลาด: ' + (data.message || 'บันทึกไม่สำเร็จ'));
+    if (data.success) {
+      if (action === 'NEW') { window.location.reload(); return; } // บริษัท / Checklist / ประวัติเปลี่ยนหลายส่วน
+      await loadSubmissions();
+    }
+  } catch (err) {
+    console.error(err);
+    alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้ง');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
 function renderStudentAcceptanceCard() {
   const section = document.getElementById('submission-section');
   if (!section) return;
@@ -2603,11 +2658,14 @@ function renderStudentAcceptanceCard() {
       </button>`
     : '';
   const course = acc?.courseAcceptance || null; // อาจารย์ประจำวิชาบันทึกผลให้แล้ว (SCRUM-194)
+  const lock = acc?.acceptanceLock || null; // เลยวันสุดท้ายส่งแบบตอบรับ (SCRUM-191)
   const uploadArea = course
     ? `<div class="acc-finalized" style="align-items:flex-start; text-align:left;${course.result === 'REJECTED' ? ' background:#FEF2F2; border-color:#FECACA; color:#991B1B;' : ''}"><span class="material-icons">how_to_reg</span><span>${escapeStudentHtml(course.text)}<br>
         <span style="font-weight:400;">ไม่ต้องอัปโหลดเอง — รอเจ้าหน้าที่ยืนยัน${course.result === 'REJECTED' ? ' แล้วจึงยื่นบริษัทใหม่ได้' : ''}</span></span></div>`
     : isFinalized
     ? `<div class="acc-finalized"><span class="material-icons">verified</span>เจ้าหน้าที่ยืนยันผลแล้ว ไม่สามารถเปลี่ยนไฟล์ได้</div>`
+    : lock?.locked
+    ? `<div class="acc-finalized" style="align-items:flex-start; text-align:left; background:#FEF2F2; color:#991B1B;"><span class="material-icons">lock_clock</span><span>${escapeStudentHtml(lock.message)}</span></div>`
     : `
       <input type="file" id="student-acceptance-file-input" accept=".pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="studentAcceptancePickFile(this)" />
       <div class="acc-dropzone${issued ? '' : ' acc-dropzone--disabled'}" id="student-acceptance-dropzone"
@@ -2625,6 +2683,7 @@ function renderStudentAcceptanceCard() {
       <div class="acc-dropzone-error" id="student-acceptance-error" role="alert" style="display:none;"></div>
       ${issued && !hasFile && (currentSubmissionsData || []).some((c) => getSubmissionStatus(c) === 'FAILED')
         ? '<div style="margin-top:8px; padding:9px 12px; border-radius:10px; background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; font-size:13px; line-height:1.6;">ไม่ผ่านสัมภาษณ์: แนบหลักฐานที่บริษัทแจ้ง (แบบตอบรับ อีเมล หรือ LINE) ให้อาจารย์ตรวจ แล้วจึงยื่นบริษัทใหม่ได้</div>' : ''}
+      ${lock?.deadline ? `<div class="acc-dropzone-help" style="font-weight:700; color:#92400E;">ส่งได้ถึง ${formatAccDate(lock.deadline)} เลยแล้วส่งเองไม่ได้</div>` : ''}
       <div class="acc-dropzone-help">PDF, JPG, PNG • ไม่เกิน 10MB<br>บริษัทไม่ส่งแบบตอบรับกลับมา ใช้ภาพอีเมลหรือ LINE ที่บริษัทแจ้งผล (รับ/ไม่รับ) แทนได้</div>
     `;
 
@@ -2705,7 +2764,7 @@ function renderStudentAcceptanceCard() {
         </div>
         <div class="acc-file-actions">
           <a class="acc-icon-btn" href="${escapeStudentHtml(acc.fileUrl)}" target="_blank" rel="noopener" title="ดูไฟล์" aria-label="ดูไฟล์"><span class="material-icons">visibility</span></a>
-          ${!isFinalized && !course ? `<button type="button" class="acc-icon-btn" title="เปลี่ยนไฟล์" aria-label="เปลี่ยนไฟล์" onclick="document.getElementById('student-acceptance-file-input').click()"><span class="material-icons">sync</span></button>` : ''}
+          ${!isFinalized && !course && !lock?.locked ? `<button type="button" class="acc-icon-btn" title="เปลี่ยนไฟล์" aria-label="เปลี่ยนไฟล์" onclick="document.getElementById('student-acceptance-file-input').click()"><span class="material-icons">sync</span></button>` : ''}
         </div>
       </div>
     </div>
@@ -2729,6 +2788,7 @@ function renderStudentAcceptanceCard() {
         <span class="acc-step-pill"><span class="acc-step-pill-dot"></span>ขั้นตอนที่ ${currentStep} จาก 3</span>
       </div>
       ${infoStrip}
+      ${silentCompanyHtml(acc?.silentCompany)}
       ${stepsHtml}
       ${registerHint}
       ${uploadedHtml}

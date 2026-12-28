@@ -114,6 +114,10 @@ export interface StudentDocWorkflowRecord {
   requestLetterDocNo?: string;
   requestLetterDate?: string;
   requestLetterBatchId?: string;
+  /** วันที่นิสิตคนนี้ได้ชื่อลงหนังสือ (YYYY-MM-DD) — เพิ่มชื่อลงฉบับเดิมทีหลังจะต่างจากวันที่ในหนังสือ · ใช้นับ 2 สัปดาห์ (SCRUM-138) */
+  requestLetterAddedAt?: string;
+  /** บริษัทเงียบเกิน 2 สัปดาห์ แล้วนิสิตเลือก "รอต่อ" (ISO) */
+  silentWaitAt?: string;
   requestLetterSignatureSnapshot?: string;
   companyResponseStatus: "NOT_SENT" | "WAITING_RESPONSE" | "WAITING_ADVISOR_APPROVAL" | "ADVISOR_APPROVED" | "ACCEPTED" | "REJECTED";
   companyResponseFileName?: string;
@@ -235,8 +239,8 @@ export interface ArchivedCompanyAttempt {
   contactPersonName?: string;
   phone?: string;
   email?: string;
-  /** CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น จึงปิดคำขอนี้ (src/utils/multiCompany.ts) */
-  reason: "ADVISOR_REJECTED" | "COMPANY_REJECTED" | "CANCELLED";
+  /** CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น จึงปิดคำขอนี้ (src/utils/multiCompany.ts) · NO_RESPONSE = บริษัทไม่ตอบเกิน 2 สัปดาห์ (SCRUM-138) */
+  reason: "ADVISOR_REJECTED" | "COMPANY_REJECTED" | "CANCELLED" | "NO_RESPONSE";
   note: string;
   fileName?: string;
   fileUrl?: string;

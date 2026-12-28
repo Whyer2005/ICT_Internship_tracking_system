@@ -19,6 +19,9 @@ export function normalizeProgramType(v: unknown): ChecklistProgramType {
   return String(v || "").toUpperCase() === "COOP" ? "COOP" : "INTERNSHIP";
 }
 
+/** ชื่อในคิวเอกสารของนิสิตที่ออกจากบริษัทเดิมแล้ว ยังไม่ได้เลือกบริษัทใหม่ (ตรงกับ NO_COMPANY_NAMES ใน doc_queue_rules.ts) */
+export const NO_COMPANY_YET = "รอเลือกบริษัทใหม่ (ปลดล็อกแล้ว)";
+
 export interface CompanyInfo {
   position: string;
   contactPersonName: string;

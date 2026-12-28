@@ -576,7 +576,7 @@ async function loadData() {
               <span style="font-weight:800; color:#1E1B4B; font-size:13.5px;">รอบที่ ${idx + 1}: ${escapeHtml(a.companyName)}</span>
               <span style="font-size:12px; color:#475569; margin-left:8px;">ตำแหน่ง: ${escapeHtml(a.position || 'นิสิตฝึกงาน')}</span>
               <span style="background:#FEE2E2; color:#991B1B; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:8px;">
-                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : a.reason === 'CANCELLED' ? '✗ ปิดคำขอ (เลือกยื่นบริษัทอื่น)' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
+                ${a.reason === 'COMPANY_REJECTED' ? '✗ สถานประกอบการปฏิเสธ' : a.reason === 'NO_RESPONSE' ? 'บริษัทไม่ตอบ' : a.reason === 'CANCELLED' ? '✗ ปิดคำขอ (เลือกยื่นบริษัทอื่น)' : '✗ อาจารย์ที่ปรึกษาไม่อนุมัติ'}
               </span>
               <div style="font-size:12px; color:#64748B; margin-top:3px;">
                 เหตุผล: ${escapeHtml(a.note || '-')}

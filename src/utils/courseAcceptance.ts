@@ -7,6 +7,7 @@
 // ไฟล์นี้เป็นตรรกะล้วน (ไม่แตะ DB) — route อยู่ที่ src/api/courseAcceptanceRoutes.ts
 // =====================================================================
 import { companyKey } from "./companyReview";
+import { letterWaitStart } from "./silentCompany";
 import { normProvince } from "./companyBranch";
 import type { StudentDocWorkflowRecord } from "./superAdminStore";
 
@@ -181,7 +182,7 @@ export function buildCourseAcceptanceQueue(
       g = { key, companyName: wf.companyName || "สถานประกอบการ", province: normProvince(r.province) ? String(r.province).trim() : "", waitDays: null, students: [] };
       map.set(key, g);
     }
-    const days = daysSinceYmd(wf.requestLetterDate, todayYmd);
+    const days = daysSinceYmd(letterWaitStart(wf), todayYmd);
     if (days !== null) g.waitDays = Math.max(g.waitDays ?? 0, days);
     g.students.push({
       id: r.id,

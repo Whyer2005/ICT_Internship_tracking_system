@@ -12,8 +12,11 @@ import { todayYmdBangkok } from "../utils/internshipWindowRules";
 import { studentTrainingDeadline } from "../utils/trainingDeadlineDb";
 import { appendProfileEdit, profileEditChanges, profileEditSummary } from "../utils/profileEditHistory";
 import prisma from "../db";
+import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 import { loadTermRounds } from "./letterRoundRoutes";
 import { studentRoundText } from "../utils/letterRounds";
+import { acceptanceLockOf } from "../utils/acceptanceDeadline";
+import { NO_RESPONSE_NOTE, silentBlockReason, silentCompanyOf } from "../utils/silentCompany";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
 import {
@@ -96,6 +99,7 @@ import {
   chosenCompanyId,
   companyInfoFor,
   focusInternshipCompany,
+  NO_COMPANY_YET,
   isCoopChecklist,
   needsCompanyChoice,
   normalizeProgramType,
@@ -1196,7 +1200,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
   try {
     const student = await prisma.student.findUnique({
       where: { userId: req.session.user!.id },
-      include: { placement: true, companies: true, internshipWindow: { select: { term: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
+      include: { placement: true, companies: { include: { submission: { select: { status: true, interviewAt: true } } } }, internshipWindow: { select: { term: true, acceptanceDeadline: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
     });
     if (!student) return res.json({ success: true, acceptance: toStudentAcceptanceView(null) });
     const state = loadSuperAdminState();
@@ -1307,6 +1311,13 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
     // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ยังออกหนังสือส่งตัวไม่ได้ (SCRUM-168) — "" = ครบแล้ว
     view.dispatchHoursShortfall = trainingShortfallText(sumTrainingHours(student.trainingRecords));
 
+    // วันสุดท้ายส่งแบบตอบรับ — เลยแล้วส่งเองไม่ได้ (SCRUM-191)
+    view.acceptanceLock = acceptanceLockOf(student.internshipWindow, wf);
+    // บริษัทเงียบเกิน 2 สัปดาห์ → เลือกหาที่ใหม่หรือรอต่อ (SCRUM-138)
+    const focus = focusInternshipCompany(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies));
+    const silent = silentCompanyOf(focus, wf, todayYmdBangkok());
+    view.silentCompany = silent ? { ...silent, afterText: silent.due ? await afterLeavingText(req, focus!.id) : "" } : null;
+
     // กำลังรอหนังสือ → บอกช่วงวันของรอบส่ง (SCRUM-140) · โหลดไม่ได้ = ไม่แสดงวัน
     const waitingFor = !wf?.requestLetterIssued ? "REQUEST" : wf.companyResponseStatus === "ACCEPTED" && !wf.dispatchLetterIssued ? "DISPATCH" : null;
     const term = student.internshipWindow?.term || "";
@@ -1327,7 +1338,10 @@ export const acceptanceUpload = upload.single("file");
 // 4.1 อัปโหลดแบบตอบรับจากสถานประกอบการ (ส่งต่อให้อาจารย์ที่ปรึกษาตรวจก่อน)
 export async function submitStudentAcceptance(req: Request, res: Response) {
   try {
-    const student = await prisma.student.findUnique({ where: { userId: actingUserId(req) } });
+    const student = await prisma.student.findUnique({
+      where: { userId: actingUserId(req) },
+      include: { internshipWindow: { select: { acceptanceDeadline: true } } },
+    });
     if (!student) {
       return res.status(400).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     }
@@ -1355,6 +1369,11 @@ export async function submitStudentAcceptance(req: Request, res: Response) {
         success: false,
         message: "อาจารย์ประจำวิชาบันทึกผลจากบริษัทให้แล้ว ไม่ต้องอัปโหลดเอง — รอเจ้าหน้าที่ยืนยัน",
       });
+    }
+    // เลยวันสุดท้ายส่งแบบตอบรับ → นิสิตส่งเองไม่ได้ เจ้าหน้าที่กรอกแทนได้ (SCRUM-191)
+    if (!onBehalfOf(req)) {
+      const lock = acceptanceLockOf(student.internshipWindow, wf);
+      if (lock.locked) return res.status(403).json({ success: false, deadlineLocked: true, message: lock.message });
     }
 
     const { buffer, originalname, mimetype } = req.file;
@@ -1655,11 +1674,12 @@ async function internshipCoopLockReason(state: ReturnType<typeof loadSuperAdminS
 
 // เก็บ Checklist บริษัทเข้า Archive แล้วลบออกจากรายการปัจจุบัน
 // ADVISOR_REJECTED = อาจารย์ที่ปรึกษาไม่อนุมัติ (ต้องเป็น REJECTED) · CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น
+// NO_RESPONSE = บริษัทเงียบเกิน 2 สัปดาห์ (เก็บเลขที่หนังสือฉบับเดิมไว้ด้วย · SCRUM-138)
 async function archiveChecklistCompany(
   state: ReturnType<typeof loadSuperAdminState>,
   student: StudentWithRelations,
   companyId: number,
-  reason: "ADVISOR_REJECTED" | "CANCELLED",
+  reason: "ADVISOR_REJECTED" | "CANCELLED" | "NO_RESPONSE",
   cancelNote = ""
 ) {
   const company = await prisma.company.findFirst({
@@ -1673,6 +1693,7 @@ async function archiveChecklistCompany(
   const p = student.placement;
   const placementMatches = Boolean(p && placementIsFor(p, company));
   const info = companyInfoFor(state.companyInfoById, company, p);
+  const wf = reason === "NO_RESPONSE" ? state.docWorkflowMap[String(student.id)] : undefined;
 
   state.archivedApplications.unshift({
     id: `ARCH-${Date.now().toString().slice(-6)}-${company.id}`,
@@ -1688,8 +1709,11 @@ async function archiveChecklistCompany(
     phone: info?.companyPhone1 || "-",
     email: info?.companyEmail || "-",
     reason,
+    ...(wf ? { requestLetterBatchId: wf.requestLetterBatchId || "", requestLetterDocNo: wf.requestLetterDocNo || "" } : {}),
     note:
-      reason === "CANCELLED"
+      reason === "NO_RESPONSE"
+        ? NO_RESPONSE_NOTE
+        : reason === "CANCELLED"
         ? cancelNote || "นิสิตปิดคำขอนี้"
         : company.checklistNote || "อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist (ปลดล็อกให้ยื่นบริษัทใหม่)",
     answers: company.answers.map((a) => ({
@@ -1956,6 +1980,59 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
   } catch (err: any) {
     console.error("POST /api/student/companies/:id/choose error:", err);
     res.status(500).json({ success: false, message: "เลือกบริษัทไม่สำเร็จ: " + err.message });
+  }
+});
+
+/** หลังเลิกรอบริษัทเดิม นิสิตต้องทำอะไรต่อ — บอกก่อนกดยืนยัน (ปิดยื่นแล้วและไม่มีบริษัทสำรอง = ต้องไปหาเจ้าหน้าที่) */
+async function afterLeavingText(req: Request, leavingId: number): Promise<string> {
+  const student = (await getStudentByUserId(req.session.user!.id))!;
+  const spare = activeInternshipCompanies(student.companies).filter((c) => c.id !== leavingId);
+  if (spare.length === 1) return `ระบบจะย้ายไปดำเนินการ "${spare[0].name}" ที่ยื่น Checklist ไว้แล้ว`;
+  if (spare.length) return `เลือกบริษัทที่ยื่น Checklist ไว้แล้ว ${spare.length} แห่ง หรือยื่นบริษัทใหม่`;
+  const { openWindows } = await submittableWindows(req, student);
+  return openWindows.length ? "จากนั้นยื่น Checklist บริษัทใหม่ได้เลย" : `ตอนนี้ปิดรับ Checklist แล้ว ถ้าหาที่ใหม่ต้อง${CONTACT_STAFF_TEXT}`;
+}
+
+// บริษัทเงียบเกิน 2 สัปดาห์: action = WAIT (รอต่อ) | NEW (หาที่ใหม่ — บริษัทเดิมเก็บเข้าประวัติ) · SCRUM-138 · BR-30.1
+router.post("/silent-company", async (req: Request, res: Response) => {
+  try {
+    const action = req.body?.action;
+    if (action !== "WAIT" && action !== "NEW") return res.status(400).json({ success: false, message: "กรุณาเลือกหาที่ใหม่หรือรอต่อ" });
+    const base = await getStudentByUserId(req.session.user!.id);
+    if (!base) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
+    if (base.isDropped) return res.status(403).json({ success: false, message: "คุณถูกดรอป/ถอนออกจากรอบการฝึกงานแล้ว" });
+    const state = loadSuperAdminState();
+    const wf = state.docWorkflowMap[String(base.id)];
+    const company = focusInternshipCompany(base.companies, chosenCompanyId(state.companyChoiceByStudent, base.id, base.companies));
+    const silent = silentCompanyOf(company, wf, todayYmdBangkok());
+    const block = silentBlockReason(silent);
+    if (block || !company || !silent) return res.status(400).json({ success: false, message: block });
+
+    if (action === "WAIT") {
+      wf.silentWaitAt = new Date().toISOString();
+      saveSuperAdminStateOrThrow(state);
+      return res.json({ success: true, message: `บันทึกว่ารอ "${company.name}" ต่อแล้ว เปลี่ยนใจหาที่ใหม่ได้ทุกเมื่อ` });
+    }
+
+    const after = await afterLeavingText(req, company.id); // คิดก่อนลบบริษัทเดิม
+    await archiveChecklistCompany(state, base, company.id, "NO_RESPONSE");
+    resetDocWorkflowFor(state, base, NO_COMPANY_YET);
+    await refocusAfterInternshipCompanyRemoved(state, base, base.placement?.id);
+    saveSuperAdminStateOrThrow(state);
+
+    const detail = `${company.name} ไม่ตอบ ${silent.days} วันหลังได้หนังสือ (${wf.requestLetterDocNo || "-"})`;
+    await notifyAdvisorsOfStudents([base.id], (s) =>
+      studentEventPayload(s, { type: "COMPANY_NO_RESPONSE", category: "document", priority: "NORMAL", entityType: "DocWorkflow", title: `${s.nameTh} ขอหาที่ฝึกใหม่`, message: detail })
+    );
+    await notifyStaffUsers({
+      type: "COMPANY_NO_RESPONSE", category: "document", priority: "NORMAL", title: `${base.nameTh} ขอหาที่ฝึกใหม่`, message: `${detail} · รหัส ${base.studentCode}`,
+      link: "/admin-dashboard?ws=documents", entityType: "DocWorkflow", entityId: base.id,
+    }, base.id);
+
+    res.json({ success: true, message: `เก็บ "${company.name}" เข้าประวัติแล้ว\n${after}` });
+  } catch (err) {
+    console.error("POST /api/student/silent-company error:", err);
+    res.status(500).json({ success: false, message: "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง" });
   }
 });
 

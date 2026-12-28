@@ -1,12 +1,14 @@
 // letter_rounds.ts — รอบส่งหนังสือต่อเทอมของเจ้าหน้าที่ (SCRUM-140 · BR-46, BR-48)
 // ข้อมูลมากับ /super-admin/overview (letterRounds) · บันทึก: PUT /api/admin/super-admin/letter-rounds
-// window.LetterRounds = { render(info), pick(items, info), dispatchWarning(items, info) } — ใช้สไตล์ .sfill จาก staff_fill.ts
+// window.LetterRounds = { render(info, queue), show(term), pick(items, info), dispatchWarning(items, info) } — ใช้สไตล์ .sfill จาก staff_fill.ts
+// เทอมในการ์ดกับตัวกรอง "ทุกเทอมที่ออกฝึก" ของคิวด้านล่างเปลี่ยนตามกัน (window.setDocQueueTerm ใน admin_dashboard.ts)
 (function () {
   const w = window as any;
   const API = '/api/admin/super-admin/letter-rounds';
   const M = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   let info: any = { today: '', terms: [], defaultTerm: '', canEdit: false };
   let term = '';
+  let queue: any[] = [];
 
   const esc = (v: unknown) =>
     String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
@@ -30,7 +32,7 @@
     #letter-rounds .card-header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
     #letter-rounds .card-header p { margin:2px 0 0; font-size:12px; color:#E0E7FF; }
     #letter-rounds .lr-tools { margin-left:auto; display:flex; align-items:center; gap:8px; }
-    #letter-rounds .lr-tools select.input-field { width:auto; min-width:150px; margin:0; }
+    #letter-rounds .lr-tools select.input-field { width:auto; min-width:230px; margin:0; }
     #letter-rounds .lr-list { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); margin:0; border:1px solid #E2E8F0; border-radius:12px; }
     #letter-rounds .lr-item { padding:12px 16px; min-width:0; }
     #letter-rounds .lr-item + .lr-item { border-left:1px solid #E2E8F0; }
@@ -39,6 +41,11 @@
     #letter-rounds .lr-item dd.lr-none { font-size:14px; font-weight:600; color:#64748B; }
     #letter-rounds .lr-item small { display:block; margin-top:4px; font-size:13px; color:#5B6678; }
     #letter-rounds .lr-item small.lr-now { color:#166534; font-weight:700; }
+    #letter-rounds .lr-notes { display:grid; gap:8px; margin-top:12px; }
+    #letter-rounds .lr-note { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border-radius:12px; background:#F8FAFC; color:#334155; font-size:14px; line-height:1.5; }
+    #letter-rounds .lr-note--go { background:#F0FDF4; color:#14532D; }
+    #letter-rounds .lr-note--warn { background:#FFFBEB; color:#78350F; }
+    #letter-rounds .lr-note .sfill-btn { margin-left:auto; min-height:36px; padding:0 14px; font-size:13.5px; }
     @media (max-width: 760px) {
       #letter-rounds .lr-tools { margin-left:0; }
       #letter-rounds .lr-list { grid-template-columns:1fr; }
@@ -70,14 +77,42 @@
       ? `<dd>${esc(spanText(r))}</dd>${stateText(r)}`
       : '<dd class="lr-none">ยังไม่กำหนด</dd>'}${extra}</div>`;
 
+  /** เตือนงานของเทอมที่เลือก: ถึงรอบแล้ว / พ้นรอบแล้วยังมีคนรอ / ยังไม่ตั้งวัน */
+  function notesHtml(t: any): string {
+    const today = info.today;
+    const rules = w.DocQueueRules;
+    const count = (stage: string) => queue.filter((d) => d.windowTerm === t.term && rules.stageOf(d) === stage && rules.bucketOf(d) === 'ACTION').length;
+    const note = (tone: string, text: string, stage = '') =>
+      `<div class="lr-note${tone ? ` lr-note--${tone}` : ''}" role="status"><span>${text}</span>${stage ? `<button type="button" class="sfill-btn" data-stage="${stage}">ดูรายชื่อ</button>` : ''}</div>`;
+    const out: string[] = [];
+    const wait = count('READY_FOR_REQ');
+    const see = wait ? 'READY_FOR_REQ' : '';
+    const [r1, r2] = t.request;
+    const now = inside(r1, today) ? 1 : inside(r2, today) ? 2 : 0;
+    const next = r1 && today < r1.start ? [1, r1] : r2 && today < r2.start ? [2, r2] : null;
+    if (!r1 && !r2) out.push(note('warn', `เทอมนี้ยังไม่ตั้งวัน ระบบจึงยังไม่แยกรอบ และนิสิตยังไม่เห็นช่วงวัน${wait ? ` · มี ${wait} คนรอออกหนังสือขอความอนุเคราะห์` : ''}`, see));
+    else if (now) out.push(note('go', `<b>ถึงรอบที่ ${now} แล้ว</b> ${wait ? `มี ${wait} คนรอออกหนังสือขอความอนุเคราะห์` : 'ไม่มีคนรอออกหนังสือขอความอนุเคราะห์'}`, see));
+    else if (wait) out.push(next
+      ? note('', `มี ${wait} คนรอออกหนังสือขอความอนุเคราะห์ · รอบที่ ${next[0]} เริ่ม ${esc(dateText((next[1] as any).start))}`, see)
+      : note('warn', `พ้นรอบส่งหนังสือแล้ว ยังมี ${wait} คนรอออกหนังสือขอความอนุเคราะห์`, see));
+    const ready = count('ACCEPTED');
+    if (t.dispatch && today >= t.dispatch.start && ready) {
+      out.push(inside(t.dispatch, today)
+        ? note('go', `<b>ถึงช่วงออกหนังสือส่งตัวแล้ว</b> มี ${ready} คนพร้อมออก`, 'ACCEPTED')
+        : note('warn', `พ้นช่วงออกหนังสือส่งตัวแล้ว ยังมี ${ready} คนพร้อมออก`, 'ACCEPTED'));
+    }
+    return out.length ? `<div class="lr-notes">${out.join('')}</div>` : '';
+  }
+
   const head = (sub: string, tools = '') => `
     <div class="card-header"><span class="material-icons header-icon">date_range</span>
       <div><h2 class="card-title" style="margin:0;">รอบส่งหนังสือ</h2><p>${sub}</p></div>${tools}</div>`;
 
-  function render(next?: any) {
+  function render(next?: any, items?: any[]) {
     const box = document.getElementById('letter-rounds');
     if (!box) return;
     if (next) info = next;
+    if (items) queue = items;
     ensureStyle();
     if (!info.terms?.length) {
       box.innerHTML = head('สร้างรอบออกฝึกก่อน จึงตั้งรอบส่งหนังสือได้');
@@ -91,15 +126,16 @@
       ${head('รอบเดียวกันเพิ่มชื่อลงฉบับเดิมได้ คนละรอบออกฉบับใหม่ เลขใหม่ · นิสิตเห็นวันเหล่านี้ด้วย', `
         <div class="lr-tools">
           <select class="input-field" id="lr-term" aria-label="เทอมที่ออกฝึก">${info.terms
-            .map((x: any) => `<option value="${esc(x.term)}"${x.term === term ? ' selected' : ''}>ออกฝึก ${esc(x.term)}</option>`).join('')}</select>
+            .map((x: any) => `<option value="${esc(x.term)}"${x.term === term ? ' selected' : ''}>นิสิตที่ออกฝึกเทอม ${esc(x.term)}</option>`).join('')}</select>
           ${info.canEdit ? '<button type="button" class="sfill-btn" id="lr-edit">กำหนดวัน</button>' : ''}
         </div>`)}
       <div class="card-body"><dl class="lr-list">
         ${item('ขอความอนุเคราะห์ รอบที่ 1', t.request[0])}
         ${item('ขอความอนุเคราะห์ รอบที่ 2', t.request[1])}
         ${item('หนังสือส่งตัว', t.dispatch, due)}
-      </dl></div>`;
-    (document.getElementById('lr-term') as HTMLSelectElement).onchange = (e: any) => { term = e.target.value; render(); };
+      </dl>${notesHtml(t)}</div>`;
+    (document.getElementById('lr-term') as HTMLSelectElement).onchange = (e: any) => { term = e.target.value; render(); w.setDocQueueTerm(term); };
+    box.querySelectorAll('[data-stage]').forEach((b: any) => { b.onclick = () => w.setDocQueueTerm(term, b.dataset.stage); });
     const edit = document.getElementById('lr-edit');
     if (edit) edit.onclick = () => openEditor(t);
   }
@@ -208,5 +244,12 @@
     return `วันนี้อยู่นอกช่วงออกหนังสือส่งตัว (${spanText(t.dispatch)})\n\nออกหนังสือต่อหรือไม่?`;
   }
 
-  w.LetterRounds = { render, pick, dispatchWarning };
+  /** ตัวกรองเทอมของคิวเปลี่ยน → การ์ดแสดงเทอมเดียวกัน ("ทุกเทอม" = คงเทอมเดิม) */
+  function show(t: string) {
+    if (!termOf(t) || t === term) return;
+    term = t;
+    render();
+  }
+
+  w.LetterRounds = { render, show, pick, dispatchWarning };
 })();

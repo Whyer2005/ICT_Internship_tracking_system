@@ -37,6 +37,7 @@ import { adminCoopRouter, buildCoopExportRows, coopSummaryForProfile } from "./c
 import { regCompareRouter } from "./regCompareRoutes";
 import { staffFillRouter } from "./staffFillRoutes";
 import { courseAcceptanceRouter } from "./courseAcceptanceRoutes";
+import { letterWaitStart } from "../utils/silentCompany";
 import { letterRoundRouter, letterRoundsOverview, loadTermRounds } from "./letterRoundRoutes";
 import { REQUEST_ROUNDS, batchRoundOf, requestRoundOf, resolveSendRound, type TermRounds } from "../utils/letterRounds";
 import { courseAcceptanceBlockReason, courseAcceptanceText } from "../utils/courseAcceptance";
@@ -125,7 +126,7 @@ import {
   notInterningBlockedReason,
   systemStatusText,
 } from "../utils/notInterning";
-import { chosenCompanyId, focusInternshipCompany, needsCompanyChoice } from "../utils/multiCompany";
+import { NO_COMPANY_YET, chosenCompanyId, focusInternshipCompany, needsCompanyChoice } from "../utils/multiCompany";
 import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
 const upload = multer({
@@ -3085,7 +3086,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     const interviewOf = (wf: Partial<StudentDocWorkflowRecord>, company: { name: string; checklistStatus: string; submission: SubmissionLike | null } | null | undefined) => {
       if (!company || company.checklistStatus !== "APPROVED") return null;
       const v = interviewViewOf(company.submission, interviewContextFor(company.name, wf));
-      return { ...v, waitDays: wf.requestLetterIssued ? interviewWaitDays(v, wf.requestLetterDate, todayYmd) : null };
+      return { ...v, waitDays: wf.requestLetterIssued ? interviewWaitDays(v, letterWaitStart(wf), todayYmd) : null, waitedAt: wf.silentWaitAt || "" };
     };
     const documentQueue = allStudents.map((s) => {
       const cat = categorizeStudent(s);
@@ -4637,6 +4638,7 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
         requestLetterDocNo: finalDocNo,
         requestLetterDate: finalDate,
         requestLetterBatchId: batchId,
+        requestLetterAddedAt: todayYmdBangkok(), // เริ่มนับ 2 สัปดาห์ของคนนี้ (SCRUM-138)
         requestLetterSignatureSnapshot: signatureSnapshot,
         companyResponseStatus: "WAITING_RESPONSE",
         companyResponseFileName: "",
@@ -4860,7 +4862,7 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
       state.docWorkflowMap[wfKey] = {
         studentId: student.id,
         studentCode: student.studentCode,
-        companyName: "รอเลือกบริษัทใหม่ (ปลดล็อกแล้ว)",
+        companyName: NO_COMPANY_YET,
         requestLetterIssued: false,
         requestLetterDocNo: "",
         requestLetterDate: "",

@@ -4,6 +4,8 @@ import { currentRoundOf } from "../utils/curriculumCheckDb";
 import { missingProfileKeyFields } from "../utils/profileLock";
 import { sumTrainingHours, isTrainingComplete } from "../utils/trainingHours";
 import { completedSteps } from "../utils/stepDeadlines";
+import { requestRangeFor } from "../utils/letterRounds";
+import { loadTermRounds } from "./letterRoundRoutes";
 import { findMajor } from "../utils/majors";
 import { phaseOfStudent, targetWindowOf } from "../utils/studentPhase";
 import { loadSuperAdminState } from "../utils/superAdminStore";
@@ -51,6 +53,8 @@ async function readTimeline(userId:number, mode?:string) {
       phase==="INTERNING" || phase==="DONE",phase==="DONE"],
       name:personal?"":s.nameTh,code:personal?"":s.studentCode}];
   });
+  // วันออกหนังสือ = รอบส่งหนังสือของเทอม (SCRUM-140)
+  const letterRounds = await loadTermRounds(windows.map(w=>w.term));
   const training = personal && students.length ? await studentTrainingDeadline(students[0]) : null;
   const rounds = windows.filter(w=>central || (department && w.majorCode===department) || rows.some(r=>r.id===w.id))
     .sort((a,b)=>termSortKey(a.term)-termSortKey(b.term)).map(w=>{
@@ -58,7 +62,7 @@ async function readTimeline(userId:number, mode?:string) {
       return {id:w.id,major:w.majorCode,label:w.term+" · รุ่น "+w.cohort.code,
         active:status==="OPEN" || status==="EXTENDED",extended:status==="EXTENDED",
         dates:[training ? training.deadline || "" : ymd(w.trainingDeadline),ymd(w.closeDate),
-          ymd(w.requestLetterDeadline),ymd(w.acceptanceDeadline),ymd(w.internStartDate),ymd(w.internEndDate)],
+          requestRangeFor(letterRounds.get(w.term),today)?.end || "",ymd(w.acceptanceDeadline),ymd(w.internStartDate),ymd(w.internEndDate)],
         open:ymd(w.openDate),rows:rows.filter(r=>r.id===w.id)};
     });
   if (personal && !rounds.length && rows.length) rounds.push({id:0,major:findMajor(students[0].major)?.code || "–",

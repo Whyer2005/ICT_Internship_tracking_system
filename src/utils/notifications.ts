@@ -368,6 +368,20 @@ export async function markAllRead(userId: number, audience: NotificationAudience
 const DEADLINE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const lastDeadlineCheck = new Map<number, number>();
 
+async function silentCompanyOfStudent(studentId: number) {
+  const [{ loadSuperAdminState }, { silentCompanyOf }, { chosenCompanyId, focusInternshipCompany }, { todayYmdBangkok }] = await Promise.all([
+    import("./superAdminStore"),
+    import("./silentCompany"),
+    import("./multiCompany"),
+    import("./internshipWindowRules"),
+  ]);
+  const state = loadSuperAdminState();
+  const wf = state.docWorkflowMap[String(studentId)];
+  if (!wf?.requestLetterIssued || wf.dispatchLetterIssued) return null;
+  const companies = await prisma.company.findMany({ where: { studentId }, include: { submission: { select: { status: true, interviewAt: true } } } });
+  return silentCompanyOf(focusInternshipCompany(companies, chosenCompanyId(state.companyChoiceByStudent, studentId, companies)), wf, todayYmdBangkok());
+}
+
 export async function ensureStudentDeadlineReminders(userId: number): Promise<void> {
   const now = Date.now();
   if (now - (lastDeadlineCheck.get(userId) || 0) < DEADLINE_CHECK_INTERVAL_MS) return;
@@ -387,7 +401,7 @@ export async function ensureStudentDeadlineReminders(userId: number): Promise<vo
     const { daysUntil, deadlineReminderBucket } = await import("./notificationRules");
     const inputs: NotificationInput[] = [];
 
-    // Deadline รายขั้นตอน (BR-26): ขอหนังสือ / สัมภาษณ์ / ส่งแบบตอบรับ — ขั้นยื่น Checklist เตือนด้วยการปิดรอบด้านล่าง
+    // วันสุดท้ายส่งแบบตอบรับ (BR-26) — ขั้นยื่น Checklist เตือนด้วยการปิดรอบด้านล่าง
     // เตือน 7/3/1 วันก่อนครบกำหนด + เตือนครั้งเดียวเมื่อเลยกำหนด · ขั้นที่ทำเสร็จแล้วไม่เตือน
     const { getStudentStepDeadlines } = await import("./studentStepDeadlines");
     // ล้มเหลว → ข้ามเฉพาะ Deadline รายขั้นตอน ยังเตือนเรื่องรอบยื่นด้านล่างได้ตามเดิม
@@ -412,7 +426,7 @@ export async function ensureStudentDeadlineReminders(userId: number): Promise<vo
           type: "STEP_OVERDUE",
           priority: "HIGH",
           title: `เลยกำหนด${st.label}แล้ว`,
-          message: `กำหนด${st.label}ของรอบ ${sd.window.label} คือ ${dateText} — กรุณาดำเนินการโดยเร็ว หรือติดต่อเจ้าหน้าที่ฝ่ายฝึกงาน`,
+          message: `กำหนด${st.label}ของรอบ ${sd.window.label} คือ ${dateText} — ${st.contactText ? `ส่งเองไม่ได้แล้ว ${st.contactText}` : "กรุณาแก้และส่งใหม่โดยเร็ว"}`,
           dedupeKey: `step-overdue:${sd.window.id}:${st.key}:${st.date}`,
         });
         continue;
@@ -427,6 +441,24 @@ export async function ensureStudentDeadlineReminders(userId: number): Promise<vo
         title: st.daysLeft === 0 ? `วันนี้วันสุดท้ายของการ${st.label}` : `อีก ${st.daysLeft} วันครบกำหนด${st.label}`,
         message: `กำหนด${st.label}ของรอบ ${sd.window.label}: ภายใน ${dateText}`,
         dedupeKey: `step-deadline:${sd.window.id}:${st.key}:${st.date}:${bucket}`,
+      });
+    }
+
+    // บริษัทเงียบครบ 2 สัปดาห์ → บอกว่าเลือกหาที่ใหม่หรือรอต่อได้ (SCRUM-138 · ครั้งเดียวต่อหนังสือ)
+    const silent = await silentCompanyOfStudent(student.id).catch((e) => (console.error("silentCompanyOfStudent error:", e), null));
+    if (silent?.due && !silent.waitedAt) {
+      inputs.push({
+        userId,
+        audience: "STUDENT",
+        type: "COMPANY_SILENT",
+        category: "document",
+        priority: "HIGH",
+        title: `${silent.companyName} ยังไม่ตอบมา ${silent.days} วัน`,
+        message: "เลือกได้ว่าจะหาที่ใหม่หรือรอต่อ ในการ์ดเอกสารราชการ หน้าสถานะการยื่น",
+        link: "/status-all?tab=submission",
+        entityType: "DocWorkflow",
+        entityId: student.id,
+        dedupeKey: `company-silent:${student.id}:${silent.since}`,
       });
     }
 

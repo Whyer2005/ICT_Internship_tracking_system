@@ -38,7 +38,9 @@ export async function letterRoundsOverview(): Promise<{ today: string; map: Map<
       .map(([term, list]): [string, string] => [term, nextInternStart(list, today)])
       .sort(([a], [b]) => termSortKey(a) - termSortKey(b))
       .map(([term, internStart]) => ({ ...(map.get(term) || emptyTermRounds(term)), internStart, dispatchDue: dispatchDueDate(internStart) }));
-    const next = terms.find((t) => t.internStart >= today) || terms[terms.length - 1];
+    // เปิดหน้ามาเห็นเทอมที่ถึงรอบอยู่ก่อน → เทอมที่กำลังจะออกฝึก → เทอมล่าสุด
+    const inRound = (t: OverviewTerm) => [...t.request, t.dispatch].some((r) => r && today >= r.start && today <= r.end);
+    const next = terms.find(inRound) || terms.find((t) => t.internStart >= today) || terms[terms.length - 1];
     return { today, map, terms, defaultTerm: next?.term || "" };
   } catch (err) {
     console.error("load letter rounds error:", err);

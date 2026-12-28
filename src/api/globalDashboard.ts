@@ -9,6 +9,8 @@ import { findMajor } from "../utils/majors";
 import { normalizeProvince } from "../utils/thaiProvinces";
 import { phaseOfStudent, targetWindowOf } from "../utils/studentPhase";
 import { completedSteps, STEP_DEADLINE_LABEL, StepDeadlineKey } from "../utils/stepDeadlines";
+import { requestRangeFor } from "../utils/letterRounds";
+import { loadTermRounds } from "./letterRoundRoutes";
 import { loadSuperAdminState } from "../utils/superAdminStore";
 import { computeWindowStatus, WINDOW_STATUS_LABEL, todayYmdBangkok, ymd, termSortKey } from "../utils/internshipWindowRules";
 
@@ -21,7 +23,7 @@ async function report(userId: number, student: boolean) {
   const [windows, students] = await Promise.all([
     prisma.internshipWindow.findMany({ select: {
       id: true, term: true, majorCode: true, cohort: { select: { code: true } },
-      openDate: true, closeDate: true, requestLetterDeadline: true, acceptanceDeadline: true,
+      openDate: true, closeDate: true, acceptanceDeadline: true,
       internStartDate: true, internEndDate: true, extendedOpen: true, isCompleted: true, isUnlocked: true
     }}),
     prisma.student.findMany({
@@ -36,6 +38,9 @@ async function report(userId: number, student: boolean) {
     })
   ]);
   const today = todayYmdBangkok();
+  // วันออกหนังสือ = รอบส่งหนังสือของเทอม (SCRUM-140)
+  const letterRounds = await loadTermRounds(windows.map(w => w.term));
+  const letterRange = (term = "") => requestRangeFor(letterRounds.get(term), today);
   const workflows = loadSuperAdminState().docWorkflowMap;
   const groups = new Map<string, ReturnType<typeof group>>();
   const byId = new Map(windows.map(w => [w.id, w]));
@@ -105,7 +110,7 @@ async function report(userId: number, student: boolean) {
         companyCount,!done.checklist && rejected>0),
       item("อาจารย์ตรวจ Checklist",approved || done.request_letter,"checklist","ติดตามผลตรวจและข้อเสนอแนะ", "", "", done.checklist,
         companyCount && "ผ่าน "+reviewed("APPROVED")+" · รอตรวจ "+reviewed("PENDING")+" · ไม่ผ่าน "+rejected),
-      item("ขอหนังสือขอความอนุเคราะห์",done.request_letter,docs,"ติดตามเอกสารจากคณะ",ymd(w?.requestLetterDeadline)),
+      item("ขอหนังสือขอความอนุเคราะห์",done.request_letter,docs,"ติดตามเอกสารจากคณะ",letterRange(w?.term)?.end,letterRange(w?.term)?.start),
       item(coop?"ผลคัดเลือกสหกิจ":"สัมภาษณ์",done.interview,docs,"ติดตามผลจากสถานประกอบการ"),
       item("ส่งแบบตอบรับ",done.acceptance,docs,"ตรวจแบบตอบรับของสถานประกอบการ",ymd(w?.acceptanceDeadline)),
       item(coop?"พร้อมออกสหกิจ":"หนังสือส่งตัว",phase!=="PREP",docs,"ติดตามการยืนยันความพร้อมจากคณะ","","",done.acceptance),
@@ -123,7 +128,7 @@ async function report(userId: number, student: boolean) {
       id: w.id, term: w.term, personal, name: w.majorCode + " · รุ่น " + w.cohort.code,
       status: WINDOW_STATUS_LABEL[status], extended: status === "EXTENDED",
       steps: [
-        step("checklist", w.closeDate, w.openDate), step("request_letter", w.requestLetterDeadline),
+        step("checklist", w.closeDate, w.openDate), { label: STEP_DEADLINE_LABEL.request_letter, start: letterRange(w.term)?.start || "", end: letterRange(w.term)?.end || "" },
         step("interview"), step("acceptance", w.acceptanceDeadline),
         { label: "ออกฝึกงาน", start: ymd(w.internStartDate), end: ymd(w.internEndDate) }
       ]

@@ -1716,6 +1716,7 @@ function sdCklPill(key) {
   const s = {
     REJECTED: ['red', 'cancel', 'ไม่อนุมัติ'],
     COMPANY_REJECTED: ['slate', 'block', 'บริษัทปฏิเสธ'],
+    NO_RESPONSE: ['slate', 'hourglass_disabled', 'บริษัทไม่ตอบ'],
     CANCELLED: ['gray', 'do_not_disturb_on', 'ยกเลิกโดยนิสิต'],
   }[key] || ['red', 'cancel', 'ไม่อนุมัติ'];
   return `<span class="ckl-pill ckl-pill--${s[0]}"><span class="material-icons" aria-hidden="true">${s[1]}</span>${s[2]}</span>`;
@@ -1732,7 +1733,7 @@ function sdCklHistoryCard(data, advisorName) {
     // id รูปแบบ ARCH-xxxxxx-<companyId> (บาง Archive เป็น ARCH-xxxxxx ไม่มี companyId → ไม่มีเลขที่คำขอ)
     const idParts = String(a.id || '').split('-');
     const companyId = idParts.length >= 3 ? idParts[idParts.length - 1] : '';
-    const statusKey = a.reason === 'COMPANY_REJECTED' ? 'COMPANY_REJECTED' : a.reason === 'CANCELLED' ? 'CANCELLED' : 'REJECTED';
+    const statusKey = ['COMPANY_REJECTED', 'NO_RESPONSE', 'CANCELLED'].includes(a.reason) ? a.reason : 'REJECTED';
     const reviewer = statusKey === 'REJECTED' ? advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
     const submittedAt = a.createdAt || a.submittedAt || '';
     return {

@@ -25,7 +25,7 @@ async function resolveDeadlineWindow(student: {
     });
     if (w) return w;
   }
-  // Deadline ขอหนังสือ/สัมภาษณ์/แบบตอบรับ อยู่หลังวันปิดยื่นเสมอ → ใช้รอบที่ยังไม่จบ (ไม่ใช่เฉพาะรอบที่เปิดยื่นอยู่)
+  // วันสุดท้ายส่งแบบตอบรับอยู่หลังวันปิดยื่นเสมอ → ใช้รอบที่ยังไม่จบ (ไม่ใช่เฉพาะรอบที่เปิดยื่นอยู่)
   // ไม่งั้นนิสิตที่ยังไม่ผูกรอบจะไม่เห็น Deadline ทันทีที่ปิดยื่น
   const { openWindows, windows } = await getStudentWindowEligibility(student);
   return openWindows[0] || windows.find((w) => w.status !== "COMPLETED") || null;
@@ -61,9 +61,11 @@ export async function getStudentStepDeadlines(studentId: number): Promise<Studen
     placementApproved: student.placement?.status === "APPROVED",
     coopApplications: student.coopApplications,
   });
-  // เลยกำหนด → หน้านิสิตบอกให้ไปหาเจ้าหน้าที่ (SCRUM-189) · รอบที่เจ้าหน้าที่เปิดต่ออยู่ ยังยื่น Checklist เองได้
+  // เลยกำหนด → หน้านิสิตบอกให้ไปหาเจ้าหน้าที่ (SCRUM-189)
+  // ยังส่งเองได้: รอบที่เจ้าหน้าที่เปิดต่ออยู่ (Checklist) · แบบตอบรับที่อาจารย์ส่งกลับให้แก้ (acceptanceDeadline.ts)
+  const canStillSend = (key: string) => (key === "checklist" ? w.extendedOpen : docWorkflow?.advisorAcceptanceStatus === "RETURNED");
   return {
     window: { id: w.id, label: windowDisplayLabel(w) },
-    steps: steps.map((s) => ({ ...s, contactText: s.overdue && !(s.key === "checklist" && w.extendedOpen) ? CONTACT_STAFF_TEXT : "" })),
+    steps: steps.map((s) => ({ ...s, contactText: s.overdue && !canStillSend(s.key) ? CONTACT_STAFF_TEXT : "" })),
   };
 }

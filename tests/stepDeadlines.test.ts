@@ -66,19 +66,19 @@ describe("completedSteps — สหกิจ", () => {
 describe("computeStepDeadlines", () => {
   test("แสดงเฉพาะขั้นที่กำหนดวัน + คำนวณวันเหลือ/เลยกำหนด", () => {
     const steps = computeStepDeadlines(win, { companies: [{ checklistStatus: "PENDING" }] }, "2026-08-20");
-    assert.deepEqual(steps.map((s) => s.key), ["checklist", "request_letter", "acceptance"]);
-    const [ckl, letter, acc] = steps;
+    // วันออกหนังสือเป็นรอบส่งหนังสือของเจ้าหน้าที่แล้ว ไม่ใช่สิ่งที่นิสิตต้องส่ง (SCRUM-140)
+    assert.deepEqual(steps.map((s) => s.key), ["checklist", "acceptance"]);
+    const [ckl, acc] = steps;
     assert.equal(ckl.done, true);
     assert.equal(ckl.overdue, false);
-    assert.equal(letter.daysLeft, -5);
-    assert.equal(letter.overdue, true);
     assert.equal(acc.daysLeft, 56);
     assert.equal(acc.overdue, false);
+    assert.equal(computeStepDeadlines(win, {}, "2026-10-20")[1].overdue, true);
   });
   test("วันครบกำหนด = ยังไม่เลย", () => {
-    const [, letter] = computeStepDeadlines(win, {}, "2026-08-15");
-    assert.equal(letter.daysLeft, 0);
-    assert.equal(letter.overdue, false);
+    const [, acc] = computeStepDeadlines(win, {}, "2026-10-15");
+    assert.equal(acc.daysLeft, 0);
+    assert.equal(acc.overdue, false);
   });
   test("ไม่มีรอบ = ว่าง", () => {
     assert.deepEqual(computeStepDeadlines(null, {}), []);

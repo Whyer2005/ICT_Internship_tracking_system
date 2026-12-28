@@ -65,6 +65,12 @@ export function requestRoundOf(rounds: TermRounds | null | undefined, date: stri
   return { roundNo: r1 && date > r1.end ? 2 : 1, outside: true };
 }
 
+/** ช่วงของรอบที่กำลังจะถึงหรืออยู่ในช่วง (พ้นรอบ 1 แล้ว = รอบ 2) — ใช้เป็นกำหนดการในหน้าภาพรวม · null = ยังไม่ตั้งรอบ */
+export function requestRangeFor(rounds: TermRounds | null | undefined, today: string): RoundSpan | null {
+  const [r1, r2] = rounds?.request || [];
+  return (r1 && today <= r1.end ? r1 : r2 || r1) || null;
+}
+
 /** รอบของฉบับที่ออกไปแล้ว: ค่าที่เก็บไว้ตอนออก · ฉบับก่อนมีระบบรอบ = เทียบจากวันที่ในหนังสือ */
 export function batchRoundOf(batch: { sendRound?: number; letterDate?: string }, rounds: TermRounds | null | undefined): number | null {
   if (batch.sendRound) return batch.sendRound;

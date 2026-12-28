@@ -20,14 +20,13 @@ export const CALENDAR_OWNER_LABEL: Record<CalendarOwner, string> = {
 export const CALENDAR_OWNERS = Object.keys(CALENDAR_OWNER_LABEL) as CalendarOwner[];
 
 export type CalendarKind =
-  | "OTHER" | "TRAINING_CLOSE" | "CHECKLIST_CLOSE" | "REQUEST_LETTER" | "ACCEPTANCE" | "INTERN_START" | "INTERN_END";
+  | "OTHER" | "TRAINING_CLOSE" | "CHECKLIST_CLOSE" | "ACCEPTANCE" | "INTERN_START" | "INTERN_END";
 
 /** ขั้นที่มีวันอยู่ในรอบออกฝึก (field = ชื่อคอลัมน์ใน InternshipWindow · from = วันเริ่มของขั้นที่เป็นช่วง) */
 export const SYSTEM_KINDS: Record<Exclude<CalendarKind, "OTHER">, { field: string; title: string; owners: CalendarOwner[]; from?: { field: string; title: string } }> = {
   TRAINING_CLOSE: { field: "trainingDeadline", title: "วันสุดท้ายยื่นชั่วโมงอบรม", owners: ["STUDENT"] },
   CHECKLIST_CLOSE: { field: "closeDate", title: "วันสุดท้ายยื่น Checklist สถานประกอบการ", owners: ["STUDENT"], from: { field: "openDate", title: "ช่วงยื่น Checklist สถานประกอบการ" } },
-  REQUEST_LETTER: { field: "requestLetterDeadline", title: "วันสุดท้ายขอหนังสือขอความอนุเคราะห์", owners: ["STUDENT"] },
-  ACCEPTANCE: { field: "acceptanceDeadline", title: "วันสุดท้ายส่งแบบตอบรับ", owners: ["STUDENT", "TEACHER"] },
+  ACCEPTANCE: { field: "acceptanceDeadline", title: "วันสุดท้ายส่งแบบตอบรับจากบริษัท", owners: ["STUDENT", "TEACHER"] },
   INTERN_START: { field: "internStartDate", title: "วันแรกของการฝึกงาน", owners: ["STUDENT"] },
   INTERN_END: { field: "internEndDate", title: "วันสุดท้ายของการฝึกงาน", owners: ["STUDENT"] },
 };
@@ -140,7 +139,6 @@ export function guessCalendarKind(title: string): CalendarKind {
   if (/ปิดรับชั่วโมง|ยื่นชั่วโมงอบรม/.test(t)) return "TRAINING_CLOSE";
   if (/ส่งแบบตอบรับ/.test(t)) return "ACCEPTANCE";
   if (/สรรหาสถานประกอบการ|ยื่นchecklist/.test(t)) return "CHECKLIST_CLOSE";
-  if (/ขอหนังสือ/.test(t)) return "REQUEST_LETTER";
   if (/(วันแรกของการ|วันเริ่ม)(ปฏิบัติ|ฝึก)/.test(t)) return "INTERN_START";
   if (/(วันสุดท้ายของการ|วันสิ้นสุดการ)(ปฏิบัติ|ฝึก)/.test(t)) return "INTERN_END";
   return "OTHER";
@@ -273,7 +271,6 @@ export interface CalendarWindow {
   openDate?: Date | null;
   closeDate?: Date | null;
   trainingDeadline?: Date | null;
-  requestLetterDeadline?: Date | null;
   acceptanceDeadline?: Date | null;
   internStartDate?: Date | null;
   internEndDate?: Date | null;

@@ -1,27 +1,25 @@
 // Deadline แยกรายขั้นตอนของรอบออกฝึก (BR-26 · FR-WIN-06 · CR-034 มติ 2 ธ.ค. 2569)
-// ยื่น Checklist (= closeDate ของรอบ) → ขอหนังสือขอความอนุเคราะห์ (ยื่นความประสงค์) → ส่งแบบตอบรับ
+// สิ่งที่นิสิตต้องส่ง: ยื่น Checklist (= closeDate ของรอบ) → ส่งแบบตอบรับ · เลยกำหนดแล้วส่งเองไม่ได้ (SCRUM-191 · CR-079)
 // ไม่มี Deadline สัมภาษณ์ (14 ธ.ค. 2569): วันสัมภาษณ์ขึ้นกับบริษัท ควบคุมไม่ได้ — คอลัมน์ interviewDeadline เดิมไม่ใช้แล้ว
-// แสดงผล + แจ้งเตือนอย่างเดียว ไม่ล็อกการทำงานของนิสิต (เลยกำหนดแล้วเจ้าหน้าที่ติดตามเอง)
+// ไม่มี Deadline ขอหนังสือ (28 ธ.ค. 2569): เจ้าหน้าที่ออกตามรอบส่งหนังสือ (letterRounds.ts) — คอลัมน์ requestLetterDeadline เดิมไม่ใช้แล้ว
 // ฟังก์ชันคำนวณล้วน (ไม่แตะฐานข้อมูล)
 import { todayYmdBangkok, ymd } from "./internshipWindowRules";
 import { isActiveCoopApplication } from "./coopPostings";
 
 export type StepDeadlineKey = "checklist" | "request_letter" | "interview" | "acceptance";
 
-/** ขั้นที่ตั้ง Deadline ได้ ("interview" ยังอยู่ใน completedSteps เพื่อไล่ลำดับความคืบหน้า แต่ไม่มี Deadline) */
-export const STEP_DEADLINE_KEYS: StepDeadlineKey[] = ["checklist", "request_letter", "acceptance"];
+/** ขั้นที่มีวันสุดท้าย (อีก 2 ขั้นอยู่ใน completedSteps เพื่อไล่ลำดับความคืบหน้าเท่านั้น) */
+export const STEP_DEADLINE_KEYS: StepDeadlineKey[] = ["checklist", "acceptance"];
 
 export const STEP_DEADLINE_LABEL: Record<StepDeadlineKey, string> = {
-  checklist: "ยื่น Checklist",
-  request_letter: "ขอหนังสือขอความอนุเคราะห์",
+  checklist: "ยื่น Checklist สถานประกอบการ",
+  request_letter: "ออกหนังสือขอความอนุเคราะห์",
   interview: "สัมภาษณ์",
-  acceptance: "ส่งแบบตอบรับ",
+  acceptance: "ส่งแบบตอบรับจากบริษัท",
 };
 
 export interface StepDeadlineWindowLike {
   closeDate?: Date | null;
-  requestLetterDeadline?: Date | null;
-  interviewDeadline?: Date | null;
   acceptanceDeadline?: Date | null;
 }
 
@@ -59,16 +57,6 @@ const ACCEPTANCE_UPLOADED_STATUSES = ["WAITING_ADVISOR_APPROVAL", "ADVISOR_APPRO
 const INTERVIEW_DONE_STATUSES = ["INTERVIEWED_PENDING", "INTERVIEW_PASSED"];
 /** Checklist ที่ยังนับว่ายื่นอยู่ (ถูกตีกลับ = ต้องยื่นใหม่) */
 const CHECKLIST_ACTIVE_STATUSES = ["PENDING", "APPROVED"];
-
-/** วันที่ Deadline ของแต่ละขั้นจากรอบออกฝึก (YYYY-MM-DD · ว่าง = ไม่กำหนด) */
-export function windowStepDeadlineDates(w: StepDeadlineWindowLike | null | undefined): Record<StepDeadlineKey, string> {
-  return {
-    checklist: ymd(w?.closeDate),
-    request_letter: ymd(w?.requestLetterDeadline),
-    interview: ymd(w?.interviewDeadline),
-    acceptance: ymd(w?.acceptanceDeadline),
-  };
-}
 
 /** ขั้นที่นิสิตทำเสร็จแล้ว — ขั้นหลังเสร็จ ถือว่าขั้นก่อนหน้าเสร็จด้วย */
 export function completedSteps(p: StepProgressInput): Record<StepDeadlineKey, boolean> {
@@ -118,7 +106,7 @@ export function computeStepDeadlines(
   today: string = todayYmdBangkok()
 ): StepDeadline[] {
   if (!w) return [];
-  const dates = windowStepDeadlineDates(w);
+  const dates: Partial<Record<StepDeadlineKey, string>> = { checklist: ymd(w.closeDate), acceptance: ymd(w.acceptanceDeadline) };
   const done = completedSteps(progress);
   const out: StepDeadline[] = [];
   for (const key of STEP_DEADLINE_KEYS) {

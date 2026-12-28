@@ -1003,18 +1003,19 @@ const PAGE_STYLES: string[] = [`
   /* พับ/กางได้ (<details>) — ค่าเริ่มต้นพับ เหลือแค่หัวกล่อง + จำนวนขั้นที่ตั้งแล้ว */
   #admin-dashboard #workspace-unlock .cw-deadlines { margin-top: 8px; padding: 6px 10px; border-radius: 10px; background: linear-gradient(180deg, #EEF2FF 0%, #F8FAFC 100%); border: 1px solid #E0E7FF; }
   #admin-dashboard #workspace-unlock .cw-deadlines[open] { padding-bottom: 10px; }
-  #admin-dashboard #workspace-unlock .cw-deadlines-title { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #3730A3; cursor: pointer; list-style: none; user-select: none; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #3730A3; cursor: pointer; list-style: none; user-select: none; }
   #admin-dashboard #workspace-unlock .cw-deadlines-title::-webkit-details-marker { display: none; }
   #admin-dashboard #workspace-unlock .cw-deadlines-title .material-icons { font-size: 15px; }
   #admin-dashboard #workspace-unlock .cw-deadlines-count { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
   #admin-dashboard #workspace-unlock .cw-deadlines-count.is-empty { color: #64748B; background: #E2E8F0; }
-  #admin-dashboard #workspace-unlock .cw-deadlines-hint { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; color: #6366F1; background: #FFFFFF; border: 1px solid #E0E7FF; }
-  #admin-dashboard #workspace-unlock .cw-deadlines-title .cw-deadlines-caret { font-size: 18px; color: #6366F1; transition: transform 0.15s ease; }
+  #admin-dashboard #workspace-unlock .cw-deadlines-title .cw-deadlines-caret { margin-left: auto; font-size: 18px; color: #6366F1; transition: transform 0.15s ease; }
   #admin-dashboard #workspace-unlock .cw-deadlines[open] .cw-deadlines-caret { transform: rotate(180deg); }
   #admin-dashboard #workspace-unlock .cw-dl-body { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(72px, auto) minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #334155; }
+  #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 4px 6px; font-size: 12px; font-weight: 600; color: #334155; }
   #admin-dashboard #workspace-unlock .cw-dl-step { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
-  #admin-dashboard #workspace-unlock .cw-dl-name { white-space: nowrap; }
+  #admin-dashboard #workspace-unlock .cw-dl-row .input-field { grid-column: 2; }
+  #admin-dashboard #workspace-unlock .cw-dl-note { font-size: 12px; line-height: 1.5; color: #475569; }
+  #admin-dashboard #workspace-unlock .cw-dl-note a { color: #3730A3; font-weight: 700; }
   /* ปิดรับชั่วโมงอบรม (SCRUM-167) — แถวเดียวที่ล็อกจริง: วงกลมแดง + กุญแจ */
   #admin-dashboard #workspace-unlock .cw-dl-step--lock { background: #DC2626; }
   #admin-dashboard #workspace-unlock .cw-dl-step--lock .material-icons { font-size: 11px; }
@@ -2665,8 +2666,8 @@ ${majorOptionsHtml("                    ")}
             <select id="doc-queue-year" class="input-field" onchange="renderDocumentQueueTable()" style="width:auto; min-width:110px; margin:0; font-size:12.5px;">
               <option value="ALL">ทุกรุ่น</option>
             </select>
-            <select id="doc-queue-window" class="input-field" onchange="renderDocumentQueueTable()" style="width:auto; min-width:130px; margin:0; font-size:12.5px;">
-              <option value="ALL">ทุกรอบออกฝึก</option>
+            <select id="doc-queue-window" class="input-field" onchange="renderDocumentQueueTable(); LetterRounds.show(this.value)" aria-label="เทอมที่ออกฝึก" style="width:auto; min-width:170px; margin:0; font-size:12.5px;">
+              <option value="ALL">ทุกเทอมที่ออกฝึก</option>
             </select>
             <select id="doc-queue-filter" class="input-field" onchange="renderDocumentQueueTable()" style="width:auto; min-width:190px; margin:0; font-size:12.5px;">
               <option value="ALL">ทุกสถานะ</option>
@@ -2677,7 +2678,7 @@ ${majorOptionsHtml("                    ")}
               <option value="DISPATCHED">ออกหนังสือส่งตัวแล้ว</option>
               <optgroup label="สัมภาษณ์">
                 <option value="IV_WAIT">รอนัดสัมภาษณ์ (ยังไม่ได้วัน)</option>
-                <option value="IV_WAIT_LONG">รอนัดสัมภาษณ์ 14 วันขึ้นไป</option>
+                <option value="IV_WAIT_LONG">บริษัทไม่ตอบ 2 สัปดาห์ขึ้นไป</option>
                 <option value="IV_SCHEDULED">รอสัมภาษณ์ (ได้วันแล้ว)</option>
               </optgroup>
             </select>
@@ -3534,15 +3535,11 @@ ${majorOptionsHtml("              ")}
             <input type="date" id="cb-close" class="input-field" />
           </label>
           <label class="cw-field" title="เลยวันนี้นิสิตยื่น/แก้ชั่วโมงอบรมเองไม่ได้ (ล็อกจริง) · เจ้าหน้าที่/อาจารย์ยังเพิ่มให้ได้ · ว่าง = ไม่ล็อก">
-            <span class="cw-field-label">ปิดรับชั่วโมงอบรม (ล็อกจริง)</span>
+            <span class="cw-field-label">วันสุดท้ายยื่นชั่วโมงอบรม</span>
             <input type="date" id="cb-dl-training" class="input-field" />
           </label>
-          <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
-            <span class="cw-field-label">Deadline ขอหนังสือขอความอนุเคราะห์</span>
-            <input type="date" id="cb-dl-letter" class="input-field" />
-          </label>
-          <label class="cw-field" title="แสดงให้นิสิตเห็น + แจ้งเตือนก่อนครบกำหนด ไม่ล็อกการทำงาน">
-            <span class="cw-field-label">Deadline ส่งแบบตอบรับ</span>
+          <label class="cw-field" title="เลยวันนี้นิสิตส่งแบบตอบรับเองไม่ได้ เจ้าหน้าที่กรอกแทนได้ · ว่าง = ไม่ล็อก">
+            <span class="cw-field-label">วันสุดท้ายส่งแบบตอบรับจากบริษัท</span>
             <input type="date" id="cb-dl-acceptance" class="input-field" />
           </label>
           <label class="cw-field" title="ใช้ระบุช่วงฝึกในหนังสือขอความอนุเคราะห์/หนังสือส่งตัว และแสดงในโปรไฟล์นิสิต">
@@ -3557,7 +3554,7 @@ ${majorOptionsHtml("              ")}
         <ul class="cw-modal-notes">
           <li>สาขาที่มีรอบเทอมนี้อยู่แล้ว = อัปเดตเฉพาะช่องที่กรอก (ช่องวันที่ที่เว้นว่างคงค่าเดิม)</li>
           <li>สาขาที่ยังไม่มีรอบเทอมนี้ = สร้างรอบใหม่ และล็อกไว้ก่อน (กดปลดล็อกทีหลัง)</li>
-          <li>Deadline ยื่น Checklist = วันปิดยื่น · Deadline รายขั้นตอนใช้แจ้งเตือนนิสิตเท่านั้น ไม่ล็อกการทำงาน</li>
+          <li>วันสุดท้ายยื่น Checklist = วันปิดยื่น · เลยวันสุดท้ายของแต่ละเรื่อง นิสิตส่งเองไม่ได้ เจ้าหน้าที่กรอกแทนได้</li>
         </ul>
         <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
           <button type="button" class="btn btn-outline btn-sm" onclick="window.closeCohortBatchModal()">ยกเลิก</button>

@@ -99,7 +99,7 @@ function renderDashboardInternPeriod(period) {
   setDashText('display-intern-end', fmt(period && period.endDate));
 }
 
-// Deadline รายขั้นตอน (BR-26 · FR-WIN-06): เจ้าหน้าที่ตั้งต่อรอบออกฝึก — แสดง + เตือนอย่างเดียว ไม่ล็อกการทำงาน
+// วันสุดท้ายรายขั้นตอน (BR-26 · FR-WIN-06): เจ้าหน้าที่ตั้งต่อรอบออกฝึก — แสดง + เตือน เลยแล้วนิสิตส่งเองไม่ได้ (server ล็อก · SCRUM-191)
 // สร้างการ์ดต่อจากแถบ "ยังไม่ไปฝึกงาน" · ไม่มี Deadline ที่กำหนดไว้ = ซ่อน
 function renderDashboardStepDeadlines(sd) {
   let box = document.getElementById('dash-step-deadlines');

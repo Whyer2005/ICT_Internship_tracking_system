@@ -201,12 +201,11 @@ describe("partitionRetestRevert (เปิดรุ่นกลับ -> คื�
 
 describe("windowDateOrderError — Deadline รายขั้นตอน (BR-26)", () => {
   const d = (s: string) => parseYmd(s);
-  test("ลำดับถูก: ปิดยื่น ≤ ขอหนังสือ ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก", () => {
+  test("ลำดับถูก: ปิดยื่น ≤ ส่งแบบตอบรับ ≤ เริ่มฝึก", () => {
     assert.equal(
       windowDateOrderError({
         openDate: d("2026-06-01"),
         closeDate: d("2026-07-31"),
-        requestLetterDeadline: d("2026-08-15"),
         acceptanceDeadline: d("2026-10-15"),
         internStartDate: d("2026-11-02"),
         internEndDate: d("2027-02-19"),
@@ -216,19 +215,20 @@ describe("windowDateOrderError — Deadline รายขั้นตอน (BR-2
   });
   test("วันเดียวกันได้ และเว้นว่างบางขั้นได้", () => {
     assert.equal(windowDateOrderError({ closeDate: d("2026-07-31"), acceptanceDeadline: d("2026-07-31") }), null);
-    assert.equal(windowDateOrderError({ requestLetterDeadline: d("2026-08-15") }), null);
+    assert.equal(windowDateOrderError({ acceptanceDeadline: d("2026-08-15") }), null);
   });
   test("ขั้นหลังก่อนขั้นก่อนหน้า = ผิด", () => {
     assert.match(
-      String(windowDateOrderError({ closeDate: d("2026-08-31"), requestLetterDeadline: d("2026-08-01") })),
-      /Deadline ขอหนังสือ/
+      String(windowDateOrderError({ closeDate: d("2026-08-31"), acceptanceDeadline: d("2026-08-01") })),
+      /วันสุดท้ายยื่น Checklistต้องไม่เกินวันสุดท้ายส่งแบบตอบรับ/
     );
-    // Deadline สัมภาษณ์เลิกใช้แล้ว — ค่าเก่าค้างในรอบไม่ทำให้บันทึกไม่ได้
-    assert.equal(windowDateOrderError({ interviewDeadline: d("2026-09-15"), acceptanceDeadline: d("2026-09-01") }), null);
+    // วันสัมภาษณ์ / วันขอหนังสือเลิกใช้แล้ว — ค่าเก่าค้างในรอบไม่ทำให้บันทึกไม่ได้
+    const old = { interviewDeadline: d("2026-09-15"), requestLetterDeadline: d("2026-09-20"), acceptanceDeadline: d("2026-09-01") };
+    assert.equal(windowDateOrderError(old), null);
     // ข้ามขั้นที่ว่าง: เทียบกับขั้นล่าสุดที่กรอก
     assert.match(
-      String(windowDateOrderError({ requestLetterDeadline: d("2026-09-20"), acceptanceDeadline: d("2026-09-01") })),
-      /ต้องไม่เกินDeadline ส่งแบบตอบรับ/
+      String(windowDateOrderError({ openDate: d("2026-09-20"), acceptanceDeadline: d("2026-09-01") })),
+      /วันเปิดยื่นต้องไม่เกินวันสุดท้ายส่งแบบตอบรับ/
     );
     assert.match(
       String(windowDateOrderError({ acceptanceDeadline: d("2026-11-10"), internStartDate: d("2026-11-02") })),
