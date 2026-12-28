@@ -241,6 +241,8 @@ export interface ArchivedCompanyAttempt {
   email?: string;
   /** CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น จึงปิดคำขอนี้ (src/utils/multiCompany.ts) · NO_RESPONSE = บริษัทไม่ตอบเกิน 2 สัปดาห์ (SCRUM-138) */
   reason: "ADVISOR_REJECTED" | "COMPANY_REJECTED" | "CANCELLED" | "NO_RESPONSE";
+  /** ชื่ออาจารย์ที่ปรึกษาที่ไม่อนุมัติ (SCRUM-149) — รายการเก่าไม่มีค่า */
+  reviewedBy?: string;
   note: string;
   fileName?: string;
   fileUrl?: string;

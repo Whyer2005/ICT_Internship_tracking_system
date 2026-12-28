@@ -5,21 +5,36 @@
 // ไม่ประกาศ const/let ระดับบนสุด เพื่อให้โหลดซ้ำแบบ SPA ได้โดยไม่ error (แบบเดียวกับ company_map.js)
 
 window.IctAcceptanceReview = {
-  /** ส่งผลตรวจแบบตอบรับ → { ok, message } (ไม่ throw) */
-  async submit(studentId, status, note) {
+  /**
+   * บันทึกผลตรวจ → { ok, message, company? } (ไม่ throw)
+   * ที่ปรึกษาอีกคนตรวจไว้แล้ว (SCRUM-149) → ถามก่อน แล้วส่งใหม่พร้อม confirmChange
+   */
+  async send(url, method, body) {
     try {
-      const res = await fetch('/api/advisor/documents/review-acceptance', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentId, status, note: note || '' }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success) return { ok: true, message: data.message || 'บันทึกผลเรียบร้อยแล้ว' };
-      return { ok: false, message: data.message || 'บันทึกไม่สำเร็จ' };
+      const post = async (extra) => {
+        const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, ...extra }) });
+        return res.json().catch(() => ({}));
+      };
+      let data = await post({});
+      if (data.needConfirm) {
+        if (!confirm(data.message)) return { ok: false, message: 'ยังไม่ได้เปลี่ยนผล' };
+        data = await post({ confirmChange: true });
+      }
+      return { ok: Boolean(data.success), message: data.message || (data.success ? 'บันทึกผลเรียบร้อยแล้ว' : 'บันทึกไม่สำเร็จ'), company: data.company };
     } catch (err) {
-      console.error('review-acceptance error:', err);
+      console.error('review error:', err);
       return { ok: false, message: 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่' };
     }
+  },
+
+  /** ผลตรวจแบบตอบรับ */
+  submit(studentId, status, note) {
+    return this.send('/api/advisor/documents/review-acceptance', 'POST', { studentId, status, note: note || '' });
+  },
+
+  /** ผลตรวจ Checklist รายบริษัท */
+  submitChecklist(companyId, status, note) {
+    return this.send(`/api/advisor/companies/${companyId}/checklist-review`, 'PUT', { status, note: note || '' });
   },
 
   esc(v) {

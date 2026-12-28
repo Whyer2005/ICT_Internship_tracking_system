@@ -15,6 +15,8 @@ import prisma from "../db";
 import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 import { loadTermRounds } from "./letterRoundRoutes";
 import { studentRoundText } from "../utils/letterRounds";
+import { ADVISOR_LINKS, advisorNames } from "../utils/studentAdvisors";
+import { clearStudentAdvisors, reviewerNames, withReviewerName } from "../utils/studentAdvisorsDb";
 import { acceptanceLockOf } from "../utils/acceptanceDeadline";
 import { NO_RESPONSE_NOTE, silentBlockReason, silentCompanyOf } from "../utils/silentCompany";
 import requireLogin from "../auth/requireLogin";
@@ -270,7 +272,7 @@ async function getStudentByUserId(userId: number) {
   return await prisma.student.findUnique({
     where: { userId },
     include: {
-      advisor: true,
+      advisors: ADVISOR_LINKS,
       cv: true,
       trainingRecords: true,
       companies: {
@@ -389,7 +391,7 @@ router.get("/profile", async (req: Request, res: Response) => {
     const student = await prisma.student.findUnique({
       where: { userId: req.session.user!.id },
       include: {
-        advisor: { include: { user: { select: { email: true } } } },
+        advisors: { ...ADVISOR_LINKS, select: { staffId: true, staff: { select: { name: true, department: true, user: { select: { email: true } } } } } },
         cv: true,
         trainingRecords: true,
         companies: { include: { answers: true, submission: true } },
@@ -402,8 +404,9 @@ router.get("/profile", async (req: Request, res: Response) => {
     res.json({
       success: true,
       user: req.session.user,
-      student: student || null,
-      advisorEmail: student?.advisor?.user?.email || null,
+      // advisor.name = ชื่อที่ปรึกษาทุกคน · advisors = รายคน (หน้า Profile)
+      student: student ? { ...student, advisor: student.advisors.length ? { name: advisorNames(student), department: student.advisors[0].staff.department } : null } : null,
+      advisors: (student?.advisors || []).map((a) => ({ name: a.staff.name, department: a.staff.department || "", email: a.staff.user.email })),
       // admin เปิดให้แก้ ชื่อ-สกุล / GPAX (ล็อกกลับหลังนิสิตบันทึกยืนยัน 1 ครั้ง)
       profileEditUnlocked: Boolean(student && loadSuperAdminState().profileEditUnlocks?.[String(student.id)]),
       // "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — นับการแก้ข้อมูลที่ล็อกที่บันทึกจริง
@@ -460,7 +463,7 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
       otherInfo,
     } = req.body;
     // อาจารย์ที่ปรึกษา: นิสิตกำหนดเองไม่ได้แล้ว (ลดการเลือกผิด) — ค่า advisorId จาก body ถูกละทิ้ง
-    // เจ้าหน้าที่/อาจารย์ประจำวิชากำหนดผ่าน PUT /api/admin/students/batch-advisor
+    // เจ้าหน้าที่/อาจารย์ประจำวิชากำหนดผ่าน PUT /api/admin/advisor-assignments
 
     // ข้อมูลเพิ่มเติม (การ์ด "อื่นๆ") — ไม่เกิน 2000 ตัวอักษร (เกินแจ้งกลับ ไม่ตัดทิ้งเงียบ ๆ)
     const OTHER_INFO_MAX = 2000;
@@ -1160,7 +1163,7 @@ function toStudentAcceptanceView(wf: any, state?: any, student?: any, letterStud
     status: wf.companyResponseStatus || "NOT_SENT",
     advisorAcceptanceStatus: wf.advisorAcceptanceStatus || "NONE",
     advisorAcceptanceNote: wf.advisorAcceptanceNote || "",
-    advisorName: student?.advisor?.name || "อาจารย์ที่ปรึกษา",
+    advisorName: advisorNames(student, "อาจารย์ที่ปรึกษา"),
     // อาจารย์ประจำวิชาบันทึกผลให้ รอเจ้าหน้าที่ยืนยัน (SCRUM-194) — นิสิตไม่ต้องอัปโหลดเอง
     courseAcceptance: pendingCourseAcceptance(wf)
       ? { result: wf.courseAcceptance.result, text: courseAcceptanceText(wf.courseAcceptance), at: wf.courseAcceptance.at }
@@ -1200,7 +1203,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
   try {
     const student = await prisma.student.findUnique({
       where: { userId: req.session.user!.id },
-      include: { placement: true, companies: { include: { submission: { select: { status: true, interviewAt: true } } } }, internshipWindow: { select: { term: true, acceptanceDeadline: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
+      include: { placement: true, advisors: ADVISOR_LINKS, companies: { include: { submission: { select: { status: true, interviewAt: true } } } }, internshipWindow: { select: { term: true, acceptanceDeadline: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
     });
     if (!student) return res.json({ success: true, acceptance: toStudentAcceptanceView(null) });
     const state = loadSuperAdminState();
@@ -1551,7 +1554,7 @@ export async function getStudentCompanies(req: Request, res: Response) {
     res.json({
       success: true,
       // info = ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัท (ยื่น Checklist ได้หลายบริษัท — src/utils/multiCompany.ts)
-      companies: withCompanyInfo(companies, state.companyInfoById, student.placement),
+      companies: withCompanyInfo(await withReviewerName(companies), state.companyInfoById, student.placement),
       masterCompanies,
       archivedCompanies,
       // ยื่น Checklist ได้หลายบริษัท แต่ยื่นจริงได้ 1 บริษัท
@@ -1709,6 +1712,7 @@ async function archiveChecklistCompany(
     phone: info?.companyPhone1 || "-",
     email: info?.companyEmail || "-",
     reason,
+    ...(reason === "ADVISOR_REJECTED" && company.reviewedById ? { reviewedBy: (await reviewerNames([company.reviewedById])).get(company.reviewedById) || "" } : {}),
     ...(wf ? { requestLetterBatchId: wf.requestLetterBatchId || "", requestLetterDocNo: wf.requestLetterDocNo || "" } : {}),
     note:
       reason === "NO_RESPONSE"
@@ -2963,7 +2967,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         notInterning: student.notInterning,
         notInterningReason: student.notInterningReason,
         notInterningAt: student.notInterningAt,
-        advisor: student.advisor ? student.advisor.name : null,
+        advisor: advisorNames(student) || null,
         majorName: majorInfo ? majorInfo.name : null,
         degreeName: majorInfo ? ICT_DEGREES.find((d) => d.code === majorInfo.degreeCode)?.name || null : null,
       },
@@ -3208,21 +3212,18 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
       });
 
       // 3. ปรับปรุงสถานะนิสิต: รีเซ็ต stage กลับเป็น PENDING_DOCUMENTS
-      // ถ้าไม่ใช่ Summer (เช่น 1/2570 ปี 4) ให้อาจารย์ประจำวิชาใหม่เป็นผู้จัดสรรอาจารย์ที่ปรึกษา (advisorId = null)
+      // ถ้าไม่ใช่ Summer (เช่น 1/2570 ปี 4) ให้อาจารย์ประจำวิชาใหม่เป็นผู้จัดสรรอาจารย์ที่ปรึกษา (ล้างรายชื่อเดิม)
       const updateData: any = {
         semester: newSemester,
         academicYear: newYear,
         stage: "PENDING_DOCUMENTS",
         internshipWindowId: chosenWindow.id,
       };
-      if (!isSummer) {
-        updateData.advisorId = null;
-      }
-
       await prisma.student.update({
         where: { id: student.id },
         data: updateData,
       });
+      if (!isSummer) await clearStudentAdvisors(student.id);
 
       // 4. รีเซ็ต docWorkflow สำหรับรอบใหม่
       if (!state.docWorkflowMap) state.docWorkflowMap = {};

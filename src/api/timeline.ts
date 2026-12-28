@@ -4,6 +4,7 @@ import { currentRoundOf } from "../utils/curriculumCheckDb";
 import { missingProfileKeyFields } from "../utils/profileLock";
 import { sumTrainingHours, isTrainingComplete } from "../utils/trainingHours";
 import { completedSteps } from "../utils/stepDeadlines";
+import { advisedBy } from "../utils/studentAdvisors";
 import { requestRangeFor } from "../utils/letterRounds";
 import { loadTermRounds } from "./letterRoundRoutes";
 import { findMajor } from "../utils/majors";
@@ -22,7 +23,7 @@ async function readTimeline(userId:number, mode?:string) {
   const department = mode==="COURSE_ADMIN" && (staff?.isCourseAdmin || role==="ADMIN")
     ? findMajor(staff?.department)?.code : undefined;
   const scope = personal ? {userId} : central || department ? {} :
-    mode==="ADVISOR" && staff && (staff.isAdvisor || role==="ADVISOR") ? {advisorId:staff.id} :
+    mode==="ADVISOR" && staff && (staff.isAdvisor || role==="ADVISOR") ? advisedBy(staff.id) :
     mode==="SUPERVISOR" && staff?.isSupervisor ? {supervisorId:staff.id} : null;
   if (!scope) return null;
   const [windows, students] = await Promise.all([

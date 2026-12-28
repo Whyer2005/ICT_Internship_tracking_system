@@ -5,6 +5,7 @@
 import express, { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import prisma from "../db";
+import { ADVISOR_LINKS, advisorNames } from "../utils/studentAdvisors";
 import { requireStaffOnly } from "../auth/requireStaffOnly";
 import { coopProgress, studentProgramPath } from "../utils/coopPostings";
 import { studentDispatchStage } from "../utils/dispatchStage";
@@ -49,7 +50,7 @@ async function loadSystemStudents(): Promise<RegSystemStudent[]> {
       select: {
         id: true, studentCode: true, nameTh: true, major: true, semester: true, academicYear: true,
         internshipWindowId: true, isDropped: true, notInterning: true,
-        advisor: { select: { name: true } },
+        advisors: ADVISOR_LINKS,
         placement: { select: { status: true } },
         companies: { select: { checklistStatus: true } },
         coopApplications: { select: { status: true, docStep: true, windowId: true, createdAt: true } },
@@ -87,7 +88,7 @@ async function loadSystemStudents(): Promise<RegSystemStudent[]> {
       studentCode: s.studentCode,
       nameTh: s.nameTh,
       major: normalizeMajor(s.major),
-      advisorName: s.advisor?.name || "",
+      advisorName: advisorNames(s),
       path: studentProgramPath(s),
       hasLetter: stage?.key === "dispatch_letter_issued" || stage?.key === "dispatched",
       isDone: phase.key === "DONE",

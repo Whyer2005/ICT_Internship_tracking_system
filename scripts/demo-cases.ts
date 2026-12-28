@@ -15,6 +15,7 @@ import path from "path";
 import prisma from "../src/db";
 import adminRouter from "../src/api/adminRoutes";
 import advisorRouter from "../src/api/advisorRoutes";
+import { changeStudentAdvisors, clearStudentAdvisors } from "../src/utils/studentAdvisorsDb";
 import studentRouter from "../src/api/studentRoutes";
 import { analyzeAcceptanceForm } from "../src/utils/acceptanceOcr";
 import { cloudinary } from "../src/utils/cloudinary";
@@ -150,6 +151,7 @@ async function clear() {
         ],
       },
     }),
+    prisma.studentAdvisor.deleteMany({ where: inIds }),
     prisma.student.updateMany({
       where: { id: { in: ids } },
       data: { advisorId: null, supervisorId: null, internshipWindowId: null, stage: "PENDING_DOCUMENTS", internshipType: "NEW", notInterning: false, notInterningReason: null, notInterningAt: null, notInterningBy: null },
@@ -219,7 +221,8 @@ async function seed() {
   await Promise.all(CASES.map(async (c) => {
     const s = byCode.get(c.code)!;
     const advisor = advisorById.get(c.advisor)!;
-    await prisma.student.update({ where: { id: s.id }, data: { advisorId: c.advisor } });
+    await clearStudentAdvisors(s.id);
+    await changeStudentAdvisors({ studentIds: [s.id], add: [c.advisor], remove: [] }, "demo");
 
     const commented = c.stage !== "PREPARE";
     const uploadedAt = daysAgo(commented ? 20 : 2);

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../db";
+import { ADVISOR_LINKS } from "./studentAdvisors";
 import { ICT_MAJORS } from "./majors";
 import {
   NotificationAudience,
@@ -114,7 +115,7 @@ async function studentsLite(studentIds: number[]) {
       nameTh: true,
       major: true,
       curriculum: true,
-      advisor: { select: { userId: true } },
+      advisors: ADVISOR_LINKS,
     },
   });
 }
@@ -150,17 +151,18 @@ const emailStudent = (s: StudentLite & { major?: string | null; curriculum?: str
   major: s.major || s.curriculum || null,
 });
 
-/** แจ้งอาจารย์ที่ปรึกษาของนิสิตแต่ละคน */
+/** แจ้งอาจารย์ที่ปรึกษาทุกคนของนิสิตแต่ละคน (ใครก็ตรวจได้ · SCRUM-149) */
 export async function notifyAdvisorsOfStudents(studentIds: number[], payload: Builder): Promise<number> {
   try {
     const students = await studentsLite(studentIds);
     const inputs: NotificationInput[] = [];
     const owners: EmailStudentInfo[] = [];
     for (const s of students) {
-      if (!s.advisor?.userId) continue;
+      if (!s.advisors.length) continue;
       const p = build(payload, s);
-      if (p) {
-        inputs.push({ ...p, userId: s.advisor.userId, audience: "ADVISOR" });
+      if (!p) continue;
+      for (const a of s.advisors) {
+        inputs.push({ ...p, userId: a.staff.userId, audience: "ADVISOR" });
         owners.push(emailStudent(s));
       }
     }
@@ -547,15 +549,14 @@ export async function sendWeeklyReviewReminders(now: Date = new Date()): Promise
   const withCv = await prisma.student.findMany({
     where: { isDropped: false, advisorId: { not: null }, cv: { isNot: null } },
     select: {
-      advisor: { select: { userId: true } },
+      advisors: ADVISOR_LINKS,
       cv: { select: { fileUrl: true, uploadedAt: true, lastCommentAt: true } },
     },
   });
   const waitingByAdvisor = new Map<number, number>();
   for (const s of withCv) {
-    const uid = s.advisor?.userId;
-    if (!uid || cvState(s.cv) !== "WAITING") continue;
-    waitingByAdvisor.set(uid, (waitingByAdvisor.get(uid) || 0) + 1);
+    if (cvState(s.cv) !== "WAITING") continue;
+    for (const a of s.advisors) waitingByAdvisor.set(a.staff.userId, (waitingByAdvisor.get(a.staff.userId) || 0) + 1);
   }
   for (const [userId, count] of waitingByAdvisor) {
     inputs.push({ ...weeklyReviewPayload("cv", count, count, day), userId, audience: "ADVISOR" });

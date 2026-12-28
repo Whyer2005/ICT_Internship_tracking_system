@@ -222,7 +222,7 @@
     const rows = list.map((c: any) => `
       <dt>${esc(c.name)}</dt>
       <dd style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-        <span>${esc(CKL_STATUS[c.status] || c.status)} · ยื่นเมื่อ ${esc(fmtDate(c.submittedAt))}${c.reviewedAt ? ` · ตรวจเมื่อ ${esc(fmtDate(c.reviewedAt))}` : ''}${c.note ? `<span style="display:block; font-weight:400; color:#64748B;">หมายเหตุ: ${esc(c.note)}</span>` : ''}</span>
+        <span>${esc(CKL_STATUS[c.status] || c.status)} · ยื่นเมื่อ ${esc(fmtDate(c.submittedAt))}${c.reviewedAt ? ` · ตรวจเมื่อ ${esc(fmtDate(c.reviewedAt))}${c.reviewedBy ? ` โดย ${esc(c.reviewedBy)}` : ''}` : ''}${c.note ? `<span style="display:block; font-weight:400; color:#64748B;">หมายเหตุ: ${esc(c.note)}</span>` : ''}</span>
         <button type="button" class="rq-btn rq-btn--ghost" onclick="advQueueOpenChecklist(${sid}, ${c.id})"><span class="material-icons" aria-hidden="true">fact_check</span>${c.status === 'PENDING' ? 'ตรวจบริษัทนี้' : 'เปิดดู/แก้ผล'}</button>
       </dd>`).join('');
     const firstId = list[0] ? list[0].id : '';
@@ -644,23 +644,18 @@
     const note = noteEl ? noteEl.value.trim() : '';
     if (btn) btn.disabled = true;
     try {
-      const res = await fetch(`/api/advisor/companies/${companyId}/checklist-review`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, note }),
-      });
-      const body = await res.json().catch(() => ({ success: false }));
-      if (!body.success) {
-        alert('⚠️ ' + (body.message || 'บันทึกผลไม่สำเร็จ'));
+      const saved = await w.IctAcceptanceReview.submitChecklist(companyId, status, note);
+      if (!saved.ok) {
+        alert('⚠️ ' + saved.message);
         return;
       }
       // อัปเดตแถวในคิว (รายการยังค้างในแท็บเดิมจนกว่าจะโหลดใหม่)
       data.checklist.forEach((item) => (item.companies || []).forEach((c: any) => {
-        if (c.id === companyId) { c.status = status; c.note = note; c.reviewedAt = new Date().toISOString(); }
+        if (c.id === companyId) { c.status = status; c.note = note; c.reviewedAt = new Date().toISOString(); c.reviewedBy = ''; }
       }));
       advQueueCloseChecklist();
       renderAdvisorQueue();
-      alert('✅ บันทึกผลการตรวจ Checklist เรียบร้อยแล้ว');
+      alert('✅ ' + saved.message);
     } catch (err) {
       console.error('advQueueSaveChecklist error:', err);
       alert('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้');

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import prisma from "../db";
+import { advisedBy } from "../utils/studentAdvisors";
 
 // Middleware: ตรวจสิทธิ์ว่าเป็นอาจารย์ประจำวิชา (Course Admin), เจ้าหน้าที่ (Staff) หรือ Super Admin
 export async function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -76,7 +77,7 @@ export async function requireAdmin(req: Request, res: Response, next: NextFuncti
               where: {
                 id: studentId,
                 OR: [
-                  ...(isAdvisor ? [{ advisorId: staff.id }] : []),
+                  ...(isAdvisor ? [advisedBy(staff.id)] : []),
                   ...(isSupervisor ? [{ supervisorId: staff.id }] : []),
                 ],
               },

@@ -1506,7 +1506,8 @@ function cklSortEvents(events) {
 }
 
 // API ไม่มี log ประวัติ → สร้าง timeline จาก createdAt / updatedAt / reviewedAt / checklistNote
-function cklCurrentEvents(c, advisorName) {
+function cklCurrentEvents(c, allAdvisors) {
+  const advisorName = c.reviewedByName || allAdvisors; // ที่ปรึกษามีหลายคนได้ → บอกคนที่ตรวจจริง (SCRUM-149)
   const events = [{ tone: 'amber', action: 'ยื่นคำขอ Checklist', by: 'นิสิต', time: c.createdAt }];
   const created = new Date(c.createdAt).getTime();
   const updated = new Date(c.updatedAt).getTime();
@@ -1678,7 +1679,7 @@ function getChecklistHistoryItems() {
     // id รูปแบบ ARCH-xxxxxx-<companyId>
     const companyId = String(a.id || '').split('-').pop();
     const statusKey = ['COMPANY_REJECTED', 'NO_RESPONSE', 'CANCELLED'].includes(a.reason) ? a.reason : 'REJECTED';
-    const reviewer = statusKey === 'REJECTED' ? advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
+    const reviewer = statusKey === 'REJECTED' ? a.reviewedBy || advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
     const submittedAt = a.createdAt || a.submittedAt || '';
     return {
       key: `a-${a.id}`,
@@ -1707,7 +1708,7 @@ function getChecklistHistoryItems() {
       submittedAt: c.createdAt,
       statusKey: 'REJECTED',
       reason: c.checklistNote,
-      reviewer: advisorName,
+      reviewer: c.reviewedByName || advisorName,
       closedAt: c.reviewedAt,
       events: cklCurrentEvents(c, advisorName),
     });

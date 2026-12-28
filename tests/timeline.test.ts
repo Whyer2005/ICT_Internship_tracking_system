@@ -12,7 +12,7 @@ test("Timeline restricts student lists by authenticated role", async t => {
   }));
   const students = windows.map(w=>({
     id:-w.id,userId:w.id,studentCode:"6700000"+w.id,nameTh:"Test "+w.id,major:w.majorCode,
-    internshipWindowId:w.id,advisorId:w.id===1?12:13,supervisorId:w.id===2?12:13,
+    internshipWindowId:w.id,advisors:(w.id===1?[12,14]:[13]).map(staffId=>({staffId})),supervisorId:w.id===2?12:13,
     coopApplications:[],companies:[],trainingRecords:[],curriculumChecks:[],isDropped:false,notInterning:false
   }));
   function stub(model:any,key:string,fn:Function) {
@@ -24,7 +24,9 @@ test("Timeline restricts student lists by authenticated role", async t => {
   stub(prisma.internshipWindow,"findMany",async()=>windows);
   stub(prisma.internshipWindow,"findUnique",async()=>windows[0]);
   stub(prisma.student,"findMany",async({where}:any)=>students.filter(s=>
-    Object.entries(where).every(([k,v])=>s[k as keyof typeof s]===v)));
+    Object.entries(where).every(([k,v]:[string,any])=>k==="advisors"
+      ? s.advisors.some(a=>a.staffId===v.some.staffId) : s[k as keyof typeof s]===v)));
+  stub(prisma.letterRound,"findMany",async()=>[]);
   async function run(activeRole:string) {
     let result:any;
     const save=(value:unknown)=>{result=value;};
@@ -33,6 +35,11 @@ test("Timeline restricts student lists by authenticated role", async t => {
   }
   assert.equal(await run("STAFF"),403);
   assert.deepEqual((await run("ADVISOR")).rounds.map((r:any)=>r.major),["SE"]);
+  staff.id=14; // ที่ปรึกษาคนที่ 2 เห็นนิสิตคนเดียวกัน
+  assert.deepEqual((await run("ADVISOR")).rounds.map((r:any)=>r.major),["SE"]);
+  staff.id=15; // ไม่ใช่ที่ปรึกษาของใคร
+  assert.deepEqual((await run("ADVISOR")).rounds,[]);
+  staff.id=12;
   assert.deepEqual((await run("SUPERVISOR")).rounds.map((r:any)=>r.major),["IT"]);
   assert.deepEqual((await run("COURSE_ADMIN")).rounds.map((r:any)=>r.major),["SE"]);
   role="STAFF";

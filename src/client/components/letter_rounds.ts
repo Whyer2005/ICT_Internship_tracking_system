@@ -153,6 +153,8 @@
   }
 
   function openEditor(t: any) {
+    const suggest = t.dispatch ? null : t.dispatchSuggest; // ยังไม่เคยตั้ง → เติมวันให้ แก้ได้ก่อนบันทึก (SCRUM-191)
+    const lead = t.dispatchDue ? `เริ่มฝึก ${esc(dateText(t.internStart))} ควรออกภายใน ${esc(dateText(t.dispatchDue))} (ก่อนเริ่มฝึก 2 สัปดาห์)` : '';
     const pair = (key: string, title: string, r: any, hint = '') => `
       <fieldset><legend>${title}</legend>
         <div class="lr-pair">
@@ -164,7 +166,7 @@
         <div><h2>รอบส่งหนังสือ ออกฝึก ${esc(t.term)}</h2><p>ใช้กับทุกสาขาที่ออกฝึกเทอมนี้ เว้นว่างได้ถ้ายังไม่กำหนด</p></div>
         ${pair('a', 'ขอความอนุเคราะห์ รอบที่ 1', t.request[0])}
         ${pair('b', 'ขอความอนุเคราะห์ รอบที่ 2', t.request[1])}
-        ${pair('d', 'หนังสือส่งตัว', t.dispatch, t.dispatchDue ? `เริ่มฝึก ${esc(dateText(t.internStart))} ควรออกภายใน ${esc(dateText(t.dispatchDue))} (ก่อนเริ่มฝึก 2 สัปดาห์)` : '')}
+        ${pair('d', 'หนังสือส่งตัว', t.dispatch || suggest, suggest ? `<b>ระบบเติมวันให้แล้ว แก้ได้ก่อนบันทึก</b><br>${lead}` : lead)}
         <div class="sfill-error" role="alert" hidden></div>
         <div class="sfill-foot">
           <button type="button" class="sfill-btn" data-close>ยกเลิก</button>

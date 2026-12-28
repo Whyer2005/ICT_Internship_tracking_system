@@ -9,6 +9,7 @@ import { matchJobPositionGroups } from "../utils/companyMasterFilters";
 import express, { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import prisma from "../db";
+import { ADVISOR_LINKS, advisorNames } from "../utils/studentAdvisors";
 import { requireStaffOnly as makeStaffOnly } from "../auth/requireStaffOnly";
 import { getStudentRoundState, loadSuperAdminState } from "../utils/superAdminStore";
 import {
@@ -987,7 +988,7 @@ export async function buildCoopExportRows() {
         select: {
           id: true, studentCode: true, nameTh: true, major: true, year: true, gpa: true, phone: true, isDropped: true,
           user: { select: { email: true } },
-          advisor: { select: { name: true } },
+          advisors: ADVISOR_LINKS,
           supervisor: { select: { name: true } },
         },
       },
@@ -1010,7 +1011,7 @@ export async function buildCoopExportRows() {
       gpa: a.student.gpa,
       phone: a.student.phone || "-",
       email: a.student.user?.email || "-",
-      advisorName: a.student.advisor?.name || "ยังไม่ระบุ",
+      advisorName: advisorNames(a.student, "ยังไม่ระบุ"),
       supervisorName: a.student.supervisor?.name || "ยังไม่ระบุ",
       companyName: a.companyName,
       position: a.positionTitle,

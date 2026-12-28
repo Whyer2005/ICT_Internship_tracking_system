@@ -139,6 +139,24 @@ function renderProfileCompleteness(s) {
   }
 }
 
+/** ที่ปรึกษาทีละคน (มีได้หลายคน · SCRUM-149) + ปุ่มอีเมล */
+function renderProfileAdvisors(advisors) {
+  const box = document.getElementById('p-advisors');
+  if (!box) return;
+  const card = (a) => {
+    const email = cleanProfileValue(a.email);
+    // mailto: ใส่อีเมลตรง ๆ (ไม่ encode '@') เฉพาะรูปแบบอีเมลที่ถูกต้อง
+    const valid = /^[^\s@<>"'?#&]+@[^\s@<>"'?#&]+\.[^\s@<>"'?#&]+$/.test(email);
+    return `
+      <div class="pf-advisor">
+        <span class="pf-advisor-avatar"><span class="material-icons" aria-hidden="true">person</span></span>
+        <div class="pf-advisor-text"><b>${escapeProfileHtml(a.name)}</b><small>${a.department ? `สาขาวิชา${escapeProfileHtml(a.department)}` : '-'}</small></div>
+        ${valid ? `<a class="pf-advisor-btn" href="mailto:${email}"><span class="material-icons" aria-hidden="true">mail_outline</span>ติดต่ออาจารย์</a>` : ''}
+      </div>`;
+  };
+  box.innerHTML = (advisors.length ? advisors : [{ name: 'ยังไม่มีอาจารย์ที่ปรึกษา' }]).map(card).join('');
+}
+
 function renderProfile(data) {
   const s = data.student;
   const email = data.user && data.user.email;
@@ -186,16 +204,7 @@ function renderProfile(data) {
   setProfileText('p-email', cleanProfileValue(email) || '-');
 
   // อาจารย์ที่ปรึกษา
-  setProfileText('p-advisor-name', advisorName || 'ยังไม่มีอาจารย์ที่ปรึกษา');
-  setProfileText('p-advisor-dept', s.advisor && s.advisor.department ? `สาขาวิชา${s.advisor.department}` : '-');
-  // mailto: ใส่อีเมลตรง ๆ (ไม่ encode '@') เฉพาะรูปแบบอีเมลที่ถูกต้อง
-  const advisorEmail = cleanProfileValue(data.advisorEmail);
-  const validEmail = /^[^\s@<>"'?#&]+@[^\s@<>"'?#&]+\.[^\s@<>"'?#&]+$/.test(advisorEmail);
-  const mailBtn = document.getElementById('p-advisor-mail');
-  if (mailBtn) {
-    mailBtn.hidden = !validEmail;
-    if (validEmail) mailBtn.href = `mailto:${advisorEmail}`;
-  }
+  renderProfileAdvisors(data.advisors || []);
 
   setProfilePhoto(s.profileImageUrl);
   renderProfileContact(s, email);

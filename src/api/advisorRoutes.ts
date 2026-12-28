@@ -66,6 +66,8 @@ import {
   trainingHoursText,
   hoursSummaryOf,
 } from "../utils/trainingHours";
+import { ADVISOR_LINKS, advisedBy, advisorNames, isAdvisorOf, otherAdvisorReview } from "../utils/studentAdvisors";
+import { reviewerNames, withReviewerName } from "../utils/studentAdvisorsDb";
 import { NO_COMPANY_YET, chosenCompanyId, companyInfoFor, companyInfoFromPlacement, focusInternshipCompany, needsCompanyChoice, pausedInternshipCompanyIds, withCompanyInfo } from "../utils/multiCompany";
 import { refocusAfterInternshipCompanyRemoved } from "../utils/multiCompanyDb";
 
@@ -185,7 +187,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
 
     const whereClause = isSupervisorMode
       ? { supervisorId: advisorStaffId, isDropped: false }
-      : { advisorId: advisorStaffId, isDropped: false };
+      : { ...advisedBy(advisorStaffId), isDropped: false };
 
     // นิสิตที่อาจารย์คนนี้ดูแล (เฉพาะที่ยังไม่ดรอป)
     const students = await prisma.student.findMany({
@@ -299,7 +301,7 @@ router.get("/students", async (req: Request, res: Response) => {
 
     const whereClause = isSupervisorMode
       ? { supervisorId: advisorStaffId, isDropped: false }
-      : { advisorId: advisorStaffId, isDropped: false };
+      : { ...advisedBy(advisorStaffId), isDropped: false };
 
     const allStudents = await prisma.student.findMany({
       where: whereClause,
@@ -626,7 +628,7 @@ router.get("/company-summary", async (req: Request, res: Response) => {
   try {
     const staffId = req.staff!.id;
     const mine = await prisma.student.findMany({
-      where: { isDropped: false, OR: [{ advisorId: staffId }, { supervisorId: staffId }] },
+      where: { isDropped: false, OR: [advisedBy(staffId), { supervisorId: staffId }] },
       select: { major: true, curriculum: true },
     });
     const codes = advisorSummaryMajorCodes(req.staff?.department, mine.map((s) => s.major || s.curriculum));
@@ -679,7 +681,7 @@ router.put("/batch-checklist-status", async (req: Request, res: Response) => {
     const validStudents = await prisma.student.findMany({
       where: {
         id: { in: studentIds.map((id: any) => parseInt(id, 10)) },
-        advisorId: advisorStaffId,
+        ...advisedBy(advisorStaffId),
       },
       select: { id: true },
     });
@@ -744,7 +746,7 @@ router.put("/batch-status", async (req: Request, res: Response) => {
     const validStudents = await prisma.student.findMany({
       where: {
         id: { in: studentIds.map((id: any) => parseInt(id, 10)) },
-        advisorId: advisorStaffId,
+        ...advisedBy(advisorStaffId),
       },
       select: { id: true },
     });
@@ -760,8 +762,13 @@ router.put("/batch-status", async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, message: LETTER_LOCK_ALL_MESSAGE });
       }
       validIds.splice(0, validIds.length, ...split.allowed);
+      // ไม่ทับผลที่ที่ปรึกษาอีกท่านตรวจแล้ว (SCRUM-149) — จะเปลี่ยนต้องกดทีละบริษัทและยืนยัน
+      const me = req.session.user!.id;
+      const skipped = await prisma.company.count({
+        where: { studentId: { in: validIds }, checklistStatus: { notIn: ["PENDING", status] }, reviewedById: { not: null, notIn: [me] } },
+      });
       const updateResult = await prisma.company.updateMany({
-        where: { studentId: { in: validIds } },
+        where: { studentId: { in: validIds }, OR: [{ checklistStatus: "PENDING" }, { reviewedById: null }, { reviewedById: me }] },
         data: {
           checklistStatus: status,
           checklistNote: note || null,
@@ -772,13 +779,13 @@ router.put("/batch-status", async (req: Request, res: Response) => {
 
       if (status !== "PENDING" && updateResult.count > 0) {
       // แจ้งเฉพาะนิสิตที่มีบริษัทถูกอัปเดตจริง
-      const withCompanies = await prisma.company.findMany({ where: { studentId: { in: validIds } }, select: { studentId: true }, distinct: ["studentId"] });
+      const withCompanies = await prisma.company.findMany({ where: { studentId: { in: validIds }, checklistStatus: status, reviewedById: me }, select: { studentId: true }, distinct: ["studentId"] });
       await notifyStudents(withCompanies.map((c) => c.studentId), checklistResultPayload(status, note));
     }
 
       return res.json({
         success: true,
-        message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว${letterLockSkipNote(split.locked.length)}`,
+        message: `อัปเดตสถานะ Checklist ให้กับนิสิต ${validIds.length} คน (${updateResult.count} บริษัท) เรียบร้อยแล้ว${letterLockSkipNote(split.locked.length)}${skipped ? ` · ข้าม ${skipped} บริษัทที่ที่ปรึกษาอีกท่านตรวจแล้ว (เปลี่ยนผลได้ทีละบริษัท)` : ""}`,
       });
     } else if (statusType === "placement") {
       await Promise.all(
@@ -828,6 +835,7 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
       include: {
         user: true,
         placement: true,
+        advisors: ADVISOR_LINKS,
         companies: {
           include: {
             answers: {
@@ -857,7 +865,7 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
     // ตรวจสอบสิทธิ์ (ถ้าไม่ใช่ ADMIN / STAFF ต้องเป็นอาจารย์ที่ปรึกษาหรือนิเทศก์ของนิสิต)
     if (
       !isCourseAdminOrStaff &&
-      student.advisorId !== advisorStaffId &&
+      !isAdvisorOf(student, advisorStaffId) &&
       student.supervisorId !== advisorStaffId
     ) {
       return res.status(403).json({
@@ -914,10 +922,7 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
     const isActingAsAdvisor = (activeRole === "ADVISOR");
 
     const canReview = Boolean(
-      isActingAsAdvisor &&
-      student.advisorId &&
-      advisorStaffId &&
-      student.advisorId === advisorStaffId
+      isActingAsAdvisor && isAdvisorOf(student, advisorStaffId)
     );
 
     const isMatchedWithChecklist = student.placement
@@ -949,7 +954,7 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
       },
       sections,
       // info = ข้อมูลบริษัท/ผู้ติดต่อของแต่ละบริษัท (นิสิตยื่น Checklist ได้หลายบริษัท — src/utils/multiCompany.ts)
-      companies: withCompanyInfo(student.companies, state.companyInfoById, student.placement),
+      companies: withCompanyInfo(await withReviewerName(student.companies), state.companyInfoById, student.placement),
       needsCompanyChoice: needsCompanyChoice(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies)),
       chosenCompanyId: chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies),
       pausedCompanyIds: pausedInternshipCompanyIds(student.companies, chosenCompanyId(state.companyChoiceByStudent, student.id, student.companies)),
@@ -987,7 +992,7 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
 
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      include: { student: true },
+      include: { student: { include: { advisors: ADVISOR_LINKS } } },
     });
 
     if (!company) {
@@ -995,7 +1000,7 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
     }
 
     // สิทธิ์การตรวจประเมิน Checklist:
-    // ต้องเป็นอาจารย์ที่ปรึกษาของนิสิตคนนี้เท่านั้น (advisorId ของนิสิตตรงกับ staff id ของผู้ตรวจ และอยู่ในบทบาทที่ปรึกษา)
+    // ต้องเป็นอาจารย์ที่ปรึกษาของนิสิตคนนี้เท่านั้น (คนใดคนหนึ่งในรายชื่อที่ปรึกษา และอยู่ในบทบาทที่ปรึกษา)
     const activeRole = req.session.user?.activeRole || req.session.user?.role;
     if (activeRole !== "ADVISOR") {
       return res.status(403).json({
@@ -1004,11 +1009,7 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
       });
     }
 
-    if (
-      !company.student.advisorId ||
-      !advisorStaffId ||
-      company.student.advisorId !== advisorStaffId
-    ) {
+    if (!isAdvisorOf(company.student, advisorStaffId)) {
       return res.status(403).json({
         success: false,
         message: "ไม่มีสิทธิ์ประเมิน Checklist (สิทธิ์นี้เป็นของอาจารย์ที่ปรึกษาที่ดูแลนิสิตคนนี้เท่านั้น)",
@@ -1018,6 +1019,18 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
     // ออกหนังสือขอความอนุเคราะห์แล้ว → เปลี่ยนผลไม่ได้ (BR-45.1)
     const letterLock = checklistChangeBlockReason(loadSuperAdminState().docWorkflowMap[String(company.studentId)], status);
     if (letterLock) return res.status(400).json({ success: false, message: letterLock });
+
+    // ที่ปรึกษาอีกคนตรวจไว้แล้ว (SCRUM-149): ผลเดียวกัน = ไม่ต้องบันทึกซ้ำ · เปลี่ยนผล = ถามก่อน
+    const other = otherAdvisorReview(
+      { decided: company.checklistStatus !== "PENDING" && Boolean(company.reviewedById), byMe: company.reviewedById === req.session.user!.id, status: company.checklistStatus, note: company.checklistNote },
+      { status, note }
+    );
+    if (other && req.body.confirmChange !== true) {
+      const by = (await reviewerNames([company.reviewedById])).get(company.reviewedById!) || "อาจารย์อีกท่าน";
+      const did = `${by} ${company.checklistStatus === "APPROVED" ? "อนุมัติ" : "ไม่อนุมัติ"} Checklist นี้ไปแล้ว`;
+      if (other === "SAME") return res.json({ success: true, message: `${did} ไม่ต้องตรวจซ้ำ`, company });
+      return res.status(409).json({ success: false, needConfirm: true, message: `${did}\n\nต้องการบันทึกผลของคุณแทนหรือไม่?` });
+    }
 
     const updated = await prisma.company.update({
       where: { id: companyId },
@@ -1065,7 +1078,7 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
 
     const company = await prisma.company.findUnique({
       where: { id: companyId },
-      include: { student: true },
+      include: { student: { include: { advisors: ADVISOR_LINKS } } },
     });
     if (!company) {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัท" });
@@ -1074,8 +1087,7 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
     const activeRole = req.session.user?.activeRole || req.session.user?.role;
     if (
       activeRole !== "ADVISOR" ||
-      !company.student.advisorId ||
-      company.student.advisorId !== advisorStaffId
+      !isAdvisorOf(company.student, advisorStaffId)
     ) {
       return res.status(403).json({
         success: false,
@@ -1141,7 +1153,7 @@ router.get("/up23-checks", async (req: Request, res: Response) => {
     }
     const state = loadSuperAdminState();
     const students = await prisma.student.findMany({
-      where: { advisorId: req.staff!.id, isDropped: false },
+      where: { ...advisedBy(req.staff!.id), isDropped: false },
       select: {
         id: true,
         studentCode: true,
@@ -1178,14 +1190,14 @@ async function loadOwnAdviseeUp23(req: Request, res: Response) {
   const student = Number.isInteger(studentId)
     ? await prisma.student.findUnique({
         where: { id: studentId },
-        select: { id: true, nameTh: true, semester: true, academicYear: true, advisorId: true, _count: { select: { companies: true } } },
+        select: { id: true, nameTh: true, semester: true, academicYear: true, advisorId: true, advisors: ADVISOR_LINKS, _count: { select: { companies: true } } },
       })
     : null;
   if (!student) {
     res.status(404).json({ success: false, message: "ไม่พบนิสิต" });
     return null;
   }
-  if (!isAdvisorActiveRole(req) || !student.advisorId || student.advisorId !== req.staff!.id) {
+  if (!isAdvisorActiveRole(req) || !isAdvisorOf(student, req.staff!.id)) {
     res.status(403).json({ success: false, message: "เฉพาะอาจารย์ที่ปรึกษาที่ดูแลนิสิตคนนี้เท่านั้นที่พิจารณา UP23 ได้" });
     return null;
   }
@@ -1286,7 +1298,7 @@ const COMPANY_REVIEW_FORBIDDEN = "เฉพาะอาจารย์ที่�
 
 async function loadOwnCompanyReview(advisorStaffId: number, state: SuperAdminState) {
   const students = await prisma.student.findMany({
-    where: { advisorId: advisorStaffId, isDropped: false },
+    where: { ...advisedBy(advisorStaffId), isDropped: false },
     select: {
       id: true,
       studentCode: true,
@@ -1636,7 +1648,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
     const now = new Date();
     const state = loadSuperAdminState();
     const students = await prisma.student.findMany({
-      where: { advisorId: advisorStaffId, isDropped: false },
+      where: { ...advisedBy(advisorStaffId), isDropped: false },
       select: {
         id: true,
         studentCode: true,
@@ -1648,11 +1660,12 @@ router.get("/review-queues", async (req: Request, res: Response) => {
           take: 5,
           select: { id: true, authorUserId: true, authorName: true, authorRole: true, message: true, createdAt: true, cvUploadedAt: true },
         },
-        companies: { select: { id: true, name: true, programType: true, checklistStatus: true, checklistNote: true, reviewedAt: true, createdAt: true } },
+        companies: { select: { id: true, name: true, programType: true, checklistStatus: true, checklistNote: true, reviewedById: true, reviewedAt: true, createdAt: true } },
       },
       orderBy: { studentCode: "asc" },
     });
 
+    const reviewers = await reviewerNames(students.flatMap((s) => s.companies.map((c) => c.reviewedById)));
     const cv: any[] = [];
     const acceptance: any[] = [];
     const checklist: any[] = [];
@@ -1721,7 +1734,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
           uploadedAt: null,
           status: "REJECTED",
           reviewedAtIso: a.archivedAt,
-          reviewedBy: "",
+          reviewedBy: a.reviewedBy || "",
           note: a.note || "",
           canChange: false,
         });
@@ -1746,6 +1759,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
             note: c.checklistNote || "",
             submittedAt: c.createdAt,
             reviewedAt: c.reviewedAt,
+            reviewedBy: (c.reviewedById && reviewers.get(c.reviewedById)) || "",
           })),
         });
       }
@@ -1772,7 +1786,7 @@ router.get("/export", async (req: Request, res: Response) => {
     const advisorStaffId = req.staff!.id;
 
     const students = await prisma.student.findMany({
-      where: { advisorId: advisorStaffId },
+      where: advisedBy(advisorStaffId),
       include: {
         user: true,
         cv: true,
@@ -1783,7 +1797,7 @@ router.get("/export", async (req: Request, res: Response) => {
           },
         },
         placement: true,
-        advisor: true,
+        advisors: ADVISOR_LINKS,
         coopApplications: { select: { status: true, docStep: true } },
       },
       orderBy: { studentCode: "asc" },
@@ -1843,7 +1857,7 @@ router.get("/export", async (req: Request, res: Response) => {
         studentCode: s.studentCode,
         nameTh: s.nameTh,
         phone: s.phone || "",
-        advisorName: s.advisor ? s.advisor.name : (req.staff?.name || ""),
+        advisorName: advisorNames(s, req.staff?.name || ""),
         trainingProgress,
         cvStatus,
         checklistStatus,
@@ -1998,14 +2012,14 @@ router.put("/students/:studentId/placement-status", async (req: Request, res: Re
 
     const student = await prisma.student.findUnique({
       where: { id: studentId },
-      include: { companies: true },
+      include: { companies: true, advisors: ADVISOR_LINKS },
     });
 
     if (!student) {
       return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     }
 
-    if (student.advisorId !== advisorStaffId && req.session.user!.role !== "ADMIN") {
+    if (!isAdvisorOf(student, advisorStaffId) && req.session.user!.role !== "ADMIN") {
       return res.status(403).json({
         success: false,
         message: "ไม่มีสิทธิ์อนุมัติที่ฝึกงาน (สิทธิ์นี้เป็นของอาจารย์ที่ปรึกษาที่ดูแลนิสิตคนนี้เท่านั้น)",
@@ -2061,7 +2075,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
     const { studentId, status, note } = req.body;
     const student = await prisma.student.findUnique({
       where: { id: Number(studentId) },
-      include: { companies: true, placement: true, advisor: true },
+      include: { companies: true, placement: true, advisors: ADVISOR_LINKS },
     });
     if (!student) {
       return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
@@ -2075,7 +2089,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
       });
     }
 
-    if (student.advisorId !== advisorStaffId && student.supervisorId !== advisorStaffId) {
+    if (!isAdvisorOf(student, advisorStaffId) && student.supervisorId !== advisorStaffId) {
       return res.status(403).json({
         success: false,
         message: "คุณไม่มีสิทธิ์ตรวจแบบตอบรับของนิสิตท่านนี้ (สิทธิ์นี้เป็นของอาจารย์ที่ปรึกษาของนิสิต)",
@@ -2091,6 +2105,13 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
     // อาจารย์ประจำวิชาบันทึกผลให้แล้ว → ที่ปรึกษาไม่ต้องตรวจซ้ำ (SCRUM-194)
     if (pendingCourseAcceptance(wf)) {
       return res.status(400).json({ success: false, message: "อาจารย์ประจำวิชาบันทึกผลจากบริษัทแล้ว ไม่ต้องตรวจซ้ำ — รอเจ้าหน้าที่ยืนยัน" });
+    }
+    // ที่ปรึกษาอีกคนอนุมัติไว้แล้ว (SCRUM-149): อนุมัติซ้ำไม่ต้อง · เปลี่ยนผล = ถามก่อน
+    const reviewedBy = wf.companyResponseStatus === "ADVISOR_APPROVED" ? wf.advisorAcceptanceReviewedBy || "" : "";
+    const other = otherAdvisorReview({ decided: Boolean(reviewedBy), byMe: reviewedBy === (req.staff?.name || req.session.user?.username), status: "APPROVED" }, { status });
+    if (other === "SAME") return res.json({ success: true, message: `${reviewedBy} อนุมัติแบบตอบรับนี้ไปแล้ว ไม่ต้องตรวจซ้ำ` });
+    if (other === "CHANGE" && req.body.confirmChange !== true) {
+      return res.status(409).json({ success: false, needConfirm: true, message: `${reviewedBy} อนุมัติแบบตอบรับนี้ไปแล้ว\n\nต้องการบันทึกผลของคุณแทนหรือไม่?` });
     }
     // เปลี่ยนผลได้จนกว่าเจ้าหน้าที่จะยืนยัน (CR-044 · src/utils/reviewQueue.ts)
     const reviewBlock = acceptanceReviewBlockReason(wf.companyResponseStatus, status === "APPROVED" ? "APPROVED" : "REJECTED");
@@ -2170,6 +2191,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
         phone: student.placement?.companyPhone1 || "-",
         email: student.placement?.companyEmail || "-",
         reason: "ADVISOR_REJECTED",
+        reviewedBy: req.staff?.name || req.session.user?.username || "",
         note: note || "อาจารย์ที่ปรึกษาไม่อนุมัติแบบตอบรับ / สถานประกอบการปฏิเสธ (ปลดล็อกให้ยื่นบริษัทใหม่)",
         fileName: wf.companyResponseFileName || "",
         fileUrl: wf.companyResponseFileUrl || "",

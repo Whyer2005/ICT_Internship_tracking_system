@@ -1014,6 +1014,8 @@ const PAGE_STYLES: string[] = [`
   #admin-dashboard #workspace-unlock .cw-dl-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 4px 6px; font-size: 12px; font-weight: 600; color: #334155; }
   #admin-dashboard #workspace-unlock .cw-dl-step { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #FFFFFF; background: #6366F1; }
   #admin-dashboard #workspace-unlock .cw-dl-row .input-field { grid-column: 2; }
+  #admin-dashboard #workspace-unlock .cw-dl-group { font-size: 12.5px; font-weight: 800; color: #1E1B4B; }
+  #admin-dashboard #workspace-unlock .cw-dl-row + .cw-dl-group { margin-top: 4px; padding-top: 8px; border-top: 1px solid #DBE1F5; }
   #admin-dashboard #workspace-unlock .cw-dl-note { font-size: 12px; line-height: 1.5; color: #475569; }
   #admin-dashboard #workspace-unlock .cw-dl-note a { color: #3730A3; font-weight: 700; }
   /* ปิดรับชั่วโมงอบรม (SCRUM-167) — แถวเดียวที่ล็อกจริง: วงกลมแดง + กุญแจ */
@@ -1298,6 +1300,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/staff_fill.js",
   "../components/course_acceptance.js",
   "../components/letter_rounds.js",
+  "../components/advisor_assign.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
@@ -3302,23 +3305,6 @@ ${ICT_MAJORS.map((m) => `            <label style="display:flex; align-items:cen
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button class="btn btn-outline btn-sm" onclick="closeSetStatusModal()">ยกเลิก</button>
           <button class="btn btn-primary btn-sm" onclick="submitBatchStatus()">ยืนยัน</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Modal: ตั้งอาจารย์ที่ปรึกษา -->
-    <div id="advisor-modal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:1000; justify-content:center; align-items:center; backdrop-filter:blur(4px);">
-      <div style="background:white; border-radius:20px; padding:24px 28px; width:440px; max-width:92%; box-shadow:0 20px 50px rgba(15,23,42,0.25);">
-        <h3 style="font-size:17px; font-weight:700; margin-bottom:16px; color:#1E293B;">กำหนดอาจารย์ที่ปรึกษา (Advisor)</h3>
-        <div style="margin-bottom:16px;">
-          <label style="font-size:13px; font-weight:600; color:#475569;">เลือกอาจารย์ที่ปรึกษา</label>
-          <select id="advisor-select" class="input-field" style="margin-top:4px;">
-            <option value="">กำลังโหลด...</option>
-          </select>
-        </div>
-        <div style="display:flex; justify-content:flex-end; gap:8px;">
-          <button class="btn btn-outline btn-sm" onclick="closeSetAdvisorModal()">ยกเลิก</button>
-          <button class="btn btn-primary btn-sm" onclick="submitBatchAdvisor()">ยืนยัน</button>
         </div>
       </div>
     </div>

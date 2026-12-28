@@ -959,71 +959,17 @@ window.submitBatchStatus = async function() {
 // ==========================================
 // Modal: ตั้งอาจารย์ที่ปรึกษา
 // ==========================================
-window.openSetAdvisorModal = async function() {
+window.openSetAdvisorModal = function() {
   if (selectedStudentIds.size === 0) {
     alert('กรุณาเลือก checkbox นิสิตอย่างน้อย 1 คน');
     return;
   }
-
-  // โหลดรายชื่ออาจารย์ (สัมพันธ์กับสาขาที่เลือก)
-  try {
-    const majorFilter = document.getElementById('major-filter') as HTMLSelectElement | null;
-    const selectedMajor = majorFilter ? majorFilter.value : 'ALL';
-    const advisorUrl = selectedMajor && selectedMajor !== 'ALL'
-      ? `/api/admin/advisors?major=${encodeURIComponent(selectedMajor)}`
-      : '/api/admin/advisors';
-    const res = await fetch(advisorUrl);
-    const data = await res.json();
-    const select = document.getElementById('advisor-select') as HTMLSelectElement | null;
-    if (select && data.success && Array.isArray(data.advisors)) {
-      select.innerHTML = '<option value="">-- เลือกอาจารย์ที่ปรึกษา --</option>';
-      data.advisors.forEach(a => {
-        select.innerHTML += `<option value="${a.id}">${a.name} (ดูแล ${a.studentCount} คน)</option>`;
-      });
-    }
-  } catch (err) {
-    console.error(err);
-  }
-
-  const modal = document.getElementById('advisor-modal');
-  if (modal) modal.style.display = 'flex';
-};
-
-window.closeSetAdvisorModal = function() {
-  const modal = document.getElementById('advisor-modal');
-  if (modal) modal.style.display = 'none';
-};
-
-window.submitBatchAdvisor = async function() {
-  const advisorId = document.getElementById('advisor-select').value;
-  if (!advisorId) {
-    alert('กรุณาเลือกอาจารย์ที่ปรึกษา');
-    return;
-  }
-
-  try {
-    const res = await fetch('/api/admin/students/batch-advisor', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        studentIds: Array.from(selectedStudentIds),
-        advisorId: parseInt(advisorId),
-      }),
-    });
-    const data = await res.json();
-    if (data.success) {
-      alert(`✅ ตั้งอาจารย์ที่ปรึกษาสำเร็จ (${data.updatedCount} คน)`);
-      selectedStudentIds.clear();
-      closeSetAdvisorModal();
-      loadDashboardSummary();
-      loadStudents();
-    } else {
-      alert('เกิดข้อผิดพลาด: ' + data.message);
-    }
-  } catch (err) {
-    console.error(err);
-    alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
-  }
+  const major = (document.getElementById('major-filter') as HTMLSelectElement | null)?.value || 'ALL';
+  window.openAdvisorAssign(Array.from(selectedStudentIds), major, () => {
+    selectedStudentIds.clear();
+    loadDashboardSummary();
+    loadStudents();
+  });
 };
 
 // สลับการเปิด/ปิดช่องกรอกหมายเหตุตามเหตุผลที่เลือก
@@ -3431,7 +3377,9 @@ function renderCohortMajorWindows(cohort: any, m: any, readOnly: boolean) {
               <span class="material-icons cw-deadlines-caret" aria-hidden="true">expand_more</span>
             </summary>
             <div class="cw-dl-body">
+              <div class="cw-dl-group">ชั่วโมงอบรม</div>
               ${lockRow('training', 'ยื่นชั่วโมงอบรม', w.trainingDeadline, 'เลยวันนี้นิสิตยื่นหรือแก้ชั่วโมงเองไม่ได้ เจ้าหน้าที่และอาจารย์ยังเพิ่มให้ได้')}
+              <div class="cw-dl-group">เอกสารจากบริษัท</div>
               ${lockRow('acceptance', 'ส่งแบบตอบรับจากบริษัท', w.acceptanceDeadline, 'เลยวันนี้นิสิตส่งแบบตอบรับเองไม่ได้ เจ้าหน้าที่กรอกแทนได้')}
               <div class="cw-dl-note">วันออกหนังสือขอความอนุเคราะห์และหนังสือส่งตัว ตั้งที่ <a href="/admin-dashboard?ws=documents">รอบส่งหนังสือ</a></div>
             </div>

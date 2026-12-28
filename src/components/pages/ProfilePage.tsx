@@ -100,14 +100,7 @@ const PAGE_BODY_HTML = `
               <div><h2>ข้อมูลส่วนบุคคลและการศึกษา</h2><p>รายละเอียดอาจารย์ที่ปรึกษาและช่วงเวลาฝึกงาน</p></div>
             </header>
             <span class="pf-sub-label">อาจารย์ที่ปรึกษา</span>
-            <div class="pf-advisor">
-              <span class="pf-advisor-avatar"><span class="material-icons" aria-hidden="true">person</span></span>
-              <div class="pf-advisor-text">
-                <b id="p-advisor-name">-</b>
-                <small id="p-advisor-dept">-</small>
-              </div>
-              <a class="pf-advisor-btn" id="p-advisor-mail" href="#" hidden><span class="material-icons" aria-hidden="true">mail_outline</span>ติดต่ออาจารย์</a>
-            </div>
+            <div class="pf-advisors" id="p-advisors"></div>
             <div class="pf-period-head">
               <span class="pf-sub-label">ช่วงฝึกงาน</span>
               <span class="pf-tag pf-tag--reg"><span class="material-icons" aria-hidden="true">lock</span>ข้อมูลจาก REG</span>

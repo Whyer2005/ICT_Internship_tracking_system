@@ -512,15 +512,10 @@ window.saveCompanyChecklistReview = async function(companyId) {
   const note = noteEl ? noteEl.value.trim() : '';
 
   try {
-    const res = await fetch(`/api/advisor/companies/${companyId}/checklist-review`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, note }),
-    });
-    const data = await res.json();
+    const data = await window.IctAcceptanceReview.submitChecklist(companyId, status, note);
 
-    if (data.success) {
-      alert('✅ บันทึกผลการตรวจ Checklist เรียบร้อยแล้ว');
+    if (data.ok) {
+      alert('✅ ' + data.message);
       
       // อัปเดตสถานะในแถบเลือกบริษัท (กรณีนิสิตยื่นหลายบริษัท)
       const tabPill = document.getElementById(`adv-ctab-status-${companyId}`);
@@ -547,7 +542,7 @@ window.saveCompanyChecklistReview = async function(companyId) {
         }
       }
     } else {
-      alert('เกิดข้อผิดพลาด: ' + data.message);
+      alert('⚠️ ' + data.message);
     }
   } catch (err) {
     console.error('Error saving checklist review:', err);

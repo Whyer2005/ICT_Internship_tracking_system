@@ -31,6 +31,7 @@ test("Global Dashboard: เส้นทางเป็นของเจ้า�
   stub(prisma.user, "findUnique", async () => ({ role: "STUDENT" }));
   stub(prisma.internshipWindow, "findMany", async () => [window]);
   stub(prisma.internshipWindow, "findUnique", async () => window);
+  stub(prisma.letterRound, "findMany", async () => []);
   stub(prisma.student, "findMany", async () => [student]);
   stub(prisma.student, "findUnique", async () => ({ ...student, companies }));
   for (const [model, key] of [[prisma.curriculumCheck, "findFirst"], [prisma.curriculumCheck, "findMany"], [prisma.curriculumCheck, "findUnique"]] as const)

@@ -1612,8 +1612,8 @@ function renderPlacement(placement, data) {
   // ประวัติสถานะ (API ไม่มี log → สร้างจากวันยื่น / วันตรวจ) ใหม่สุดอยู่บน
   const events = [];
   if (c && c.createdAt) events.push({ tone: 'amber', action: 'ยื่นคำขอ Checklist', by: 'นิสิต', time: c.createdAt });
-  if (c && c.reviewedAt && c.checklistStatus === 'APPROVED') events.push({ tone: 'green', action: 'อาจารย์ที่ปรึกษาอนุมัติ Checklist', by: advisorName, time: c.reviewedAt, note });
-  if (c && c.reviewedAt && c.checklistStatus === 'REJECTED') events.push({ tone: 'red', action: 'อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist', by: advisorName, time: c.reviewedAt, note });
+  if (c && c.reviewedAt && c.checklistStatus === 'APPROVED') events.push({ tone: 'green', action: 'อาจารย์ที่ปรึกษาอนุมัติ Checklist', by: c.reviewedByName || advisorName, time: c.reviewedAt, note });
+  if (c && c.reviewedAt && c.checklistStatus === 'REJECTED') events.push({ tone: 'red', action: 'อาจารย์ที่ปรึกษาไม่อนุมัติ Checklist', by: c.reviewedByName || advisorName, time: c.reviewedAt, note });
   events.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
   const timeline = events.length
     ? `<ol class="ckl-timeline">${events.map((e) => `
@@ -1734,7 +1734,7 @@ function sdCklHistoryCard(data, advisorName) {
     const idParts = String(a.id || '').split('-');
     const companyId = idParts.length >= 3 ? idParts[idParts.length - 1] : '';
     const statusKey = ['COMPANY_REJECTED', 'NO_RESPONSE', 'CANCELLED'].includes(a.reason) ? a.reason : 'REJECTED';
-    const reviewer = statusKey === 'REJECTED' ? advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
+    const reviewer = statusKey === 'REJECTED' ? a.reviewedBy || advisorName : statusKey === 'COMPANY_REJECTED' ? 'สถานประกอบการ' : 'นิสิต';
     const submittedAt = a.createdAt || a.submittedAt || '';
     return {
       key: `a-${a.id}`, name: a.companyName, position: a.position,
@@ -1747,7 +1747,7 @@ function sdCklHistoryCard(data, advisorName) {
   list.slice(0, -1).filter((c) => c.checklistStatus === 'REJECTED').forEach((c) => {
     items.push({
       key: `c-${c.id}`, name: c.name, position: '', requestNo: sdCklRequestNo(c.id, c.createdAt),
-      submittedAt: c.createdAt, statusKey: 'REJECTED', reason: c.checklistNote, reviewer: advisorName, closedAt: c.reviewedAt,
+      submittedAt: c.createdAt, statusKey: 'REJECTED', reason: c.checklistNote, reviewer: c.reviewedByName || advisorName, closedAt: c.reviewedAt,
     });
   });
   items.sort((x, y) => new Date(y.closedAt || 0).getTime() - new Date(x.closedAt || 0).getTime());

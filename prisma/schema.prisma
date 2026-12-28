@@ -69,8 +69,11 @@ model Student {
   otherInfo       String?         // ข้อมูลเพิ่มเติม (ความสามารถพิเศษ โรคประจำตัว ข้อจำกัด ฯลฯ) — หน้า status-all การ์ด "อื่นๆ"
   profileImageUrl String?
 
+  // ที่ปรึกษาจริงอยู่ที่ advisors (SCRUM-149) · advisorId = คนแรกในรายชื่อ ใช้ดูว่า "มีที่ปรึกษาแล้วหรือยัง" เท่านั้น
+  // ห้ามเขียน advisorId ตรง ๆ — ใช้ changeStudentAdvisors ใน src/utils/studentAdvisorsDb.ts
   advisorId       Int?
   advisor         Staff?          @relation("AdvisorToStudents", fields: [advisorId], references: [id])
+  advisors        StudentAdvisor[]
 
   supervisorId    Int?            // อาจารย์นิเทศก์
   supervisor      Staff?          @relation("SupervisorToStudents", fields: [supervisorId], references: [id])
@@ -229,8 +232,22 @@ model Staff {
   isSupervisor       Boolean   @default(false) // อาจารย์นิเทศก์
   isStaff            Boolean   @default(false) // เจ้าหน้าที่คณะ (เช่น พี่จอม) - ถ้าเป็น true จะเป็นเจ้าหน้าที่ฝ่ายฝึกงาน
 
-  studentsAdvised    Student[] @relation("AdvisorToStudents")
+  studentsAdvised    Student[] @relation("AdvisorToStudents") // เฉพาะที่เป็นคนแรก — นับนิสิตในที่ปรึกษาให้ใช้ advisedStudents
+  advisedStudents    StudentAdvisor[]
   studentsSupervised Student[] @relation("SupervisorToStudents")
+}
+
+// อาจารย์ที่ปรึกษาของนิสิต (SCRUM-149 · CR-051 · BR-05.1) — 1 คนมีได้หลายคน สิทธิ์เท่ากัน คนเดียวอนุมัติก็ผ่าน
+model StudentAdvisor {
+  studentId  Int
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  staffId    Int
+  staff      Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  assignedBy String?
+  createdAt  DateTime @default(now())
+
+  @@id([studentId, staffId])
+  @@index([staffId])
 }
 
 // =====================================================================

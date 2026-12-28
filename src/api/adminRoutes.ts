@@ -38,6 +38,9 @@ import { regCompareRouter } from "./regCompareRoutes";
 import { staffFillRouter } from "./staffFillRoutes";
 import { courseAcceptanceRouter } from "./courseAcceptanceRoutes";
 import { letterWaitStart } from "../utils/silentCompany";
+import { advisorAssignRouter } from "./advisorAssignRoutes";
+import { ADVISOR_LINKS, advisorNames, isAdvisorOf } from "../utils/studentAdvisors";
+import { withReviewerName } from "../utils/studentAdvisorsDb";
 import { letterRoundRouter, letterRoundsOverview, loadTermRounds } from "./letterRoundRoutes";
 import { REQUEST_ROUNDS, batchRoundOf, requestRoundOf, resolveSendRound, type TermRounds } from "../utils/letterRounds";
 import { courseAcceptanceBlockReason, courseAcceptanceText } from "../utils/courseAcceptance";
@@ -189,6 +192,8 @@ router.use("/super-admin/on-behalf/:studentId", staffFillRouter);
 router.use("/course-acceptance", courseAcceptanceRouter);
 // กำหนดรอบส่งหนังสือต่อเทอม (SCRUM-140)
 router.use("/super-admin/letter-rounds", letterRoundRouter);
+// ตั้งอาจารย์ที่ปรึกษา หลายคนต่อนิสิต (SCRUM-149)
+router.use("/advisor-assignments", advisorAssignRouter);
 
 const STATUS_LABELS: Record<string, Record<string, string>> = {
   readiness: {
@@ -467,7 +472,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         trainingRecords: true,
         companies: { include: { submission: true } },
         placement: true,
-        advisor: { include: { user: true } },
+        advisors: ADVISOR_LINKS,
       },
     });
 
@@ -509,11 +514,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       },
       include: {
         user: true,
-        studentsAdvised: {
-          include: {
-            companies: true,
-          },
-        },
+        advisedStudents: { select: { student: { include: { companies: true } } } },
       },
     });
 
@@ -597,7 +598,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
 
     const getAdvisorDepartment = (adv: any): string | null => {
       if (adv.department && adv.department.trim()) return adv.department.trim();
-      const sWithMajor = adv.studentsAdvised.find((s: any) => s.major || s.curriculum);
+      const sWithMajor = adv.advisedStudents.map((x: any) => x.student).find((s: any) => s.major || s.curriculum);
       if (sWithMajor) return sWithMajor.major || sWithMajor.curriculum || null;
       return null;
     };
@@ -608,7 +609,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
         const advisorDept = getAdvisorDepartment(adv);
         const belongsToDept = targetMajor ? matchesTarget(advisorDept) : true;
 
-        let relevantAdvised = adv.studentsAdvised.filter((stu: any) => !stu.isDropped);
+        let relevantAdvised = adv.advisedStudents.map((x) => x.student).filter((stu: any) => !stu.isDropped);
         if (targetMajor) {
           relevantAdvised = relevantAdvised.filter(
             (s: any) => matchesTarget(s.major) || matchesTarget(s.curriculum)
@@ -699,7 +700,7 @@ router.get("/students", async (req: Request, res: Response) => {
         trainingRecords: true,
         companies: { include: { submission: true } },
         placement: true,
-        advisor: { include: { user: true } },
+        advisors: ADVISOR_LINKS,
         supervisor: { include: { user: true } },
         coopApplications: { select: { status: true, docStep: true, windowId: true, createdAt: true } },
         curriculumChecks: { select: { round: true, hasFailed: true, failedCourses: true, allowedAt: true } }, // UP23 (SCRUM-159/160)
@@ -746,7 +747,7 @@ router.get("/students", async (req: Request, res: Response) => {
         year: s.year,
         semester: s.semester || "2",
         academicYear: s.academicYear,
-        advisorName: s.advisor ? s.advisor.name : null,
+        advisorName: advisorNames(s) || null,
         advisorId: s.advisorId,
         supervisorName: s.supervisor ? s.supervisor.name : null,
         supervisorId: s.supervisorId,
@@ -1087,7 +1088,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
           },
         },
         placement: true,
-        advisor: { include: { user: true } },
+        advisors: ADVISOR_LINKS,
         supervisor: { include: { user: true } },
         coopApplications: true,
         cvComments: { orderBy: { createdAt: "desc" } },
@@ -1156,7 +1157,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
         profileImageUrl: student.profileImageUrl,
         stage: student.stage,
         email: student.user.email,
-        advisorName: student.advisor ? student.advisor.name : null,
+        advisorName: advisorNames(student) || null,
         advisorId: student.advisorId,
         supervisorName: student.supervisor ? student.supervisor.name : null,
         supervisorId: student.supervisorId,
@@ -1197,7 +1198,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       canCommentCv: Boolean(cvCommentRoleFor(req, student)),
       trainings: student.trainingRecords,
       trainingSummary: { totalSoft, totalHard, totalFacultyHard, approvedSoft, approvedHard, approvedFacultyHard },
-      companies: withInterview(student.companies, state.docWorkflowMap[String(student.id)]), // + interview (SCRUM-195)
+      companies: withInterview(await withReviewerName(student.companies), state.docWorkflowMap[String(student.id)]), // + interview (SCRUM-195)
       placement: student.placement
         ? {
             ...student.placement,
@@ -1235,8 +1236,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
         // อนุญาต / เปิดให้แก้ UP23 ได้เฉพาะอาจารย์ที่ปรึกษาของนิสิตคนนี้ (advisorRoutes /students/:id/curriculum-check/*)
         canManage:
           (req.session.user?.activeRole || req.session.user?.role) === "ADVISOR" &&
-          Boolean(student.advisorId) &&
-          student.advisorId === req.staff?.id,
+          isAdvisorOf(student, req.staff?.id),
         hasAdvisor: Boolean(student.advisorId),
       },
       // ประวัติการแก้ข้อมูลที่ล็อกตาม REG (SCRUM-166) — เก่า → ใหม่ · ใหม่สุดอยู่ท้าย
@@ -1257,9 +1257,9 @@ router.put("/students/:studentId/cv-status", (_req: Request, res: Response) => {
 });
 
 /** บทบาทที่ใช้คอมเมนต์ CV ของนิสิตคนนี้ (null = ไม่มีสิทธิ์) */
-function cvCommentRoleFor(req: Request, student: { advisorId: number | null }) {
+function cvCommentRoleFor(req: Request, student: { advisors: Array<{ staffId: number }> }) {
   return cvCommentRole({
-    isAdvisorOfStudent: Boolean(req.staff && student.advisorId === req.staff.id),
+    isAdvisorOfStudent: isAdvisorOf(student, req.staff?.id),
     isCourseAdmin: Boolean(req.staff?.isCourseAdmin || req.session.user?.role === "ADMIN"),
   });
 }
@@ -1270,7 +1270,7 @@ router.post("/students/:studentId/cv-comments", async (req: Request, res: Respon
     const studentId = parseInt(String(req.params.studentId), 10);
     const student = await prisma.student.findUnique({
       where: { id: studentId },
-      select: { id: true, advisorId: true, cv: { select: { fileUrl: true, fileName: true, uploadedAt: true } } },
+      select: { id: true, advisors: ADVISOR_LINKS, cv: { select: { fileUrl: true, fileName: true, uploadedAt: true } } },
     });
     if (!student) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     const role = cvCommentRoleFor(req, student);
@@ -1528,7 +1528,7 @@ router.put("/students/:studentId/placement-status", async (req: Request, res: Re
 
     const student = await prisma.student.findUnique({
       where: { id: studentId },
-      include: { companies: true },
+      include: { companies: true, advisors: ADVISOR_LINKS },
     });
 
     if (!student) {
@@ -1538,7 +1538,7 @@ router.put("/students/:studentId/placement-status", async (req: Request, res: Re
     if (
       req.session.user!.role !== "ADMIN" &&
       req.staff &&
-      student.advisorId !== req.staff.id
+      !isAdvisorOf(student, req.staff.id)
     ) {
       return res.status(403).json({
         success: false,
@@ -1708,56 +1708,6 @@ router.put("/students/batch-status", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("PUT /api/admin/students/batch-status error:", err);
     res.status(500).json({ success: false, message: "ตั้งสถานะไม่สำเร็จ" });
-  }
-});
-
-// ==========================================
-// 8. Batch ตั้งอาจารย์ที่ปรึกษาให้นิสิตหลายคน
-// ==========================================
-router.put("/students/batch-advisor", async (req: Request, res: Response) => {
-  const isPureStaff = Boolean(
-    (req.staff?.isStaff || req.session.user!.role === "STAFF") &&
-      !req.staff?.isCourseAdmin &&
-      req.session.user!.role !== "ADMIN"
-  );
-  if (isPureStaff) {
-    return res.status(403).json({ success: false, message: "เจ้าหน้าที่ไม่มีสิทธิ์ตั้งอาจารย์ที่ปรึกษา" });
-  }
-  try {
-    const { studentIds, advisorId } = req.body;
-
-    if (!studentIds || !studentIds.length || !advisorId) {
-      return res.status(400).json({ success: false, message: "กรุณาเลือกนิสิตและอาจารย์ที่ปรึกษา" });
-    }
-
-    // ตรวจว่า advisor มีอยู่จริง
-    const advisor = await prisma.staff.findUnique({ where: { id: parseInt(advisorId, 10) } });
-    if (!advisor) {
-      return res.status(404).json({ success: false, message: "ไม่พบอาจารย์ที่ปรึกษา" });
-    }
-
-    const result = await prisma.student.updateMany({
-      where: { id: { in: studentIds.map(Number) } },
-      data: { advisorId: parseInt(advisorId, 10) },
-    });
-
-    if (result.count > 0) {
-      await notifyAdvisorStaff(advisor.id, staffAssignedPayload("ADVISOR", advisor.id, result.count));
-      await notifyStudents(studentIds.map(Number), {
-        type: "ADVISOR_ASSIGNED",
-        category: "assignment",
-        title: `อาจารย์ที่ปรึกษาของคุณ: ${advisor.name}`,
-        message: "อาจารย์ที่ปรึกษาจะเป็นผู้ตรวจ Checklist และแบบตอบรับจากบริษัท",
-        link: "/profile",
-        entityType: "Staff",
-        entityId: advisor.id,
-      });
-    }
-
-    res.json({ success: true, updatedCount: result.count });
-  } catch (err) {
-    console.error("PUT /api/admin/students/batch-advisor error:", err);
-    res.status(500).json({ success: false, message: "ตั้งอาจารย์ที่ปรึกษาไม่สำเร็จ" });
   }
 });
 
@@ -2141,14 +2091,7 @@ router.get("/advisors", async (req: Request, res: Response) => {
       },
       include: {
         user: true,
-        studentsAdvised: {
-          select: {
-            id: true,
-            major: true,
-            curriculum: true,
-            isDropped: true,
-          },
-        },
+        advisedStudents: { select: { student: { select: { id: true, major: true, curriculum: true, isDropped: true } } } },
       },
       orderBy: { name: "asc" },
     });
@@ -2171,7 +2114,7 @@ router.get("/advisors", async (req: Request, res: Response) => {
 
       resultAdvisors = advisors
         .map((a) => {
-          const advisedInMajor = a.studentsAdvised.filter(
+          const advisedInMajor = a.advisedStudents.map((x) => x.student).filter(
             (s) => !s.isDropped && (matchesTarget(s.major) || matchesTarget(s.curriculum))
           );
           const belongsToDept = matchesTarget(a.department);
@@ -2197,7 +2140,7 @@ router.get("/advisors", async (req: Request, res: Response) => {
         name: a.name,
         email: a.user.email,
         department: a.department,
-        studentCount: a.studentsAdvised.filter((s) => !s.isDropped).length,
+        studentCount: a.advisedStudents.filter((x) => !x.student.isDropped).length,
       }));
     }
 
@@ -2246,7 +2189,7 @@ router.get("/staff", async (_req: Request, res: Response) => {
     const allStaff = await prisma.staff.findMany({
       include: {
         user: true,
-        studentsAdvised: true,
+        _count: { select: { advisedStudents: true } },
         studentsSupervised: true,
       },
       orderBy: { id: "asc" },
@@ -2265,7 +2208,7 @@ router.get("/staff", async (_req: Request, res: Response) => {
         isAdvisor: s.isAdvisor,
         isSupervisor: s.isSupervisor,
         isStaff: s.isStaff,
-        advisedCount: s.studentsAdvised.length,
+        advisedCount: s._count.advisedStudents,
         supervisedCount: s.studentsSupervised.length,
       })),
     });
@@ -2351,7 +2294,7 @@ router.get("/export", async (req: Request, res: Response) => {
           },
         },
         placement: true,
-        advisor: true,
+        advisors: ADVISOR_LINKS,
         coopApplications: { select: { status: true, docStep: true } },
       },
       orderBy: { studentCode: "asc" },
@@ -2409,7 +2352,7 @@ router.get("/export", async (req: Request, res: Response) => {
         studentCode: s.studentCode,
         nameTh: s.nameTh,
         phone: s.phone || "",
-        advisorName: s.advisor ? s.advisor.name : "",
+        advisorName: advisorNames(s),
         trainingProgress,
         cvStatus,
         checklistStatus,
@@ -2958,7 +2901,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
           orderBy: { updatedAt: "desc" },
         },
         placement: true,
-        advisor: true,
+        advisors: ADVISOR_LINKS,
         supervisor: true,
       },
       orderBy: { studentCode: "asc" },
@@ -3137,7 +3080,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         gpa: s.gpa,
         phone: s.phone || "-",
         email: s.user?.email || "-",
-        advisorName: s.advisor?.name || "ยังไม่ระบุ",
+        advisorName: advisorNames(s, "ยังไม่ระบุ"),
         supervisorName: s.supervisor?.name || "ยังไม่ระบุ",
         softHours: cat.softHours,
         hardHours: cat.hardHours,

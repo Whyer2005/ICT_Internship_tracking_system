@@ -10,6 +10,7 @@ import {
   roundsByTerm,
   spanText,
   studentRoundText,
+  suggestedDispatch,
   toRoundRows,
   validateTermRounds,
   type TermRounds,
@@ -91,6 +92,11 @@ test("ข้อความให้นิสิต", () => {
   assert.equal(studentRoundText(null, "REQUEST", "2027-01-24"), "");
   assert.equal(dispatchDueDate("2027-03-01"), "2027-02-15");
   assert.equal(dispatchDueDate(""), "");
+  // เติมวันส่งตัวให้: 1 สัปดาห์ที่จบก่อนเริ่มฝึก 2 สัปดาห์ · เลยวันนั้นแล้วไม่เติม
+  assert.deepEqual(suggestedDispatch("2027-06-14", "2026-12-28"), { start: "2027-05-25", end: "2027-05-31" });
+  assert.deepEqual(suggestedDispatch("2027-06-14", "2027-05-31"), { start: "2027-05-25", end: "2027-05-31" });
+  assert.equal(suggestedDispatch("2027-06-14", "2027-06-01"), null);
+  assert.equal(suggestedDispatch("", "2026-12-28"), null);
   assert.equal(nextInternStart(["2026-11-02", "2027-04-01", ""], "2026-12-28"), "2027-04-01");
   assert.equal(nextInternStart(["2026-11-02", "2026-11-09"], "2026-12-28"), "2026-11-09");
   assert.equal(nextInternStart([], "2026-12-28"), "");

@@ -5,7 +5,7 @@
 import express, { Request, Response } from "express";
 import prisma from "../db";
 import { requireStaffOnly } from "../auth/requireStaffOnly";
-import { dispatchDueDate, emptyTermRounds, nextInternStart, roundsByTerm, toRoundRows, validateTermRounds, type TermRounds } from "../utils/letterRounds";
+import { dispatchDueDate, emptyTermRounds, nextInternStart, roundsByTerm, suggestedDispatch, toRoundRows, validateTermRounds, type RoundSpan, type TermRounds } from "../utils/letterRounds";
 import { termSortKey, todayYmdBangkok, ymd } from "../utils/internshipWindowRules";
 
 /** รอบของเทอมที่ระบุ (ใช้ตอนออกหนังสือ — โหลดไม่ได้ต้อง error ไม่ใช่เดาว่าไม่มีรอบ) */
@@ -18,6 +18,8 @@ export interface OverviewTerm extends TermRounds {
   internStart: string;
   /** หนังสือส่งตัวควรออกภายในวันนี้ (ก่อนเริ่มฝึก 2 สัปดาห์) */
   dispatchDue: string;
+  /** ช่วงที่เติมให้ในฟอร์มเมื่อยังไม่เคยตั้ง — ยังไม่มีผลจนกว่าเจ้าหน้าที่กดบันทึก */
+  dispatchSuggest: RoundSpan | null;
 }
 
 /** ข้อมูลรอบทุกเทอมสำหรับหน้าเจ้าหน้าที่ — โหลดไม่ได้ = ไม่มีรอบ หน้าต้องเปิดได้ */
@@ -37,7 +39,7 @@ export async function letterRoundsOverview(): Promise<{ today: string; map: Map<
     const terms = [...starts]
       .map(([term, list]): [string, string] => [term, nextInternStart(list, today)])
       .sort(([a], [b]) => termSortKey(a) - termSortKey(b))
-      .map(([term, internStart]) => ({ ...(map.get(term) || emptyTermRounds(term)), internStart, dispatchDue: dispatchDueDate(internStart) }));
+      .map(([term, internStart]) => ({ ...(map.get(term) || emptyTermRounds(term)), internStart, dispatchDue: dispatchDueDate(internStart), dispatchSuggest: suggestedDispatch(internStart, today) }));
     // เปิดหน้ามาเห็นเทอมที่ถึงรอบอยู่ก่อน → เทอมที่กำลังจะออกฝึก → เทอมล่าสุด
     const inRound = (t: OverviewTerm) => [...t.request, t.dispatch].some((r) => r && today >= r.start && today <= r.end);
     const next = terms.find(inRound) || terms.find((t) => t.internStart >= today) || terms[terms.length - 1];

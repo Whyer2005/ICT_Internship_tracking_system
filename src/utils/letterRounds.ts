@@ -12,6 +12,8 @@ import { thaiShortDate } from "./trainingDeadline";
 export const REQUEST_ROUNDS = [1, 2] as const;
 /** หนังสือส่งตัวควรออกก่อนวันเริ่มฝึกกี่วัน (24 ธ.ค. 2569) */
 export const DISPATCH_LEAD_DAYS = 14;
+/** ความยาวของช่วงออกหนังสือส่งตัวที่เติมให้ในฟอร์ม (วัน) */
+export const DISPATCH_SPAN_DAYS = 7;
 
 export interface RoundSpan {
   start: string; // YYYY-MM-DD
@@ -105,6 +107,13 @@ export function nextInternStart(starts: string[], today: string): string {
 export function dispatchDueDate(internStart: string): string {
   const d = parseYmd(internStart);
   return d ? ymd(new Date(d.getTime() - DISPATCH_LEAD_DAYS * 864e5)) : "";
+}
+
+/** ช่วงออกหนังสือส่งตัวที่เติมให้ในฟอร์ม (SCRUM-191): 1 สัปดาห์ที่จบก่อนเริ่มฝึก 2 สัปดาห์ · null = ไม่รู้วันเริ่มฝึก หรือเลยวันนั้นแล้ว */
+export function suggestedDispatch(internStart: string, today: string): RoundSpan | null {
+  const end = dispatchDueDate(internStart);
+  if (!end || end < today) return null;
+  return { start: ymd(new Date(parseYmd(end)!.getTime() - (DISPATCH_SPAN_DAYS - 1) * 864e5)), end };
 }
 
 // ---------------------------------------------------------------------
