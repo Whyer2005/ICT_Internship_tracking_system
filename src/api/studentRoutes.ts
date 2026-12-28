@@ -91,7 +91,7 @@ import { priorityFromUrgency, studentEventPayload } from "../utils/notificationR
 import { CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvState, hasCv, isCommentForOlderFile, unseenCommentCount } from "../utils/cvReview";
 import { isFacultyTrainingSource } from "../utils/baseTrainingHours";
 import { isTrainingComplete as isTrainingHoursComplete, sumTrainingHours, trainingShortfallText } from "../utils/trainingHours";
-import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
+import { PROFILE_KEY_FIELD_LABEL, isBlankProfileValue, isProfileKeyEditable, isValidStudentCode, isValidStudentPhone, missingProfileKeyFields, parseStudentYear } from "../utils/profileLock";
 import { NOT_INTERNING_SUBMIT_BLOCK_MESSAGE } from "../utils/notInterning";
 import {
   CHECKLIST_PROGRAM_LABEL,
@@ -469,6 +469,9 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
     const OTHER_INFO_MAX = 2000;
     if (otherInfo && String(otherInfo).trim().length > OTHER_INFO_MAX) {
       return res.status(400).json({ success: false, message: `ข้อมูลเพิ่มเติมยาวเกิน ${OTHER_INFO_MAX} ตัวอักษร` });
+    }
+    if (String(phone ?? "").trim() && !isValidStudentPhone(phone)) {
+      return res.status(400).json({ success: false, message: "เบอร์โทรศัพท์ติดต่อต้องเป็นตัวเลข 10 หลัก" });
     }
     const cleanOtherInfo = (v: unknown) => (v ? String(v).trim() || null : null);
 

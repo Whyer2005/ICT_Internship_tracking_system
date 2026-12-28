@@ -113,7 +113,7 @@ const STUDENT_PROFILE_CONTENT_HTML = `
         </div>
         <div class="student-profile-field">
           <label for="prof-phone">เบอร์โทรศัพท์ติดต่อ <span class="student-profile-required">*</span></label>
-          <input class="input-field" id="prof-phone" type="tel" inputmode="numeric" pattern="[0-9]{9,10}" maxlength="10" title="กรุณากรอกเบอร์โทรศัพท์เป็นตัวเลข 9-10 หลัก" required value="" />
+          <input class="input-field" id="prof-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" title="กรุณากรอกเบอร์โทรศัพท์เป็นตัวเลข 10 หลัก" required value="" />
         </div>
         <div class="student-profile-field">
           <label for="prof-internship-start">วันที่เริ่มฝึกงาน <span class="student-profile-reg-badge" title="เจ้าหน้าที่กำหนดตามรอบออกฝึก">🔒 ตามรอบ</span></label>

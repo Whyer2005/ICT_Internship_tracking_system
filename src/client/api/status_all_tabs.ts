@@ -32,6 +32,7 @@ interface UnlockState {
   isChecklistApproved: boolean;
   hasPendingChecklist: boolean;
   submissionCount: number;
+  submissionLockReason?: string; // "" = เปิดแล้ว (เลือกบริษัทที่ยื่นจริงแล้ว)
   isInterviewPassed: boolean;
   isAcceptanceFinalized?: boolean;
 }
@@ -148,6 +149,8 @@ type UrlMode = "push" | "replace" | null;
         if (!s.isChecklistUnlocked) return { done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [] };
         // เจ้าหน้าที่ยืนยันใบตอบรับแล้ว → ผ่านแล้ว
         if (s.isAcceptanceFinalized) return { done: true, locked: false, badge: "ผ่านแล้ว", tone: "done", reasons: [] };
+        if (!s.ready) return { done: false, locked: false, badge: "…", tone: "muted", reasons: [] };
+        if (s.submissionLockReason) return { done: false, locked: true, badge: "ล็อก", tone: "locked", reasons: [s.submissionLockReason] };
         if (s.isInterviewPassed) return { done: true, locked: false, badge: "ผ่านสัมภาษณ์", tone: "done", reasons: [] };
         return { done: false, locked: false, badge: "ยังไม่ครบ", tone: "todo", reasons: [] };
       }

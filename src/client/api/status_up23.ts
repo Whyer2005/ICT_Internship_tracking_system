@@ -225,8 +225,8 @@
     }
     const confirmNote = notes.map((n) => noteBox("#FFFBEB", "#FDE68A", "#92400E", n)).join("");
     return `<div style="display:flex; gap:10px; flex-wrap:wrap;">
-        ${radioCard("false", "ไม่มีวิชาติด", "ไม่มีวิชาที่ได้ F, I หรือ U · ถ้าได้ W หรือยังไม่ได้ลงทะเบียนวิชาไหน ให้เลือกข้อนี้")}
-        ${radioCard("true", "ติดวิชา", "มีวิชาที่ได้ F, I หรือ U — กรอกรายวิชา")}
+        ${radioCard("false", "ทุกวิชาปกติ", "ไม่มีวิชาที่มีปัญหา")}
+        ${radioCard("true", "มีวิชาที่ต้องแก้หรือตามเกรด", "ไม่ผ่าน (F, U) · ผลยังไม่สมบูรณ์ (I) · เกรดยังไม่ออกหรือผิดพลาด — กรอกรายวิชา")}
       </div>
       ${draftFailed === true ? courseRows() : ""}
       ${draftFailed !== null ? fileArea() : ""}
@@ -244,7 +244,7 @@
       <span class="material-icons" style="color:#1541D2; font-size:20px;">touch_app</span>
       <div style="font-size:13px; color:#1E3A8A; line-height:1.6;">
         กดปุ่ม <b>"ตรวจสอบโครงสร้างหลักสูตร"</b> ด้านบนเพื่อเปิด REG ดูผล UP23 ของคุณก่อน แล้วกลับมาตอบที่นี่
-        <div style="font-size:12px; color:#64748B;">ตัวเลือก "ไม่มีวิชาติด / ติดวิชา" จะขึ้นหลังกดปุ่ม · ต้องกดทุกครั้งก่อนบันทึกหรือแก้ไข</div>
+        <div style="font-size:12px; color:#64748B;">ตัวเลือก "ทุกวิชาปกติ / มีวิชาที่ต้องแก้หรือตามเกรด" จะขึ้นหลังกดปุ่ม · ต้องกดทุกครั้งก่อนบันทึกหรือแก้ไข</div>
       </div>
     </div>`;
   }
@@ -420,7 +420,7 @@
   }
 
   function clientError(): string {
-    if (draftFailed === null) return "กรุณาเลือกผลการตรวจสอบ (ติดวิชา / ไม่ติดวิชา)";
+    if (draftFailed === null) return "กรุณาเลือกผลการตรวจสอบ (ทุกวิชาปกติ / มีวิชาที่ต้องแก้หรือตามเกรด)";
     if (draftFailed) {
       if (!draftCourses.length) return "กรุณากรอกรายวิชาที่ติดอย่างน้อย 1 วิชา";
       for (let i = 0; i < draftCourses.length; i++) {

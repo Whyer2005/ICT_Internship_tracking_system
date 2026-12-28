@@ -7,8 +7,8 @@ let currentTrainingsData = [];
 let currentCompaniesData = [];
 let currentSubmissionsData = [];
 let currentAcceptanceData = null;
-// dropdown การ์ดเอกสารราชการในตาราง "รายการสถานประกอบการที่ยื่นสมัคร" (ค่าเริ่มต้น: ปิด)
-let acceptanceCardExpanded = false;
+// dropdown การ์ดเอกสารราชการในตาราง "รายการสถานประกอบการที่ยื่นสมัคร" — มีเมื่อออกหนังสือขอความอนุเคราะห์แล้ว (ค่าเริ่มต้น: เปิด)
+let acceptanceCardExpanded = true;
 // true เมื่อโหลดข้อมูลรอบแรกครบทุกส่วนแล้ว (ใช้โดย sidebar ใน status_all_tabs.js)
 let statusAllDataReady = false;
 
@@ -77,18 +77,18 @@ function applyProfileKeyEditable(editable, missing) {
     openProfileField(id, 'ข้อมูลสำคัญยังไม่ครบ — กรอก/แก้ไขได้จนกว่าจะครบ');
     const badge = document.querySelector(`label[for="${id}"] .student-profile-reg-badge`) as HTMLElement | null;
     if (badge) {
-      badge.textContent = '✏️ กรอกได้';
+      badge.textContent = 'กรอกได้';
       badge.style.cssText = 'background:#FFFBEB; color:#92400E; border-color:#FDE68A;';
     }
   });
   const tag = document.querySelector('.srs-reg-lock-tag') as HTMLElement | null;
-  if (tag) tag.textContent = '✏️ ข้อมูลสำคัญยังไม่ครบ — กรอกได้';
+  if (tag) tag.textContent = 'ข้อมูลสำคัญยังไม่ครบ — กรอกได้';
   const body = document.getElementById('prof-nameTh')?.closest('.card-body');
   if (body && !document.getElementById('profile-key-hint')) {
     const hint = document.createElement('div');
     hint.id = 'profile-key-hint';
     hint.setAttribute('role', 'note');
-    hint.style.cssText = 'margin-bottom:16px; padding:10px 14px; border:1px solid #FDE68A; background:#FFFBEB; border-radius:10px; color:#92400E; font-size:13.5px; line-height:1.6;';
+    hint.style.cssText = 'margin-bottom:16px; padding:10px 14px; border:1px solid #FDE68A; background:#FFFBEB; border-radius:10px; color:#92400E; font-size:14.5px; line-height:1.6;';
     const list = (missing || []).join(', ');
     hint.textContent = `ข้อมูลสำคัญยังไม่ครบ${list ? ` (${list})` : ''} — กรอก/แก้ไขได้จนกว่าจะครบ หลังบันทึกครบแล้วระบบจะล็อกตามข้อมูล REG`;
     body.prepend(hint);
@@ -109,7 +109,7 @@ function applyProfileEditUnlock(unlocked) {
       el.style.borderColor = '#A78BFA';
       el.title = 'เจ้าหน้าที่เปิดให้แก้ไขได้ 1 ครั้ง';
       if (badge) {
-        badge.textContent = '✏️ แก้ได้ 1 ครั้ง';
+        badge.textContent = 'แก้ได้ 1 ครั้ง';
         badge.style.cssText = 'background:#F5F3FF; color:#6D28D9; border-color:#DDD6FE;';
       }
     } else {
@@ -138,7 +138,7 @@ function applyProfileEditUnlock(unlocked) {
     banner = document.createElement('div');
     banner.id = 'profile-edit-unlock-banner';
     banner.setAttribute('role', 'status');
-    banner.style.cssText = 'display:flex; gap:10px; align-items:flex-start; margin-bottom:14px; padding:12px 16px; border-radius:12px; background:#F5F3FF; border:1px solid #DDD6FE; color:#4C1D95; font-size:13.5px; line-height:1.6;';
+    banner.style.cssText = 'display:flex; gap:10px; align-items:flex-start; margin-bottom:14px; padding:12px 16px; border-radius:12px; background:#F5F3FF; border:1px solid #DDD6FE; color:#4C1D95; font-size:14.5px; line-height:1.6;';
     banner.innerHTML = `<span class="material-icons" style="color:#7C3AED;" aria-hidden="true">edit_note</span>
       <div><b>เจ้าหน้าที่เปิดให้แก้ไขข้อมูลส่วนตัว</b><br>แก้ "ชื่อ-สกุล (ไทย/อังกฤษ)" และ "GPAX" ให้ถูกต้อง แล้วกดบันทึก — <b>บันทึกได้ 1 ครั้ง</b> หลังบันทึกระบบจะล็อกกลับ ถ้าต้องแก้อีกให้แจ้งเจ้าหน้าที่</div>`;
     card.parentNode.insertBefore(banner, card);
@@ -299,7 +299,7 @@ const internshipEmailInput = document.getElementById('prof-lineId');
 
 if (profilePhoneInput) {
   profilePhoneInput.addEventListener('input', () => {
-    profilePhoneInput.value = profilePhoneInput.value.replace(/[^0-9]/g, '');
+    profilePhoneInput.value = profilePhoneInput.value.replace(/[^0-9]/g, '').slice(0, 10); // ลบขีด/เว้นวรรคก่อนจำกัด 10 หลัก
   });
 }
 
@@ -404,7 +404,7 @@ function applyTrainingDeadline(info) {
     icon = 'event';
     text = `ยื่นชั่วโมงอบรมได้ถึง <b>${dateText}</b> (อีก ${left} วัน)`;
   }
-  banner.setAttribute('style', `display:flex; align-items:center; gap:8px; margin-bottom:12px; padding:9px 14px; border-radius:10px; font-size:13px; background:${tone[0]}; border:1px solid ${tone[1]}; color:${tone[2]};`);
+  banner.setAttribute('style', `display:flex; align-items:center; gap:8px; margin-bottom:12px; padding:9px 14px; border-radius:10px; font-size:14.5px; background:${tone[0]}; border:1px solid ${tone[1]}; color:${tone[2]};`);
   banner.innerHTML = `<span class="material-icons" style="font-size:19px;">${icon}</span><span>${text}</span>`;
 }
 function applyInternshipLock(lock) {
@@ -857,7 +857,7 @@ async function renderPdfPagesAsImages(data: Uint8Array, width: number): Promise<
       wrap.appendChild(canvas);
     }
     if (pdf.numPages > pages) {
-      wrap.insertAdjacentHTML('beforeend', `<div style="padding:6px 10px; font-size:12px; color:#64748B; text-align:center;">แสดง ${pages} จาก ${pdf.numPages} หน้า</div>`);
+      wrap.insertAdjacentHTML('beforeend', `<div style="padding:6px 10px; font-size:14px; color:#64748B; text-align:center;">แสดง ${pages} จาก ${pdf.numPages} หน้า</div>`);
     }
     pdf.destroy();
     return wrap;
@@ -913,7 +913,7 @@ function renderTrainingFilePreview(file, editing) {
     } else {
       // PDF: วาดเป็นรูปเต็ม ๆ (เลื่อนดูได้) — วาดไม่ได้ (เช่น ออฟไลน์) ใช้ตัวดู PDF ของ browser แบบซ่อนแถบเครื่องมือ
       box.innerHTML = `<div class="trn-pdf-pages" style="max-height:420px; overflow-y:auto; background:#ffffff;">
-        <div style="padding:24px 12px; text-align:center; font-size:12.5px; color:#64748B;">กำลังแสดงตัวอย่าง PDF…</div>
+        <div style="padding:24px 12px; text-align:center; font-size:14px; color:#64748B;">กำลังแสดงตัวอย่าง PDF…</div>
       </div>`;
       const pagesEl = box.querySelector('.trn-pdf-pages') as HTMLElement | null;
       const pdfUrl = trainingPreviewUrl;
@@ -1221,10 +1221,10 @@ function renderCvDetails(cv, fileUrl, rawFileName, status, note) {
       if (box) {
         box.innerHTML = comments.map((c, i) => `
           <div style="padding:${i ? '8px' : '0'} 0 0; margin-top:${i ? '8px' : '0'}; border-top:${i ? '1px solid #E2E8F0' : 'none'};">
-            <div style="font-size:12px; color:#64748B; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <div style="font-size:14px; color:#64748B; display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <strong style="color:#334155;">${escapeCvText(c.authorName)}</strong> (${escapeCvText(c.authorRoleLabel)}) · ${escapeCvText(formatThaiDateTime(c.createdAt))}
-              ${i < unseen ? '<span style="background:#4338CA; color:#fff; border-radius:999px; padding:0 7px; font-size:10.5px; font-weight:700;">ใหม่</span>' : ''}
-              ${c.forOlderFile ? `<span style="background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; border-radius:999px; padding:0 7px; font-size:10.5px;" title="${escapeCvText(c.cvFileName || '')}">เขียนถึงไฟล์ก่อนหน้า</span>` : ''}
+              ${i < unseen ? '<span style="background:#4338CA; color:#fff; border-radius:999px; padding:0 7px; font-size:13px; font-weight:600;">ใหม่</span>' : ''}
+              ${c.forOlderFile ? `<span style="background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; border-radius:999px; padding:0 7px; font-size:13px;" title="${escapeCvText(c.cvFileName || '')}">เขียนถึงไฟล์ก่อนหน้า</span>` : ''}
             </div>
             <div style="white-space:pre-wrap; color:#1E293B;">${escapeCvText(c.message)}</div>
           </div>`).join('');
@@ -1655,12 +1655,12 @@ function renderChecklistCurrentCard() {
       <div class="ckl-collapse-body"${cklTimelineExpanded ? '' : ' hidden'}>${cklTimeline(events)}</div>
     </div>
 
-    ${coopLock ? `<div role="alert" style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; padding:10px 14px; background:#FEF2F2; border:1px solid #FECACA; border-left:4px solid #DC2626; border-radius:10px; font-size:12.5px; line-height:1.6; color:#991B1B;"><span class="material-icons" style="font-size:20px; color:#DC2626;">lock</span><span><b>สหกิจ — ยื่นจริงเป็นฝึกงานไม่ได้</b><br>${escapeStudentHtml(coopLock)}</span></div>` : ''}
+    ${coopLock ? `<div role="alert" style="display:flex; align-items:flex-start; gap:8px; margin:12px 0; padding:10px 14px; background:#FEF2F2; border:1px solid #FECACA; border-left:4px solid #DC2626; border-radius:10px; font-size:14px; line-height:1.6; color:#991B1B;"><span class="material-icons" style="font-size:20px; color:#B91C1C;">lock</span><span><b>สหกิจ — ยื่นจริงเป็นฝึกงานไม่ได้</b><br>${escapeStudentHtml(coopLock)}</span></div>` : ''}
     <div class="ckl-foot">
       <p class="ckl-foot-info"><span class="material-icons">info</span>หากต้องการแก้ไขข้อมูล กรุณาดำเนินการก่อนอาจารย์ที่ปรึกษาลงความอนุมัติ</p>
       <div class="ckl-foot-actions">
         <a class="ckl-btn ckl-btn-text" href="/checklist?companyId=${c.id}">ดูรายละเอียดคำขอ</a>
-        ${isPending ? `<a class="ckl-btn ckl-btn-outline" href="/checklist?companyId=${c.id}"><span class="material-icons">edit_square</span>แก้ไขข้อมูล</a>` : ''}
+        ${isPending ? `<a class="ckl-btn ckl-btn-outline" href="/checklist?companyId=${c.id}"><span class="material-icons">edit</span>แก้ไขข้อมูล</a>` : ''}
         ${canChoose ? `<button type="button" class="ckl-btn ckl-btn-choose" onclick="chooseChecklistCompany(${c.id})"><span class="material-icons">task_alt</span>${isPaused ? 'เปลี่ยนมายื่นบริษัทนี้แทน' : 'เลือกบริษัทนี้ยื่นจริง'}</button>` : ''}
         ${isCoop && c.checklistStatus === 'APPROVED' ? `<a class="ckl-btn ckl-btn-choose" href="/status-all?tab=coop"><span class="material-icons">school</span>ไปสมัครที่แท็บสหกิจศึกษา</a>` : ''}
       </div>
@@ -1828,7 +1828,7 @@ window.chooseChecklistCompany = async function (id) {
       return;
     }
     alert('✅ ' + data.message);
-    window.location.reload();
+    window.location.href = '/status-all?tab=submission'; // เลือกแล้ว = เปิดขั้น "สถานะการยื่น"
   } catch (err) {
     console.error('choose company error:', err);
     alert('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -2394,7 +2394,9 @@ function renderSubmissionTables() {
 
   if (active.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" class="sub-empty">${companies.length === 0
-      ? 'ยังไม่มีบริษัทที่ผ่านการอนุมัติ Checklist (จะแสดงรายชื่อเมื่ออาจารย์ตรวจให้ผ่าน)'
+      ? currentCompanyMeta.needsChoice
+        ? 'ยังไม่ได้เลือกบริษัทที่ยื่นจริง (เลือกได้ในเมนู "สถานประกอบการ" หลังอาจารย์อนุมัติ Checklist)'
+        : 'ยังไม่มีบริษัทที่ผ่านการอนุมัติ Checklist (จะแสดงรายชื่อเมื่ออาจารย์ตรวจให้ผ่าน)'
       : 'ไม่มีบริษัทที่กำลังดำเนินการ'}</td></tr>`;
   } else {
     const note = renderStudentAcceptanceCell();
@@ -2402,8 +2404,10 @@ function renderSubmissionTables() {
     const accCompany = String(currentAcceptanceData?.companyName || '').trim();
     const matchIdx = accCompany ? active.findIndex((c) => String(c.name || '').trim() === accCompany) : -1;
     const toggleIdx = matchIdx >= 0 ? matchIdx : 0;
+    // การ์ดเอกสารราชการเปิดเมื่อเจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์แล้วเท่านั้น
+    const letterIssued = Boolean(currentAcceptanceData?.requestLetterIssued);
     tbody.innerHTML = active.map((comp, idx) => {
-      const hasToggle = idx === toggleIdx;
+      const hasToggle = letterIssued && idx === toggleIdx;
       const rowClass = [
         ['WAIT_SCHEDULE', 'SCHEDULED'].includes(getSubmissionStatus(comp)) ? 'sub-row--highlight' : '',
         hasToggle && acceptanceCardExpanded ? 'sub-row--expanded' : '',
@@ -2479,14 +2483,17 @@ function renderStudentAcceptanceCell() {
     `<div class="sub-note sub-note--${tone}"><span class="material-icons">${icon}</span><span>${text}${extra}</span></div>`;
 
   if (!acc || !acc.requestLetterIssued) {
+    // ช่วงวันของรอบส่งหนังสือ (SCRUM-140)
+    const round = acc?.letterRoundText
+      ? `<span style="display:block; margin-top:2px; font-weight:500;">${escapeStudentHtml(acc.letterRoundText)}</span>` : '';
     // เจ้าหน้าที่ยกเลิกฉบับเดิม (ออกผิด) → รอฉบับใหม่ · ห้ามใช้ฉบับเดิม (BR-45.1)
     const c = acc?.cancelledRequestLetter;
     if (c) {
       const why = c.cancelReason ? ` — ${escapeStudentHtml(c.cancelReason)}` : '';
       return callout('amber', 'warning_amber',
-        `หนังสือเลขที่ ${escapeStudentHtml(c.docNo || '-')} ถูกยกเลิก${why} · รอเจ้าหน้าที่ออกฉบับใหม่ (อย่าส่งฉบับเดิมให้บริษัท)`);
+        `หนังสือเลขที่ ${escapeStudentHtml(c.docNo || '-')} ถูกยกเลิก${why} · รอเจ้าหน้าที่ออกฉบับใหม่ (อย่าส่งฉบับเดิมให้บริษัท)`, round);
     }
-    return callout('amber', 'warning_amber', 'รอเจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์');
+    return callout('amber', 'warning_amber', 'รอเจ้าหน้าที่ออกหนังสือขอความอนุเคราะห์', round);
   }
   if (acc.status === 'ACCEPTED') {
     return callout('green', 'check_circle', 'เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว');
@@ -2592,14 +2599,14 @@ function renderStudentAcceptanceCard() {
   // หนังสือฉบับก่อนหน้า (เช่น บริษัทเดิมที่ปฏิเสธ / รอบที่ 1) — รายชื่อตามที่ออกจริง ดาวน์โหลดย้อนหลังได้
   const pastLetters = Array.isArray(acc?.pastLetters) ? acc.pastLetters : [];
   const pastLettersHtml = pastLetters.length === 0 ? '' : `
-    <div class="acc-past">
+    <div class="acc-past"${acc?.requestLetterIssued ? '' : ' style="margin-top:0; padding-top:0; border-top:0;"'}>
       <div class="acc-past-title"><span class="material-icons">history</span>หนังสือฉบับก่อนหน้า</div>
       ${pastLetters.map(b => `
         <div class="acc-past-row">
           <span>${b.type === 'DISPATCH' ? 'หนังสือส่งตัว' : 'หนังสือขอความอนุเคราะห์'} · ${escapeStudentHtml(b.companyName || '-')} · เลขที่ ${escapeStudentHtml(b.docNo || '-')}</span>
           ${b.cancelled ? `
           <span class="acc-past-cancelled" title="${escapeStudentHtml(b.cancelReason || '')}"
-            style="display:inline-flex; align-items:center; gap:4px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap;">
+            style="display:inline-flex; align-items:center; gap:4px; background:#FEF2F2; color:#B91C1C; border:1px solid #FECACA; padding:2px 8px; border-radius:999px; font-size:14px; font-weight:600; white-space:nowrap;">
             <span class="material-icons" style="font-size:14px;">block</span>ยกเลิกแล้ว · ห้ามใช้
           </span>` : `
           <button type="button" class="acc-btn-outline acc-btn-outline--sm" onclick="downloadStudentOfficialLetter('${b.type}', '${escapeStudentHtml(b.batchId)}')">
@@ -2610,19 +2617,21 @@ function renderStudentAcceptanceCard() {
     </div>
   `;
 
+  // ยังไม่ออกหนังสือขอความอนุเคราะห์ (ยังไม่เลือกบริษัท / รอเจ้าหน้าที่) → ยังไม่เปิดส่วนเอกสาร
+  // เหลือเฉพาะหนังสือฉบับก่อนหน้า (ถ้ามี) · สถานะ "รอเจ้าหน้าที่ออกหนังสือ" แสดงในคอลัมน์หมายเหตุของตารางแล้ว
+  if (!acc?.requestLetterIssued) {
+    if (pastLettersHtml) container.innerHTML = `<div class="acc-card">${pastLettersHtml}</div>`;
+    else container.remove();
+    return;
+  }
+
   // ---- สถานะแต่ละขั้น (derive จากข้อมูลจริง) ----
   // ไม่มีข้อมูลการกดดาวน์โหลด → ถือว่าขั้น 1–2 เสร็จเมื่อคณะออกหนังสือแล้ว
-  const issued = Boolean(acc && acc.requestLetterIssued);
-  const status = acc?.status || 'NOT_SENT';
+  const status = acc.status || 'NOT_SENT';
   const isFinalized = status === 'ACCEPTED';
   const hasFile = Boolean(acc?.fileUrl);
   const step3Done = hasFile && status !== 'REJECTED';
-  const stepStates = [
-    issued ? 'done' : 'current',
-    issued ? 'done' : 'pending',
-    !issued ? 'pending' : step3Done ? 'done' : 'current',
-  ];
-  const currentStep = issued ? 3 : 1;
+  const stepStates = ['done', 'done', step3Done ? 'done' : 'current'];
 
   const circle = (n, state) => state === 'done'
     ? `<span class="acc-step-circle acc-step-circle--done"><span class="material-icons">check</span></span>`
@@ -2633,21 +2642,12 @@ function renderStudentAcceptanceCard() {
     `<span class="acc-step-link${prevState === 'done' ? ' acc-step-link--done' : ''}" aria-hidden="true"></span>`;
 
   // ---- Info strip ----
-  const infoStrip = issued
-    ? `<div class="acc-info acc-info--ready">
+  const infoStrip = `<div class="acc-info acc-info--ready">
         <span class="material-icons acc-info-icon">description</span>
         <span class="acc-info-text">คณะออกหนังสือขอความอนุเคราะห์แล้ว</span>
         <span class="acc-docno">${escapeStudentHtml(acc.requestLetterDocNo || '-')}</span>
         <span class="acc-info-right">
           <span class="acc-chip acc-chip--green"><span class="material-icons">check_circle</span>พร้อมดาวน์โหลด</span>
-        </span>
-      </div>`
-    : `<div class="acc-info acc-info--waiting">
-        <span class="material-icons acc-info-icon">hourglass_empty</span>
-        <span class="acc-info-text">รอเจ้าหน้าที่คณะออกหนังสือขอความอนุเคราะห์${acc?.letterRoundText
-          ? `<span style="display:block; margin-top:2px; font-size:13.5px; font-weight:500;">${escapeStudentHtml(acc.letterRoundText)}</span>` : ''}</span>
-        <span class="acc-info-right">
-          <span class="acc-chip acc-chip--amber"><span class="material-icons">schedule</span>รอดำเนินการ</span>
         </span>
       </div>`;
 
@@ -2669,21 +2669,19 @@ function renderStudentAcceptanceCard() {
     ? `<div class="acc-finalized" style="align-items:flex-start; text-align:left; background:#FEF2F2; color:#991B1B;"><span class="material-icons">lock_clock</span><span>${escapeStudentHtml(lock.message)}</span></div>`
     : `
       <input type="file" id="student-acceptance-file-input" accept=".pdf,image/jpeg,image/png,image/webp" style="display:none;" onchange="studentAcceptancePickFile(this)" />
-      <div class="acc-dropzone${issued ? '' : ' acc-dropzone--disabled'}" id="student-acceptance-dropzone"
-        ${issued ? `onclick="if (event.target.tagName !== 'BUTTON') document.getElementById('student-acceptance-file-input').click()"
-        ondragover="studentAcceptanceDragOver(event)" ondragleave="studentAcceptanceDragLeave(event)" ondrop="studentAcceptanceDrop(event)"` : ''}>
+      <div class="acc-dropzone" id="student-acceptance-dropzone"
+        onclick="if (event.target.tagName !== 'BUTTON') document.getElementById('student-acceptance-file-input').click()"
+        ondragover="studentAcceptanceDragOver(event)" ondragleave="studentAcceptanceDragLeave(event)" ondrop="studentAcceptanceDrop(event)">
         <span class="acc-dropzone-icon"><span class="material-icons">cloud_upload</span></span>
-        <span class="acc-dropzone-text">${!issued
-          ? 'อัปโหลดได้หลังคณะออกหนังสือ'
-          : step3Done
+        <span class="acc-dropzone-text">${step3Done
           ? 'อัปโหลดใบตอบรับแล้ว' /* มีไฟล์แล้ว ยังไม่ยืนยัน (ยืนยันแล้วจะเป็น acc-finalized แทน) */
           : 'ลากไฟล์มาวางที่นี่ หรือ'}</span>
-        <button type="button" id="student-acceptance-upload-btn" class="acc-btn-primary" ${issued ? '' : 'disabled'}
+        <button type="button" id="student-acceptance-upload-btn" class="acc-btn-primary"
           onclick="document.getElementById('student-acceptance-file-input').click()">เลือกไฟล์</button>
       </div>
       <div class="acc-dropzone-error" id="student-acceptance-error" role="alert" style="display:none;"></div>
-      ${issued && !hasFile && (currentSubmissionsData || []).some((c) => getSubmissionStatus(c) === 'FAILED')
-        ? '<div style="margin-top:8px; padding:9px 12px; border-radius:10px; background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; font-size:13px; line-height:1.6;">ไม่ผ่านสัมภาษณ์: แนบหลักฐานที่บริษัทแจ้ง (แบบตอบรับ อีเมล หรือ LINE) ให้อาจารย์ตรวจ แล้วจึงยื่นบริษัทใหม่ได้</div>' : ''}
+      ${!hasFile && (currentSubmissionsData || []).some((c) => getSubmissionStatus(c) === 'FAILED')
+        ? '<div style="margin-top:8px; padding:9px 12px; border-radius:10px; background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; font-size:14.5px; line-height:1.6;">ไม่ผ่านสัมภาษณ์: แนบหลักฐานที่บริษัทแจ้ง (แบบตอบรับ อีเมล หรือ LINE) ให้อาจารย์ตรวจ แล้วจึงยื่นบริษัทใหม่ได้</div>' : ''}
       ${lock?.deadline ? `<div class="acc-dropzone-help" style="font-weight:700; color:#92400E;">ส่งได้ถึง ${formatAccDate(lock.deadline)} เลยแล้วส่งเองไม่ได้</div>` : ''}
       <div class="acc-dropzone-help">PDF, JPG, PNG • ไม่เกิน 10MB<br>บริษัทไม่ส่งแบบตอบรับกลับมา ใช้ภาพอีเมลหรือ LINE ที่บริษัทแจ้งผล (รับ/ไม่รับ) แทนได้</div>
     `;
@@ -2696,10 +2694,10 @@ function renderStudentAcceptanceCard() {
           <span class="acc-step-icon acc-step-icon--indigo"><span class="material-icons">article</span></span>
           <div>
             <div class="acc-step-title">หนังสือขอความอนุเคราะห์</div>
-            <div class="acc-step-caption">PDF • ${issued ? 'ลงนามโดยคณะเรียบร้อยแล้ว' : 'รอคณะออกหนังสือ'}</div>
+            <div class="acc-step-caption">PDF • ลงนามโดยคณะเรียบร้อยแล้ว</div>
           </div>
         </div>
-        <button type="button" class="acc-btn-outline" ${issued ? '' : 'disabled'} onclick="downloadStudentOfficialLetter('REQUEST')">
+        <button type="button" class="acc-btn-outline" onclick="downloadStudentOfficialLetter('REQUEST')">
           <span class="material-icons">download</span>ดาวน์โหลด PDF
         </button>
       </div>
@@ -2722,7 +2720,7 @@ function renderStudentAcceptanceCard() {
         <div class="acc-step-head">${circle(3, stepStates[2])}${stepLabel(3, stepStates[2])}</div>
         <div class="acc-step-title acc-step-title--solo">อัปโหลดใบตอบรับจากบริษัท</div>
         ${isAcceptanceReturned(acc) ? `
-        <div role="alert" style="display:flex; gap:8px; align-items:flex-start; margin:8px 0; padding:10px 12px; border-radius:10px; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:13px;">
+        <div role="alert" style="display:flex; gap:8px; align-items:flex-start; margin:8px 0; padding:10px 12px; border-radius:10px; background:#FFFBEB; border:1px solid #FCD34D; color:#92400E; font-size:14.5px;">
           <span class="material-icons" style="font-size:18px;">undo</span>
           <span><b>อาจารย์ที่ปรึกษาส่งแบบตอบรับกลับให้แก้</b><br>${escapeStudentHtml(acc.advisorAcceptanceNote || '-')}<br>
           <span style="color:#B45309;">บริษัทยังเป็นที่เดิม ไม่ต้องยื่น Checklist ใหม่ — แก้ตามที่อาจารย์บอกแล้วอัปโหลดฉบับที่ถูกต้องอีกครั้ง</span></span>
@@ -2773,7 +2771,7 @@ function renderStudentAcceptanceCard() {
 
   // ได้หนังสือส่งตัวแล้ว → บอกวิชาที่ต้องลงทะเบียนใน REG (SCRUM-179 · ประชุม 24 ธ.ค. 2569: มีคนลงผิดวิชาแล้วไม่จบ)
   const registerHint = acc?.dispatchLetterIssued
-    ? `<div style="margin:12px 0; padding:9px 12px; border-radius:10px; background:#EEF2FF; border:1px solid #C7D2FE; font-size:13px; color:#312E81; display:flex; gap:8px; align-items:flex-start;">
+    ? `<div style="margin:12px 0; padding:9px 12px; border-radius:10px; background:#EEF2FF; border:1px solid #C7D2FE; font-size:14.5px; color:#312E81; display:flex; gap:8px; align-items:flex-start;">
         <span class="material-icons" style="font-size:18px;">school</span>
         <span>ลงทะเบียนใน REG ให้ตรงวิชา: <strong>วิชาฝึกงาน</strong> (ไม่ใช่วิชาสหกิจศึกษา) ลงผิดวิชาอาจไม่จบ</span>
       </div>`
@@ -2786,7 +2784,7 @@ function renderStudentAcceptanceCard() {
           <div class="acc-title">เอกสารราชการ &amp; อัปโหลดแบบตอบรับ/ปฏิเสธ การรับนิสิตฝึกงาน</div>
           <div class="acc-subtitle">ดาวน์โหลดหนังสือขอความอนุเคราะห์และแบบตอบรับเปล่าไปยื่นสถานประกอบการ และอัปโหลดใบตอบรับที่บริษัทกรอกกลับมา (PDF, JPG, PNG ไม่เกิน 10MB)</div>
         </div>
-        <span class="acc-step-pill"><span class="acc-step-pill-dot"></span>ขั้นตอนที่ ${currentStep} จาก 3</span>
+        <span class="acc-step-pill"><span class="acc-step-pill-dot"></span>ขั้นตอนที่ 3 จาก 3</span>
       </div>
       ${infoStrip}
       ${silentCompanyHtml(acc?.silentCompany)}
@@ -2966,10 +2964,10 @@ window.downloadStudentOfficialLetter = function(type, batchId) {
       <body>
         <div class="print-toolbar">
           <div style="font-size:13.5px; font-weight:700;">
-            📄 ${type === 'DISPATCH' ? 'หนังสือส่งตัวนิสิตเข้าฝึกงาน' : 'หนังสือขอความอนุเคราะห์ฝึกงาน'} — เลขที่ ${escapeStudentHtml(docNo || '-')}
+            ${type === 'DISPATCH' ? 'หนังสือส่งตัวนิสิตเข้าฝึกงาน' : 'หนังสือขอความอนุเคราะห์ฝึกงาน'} — เลขที่ ${escapeStudentHtml(docNo || '-')}
           </div>
-          <button onclick="window.print()" style="background:#2563EB; color:white; border:none; padding:7px 16px; border-radius:8px; font-family:inherit; font-size:13px; font-weight:700; cursor:pointer;">
-            🖨️ พิมพ์ / บันทึกเป็น PDF (Save as PDF)
+          <button onclick="window.print()" style="background:#4F46E5; color:white; border:none; padding:7px 16px; border-radius:8px; font-family:inherit; font-size:13px; font-weight:700; cursor:pointer;">
+            พิมพ์ / บันทึกเป็น PDF (Save as PDF)
           </button>
         </div>
         <div class="print-sheet">${letterHtml}</div>
@@ -3076,6 +3074,14 @@ function checkPlacementUnlock() {
   // ยื่นหลายบริษัทแต่ยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นถัดไป
   // นับเฉพาะ Checklist ฝึกงาน (Checklist สหกิจเดินต่อในแท็บสหกิจ · SCRUM-173)
   const isChecklistApproved = currentCompaniesData.some(c => c.checklistStatus === 'APPROVED' && c.programType !== 'COOP') && !currentCompanyMeta.needsChoice;
+  // แท็บ "สถานะการยื่น" เปิดเมื่อนิสิตเลือกบริษัทที่ยื่นจริงแล้ว (ยื่นบริษัทเดียว = เปิดเมื่ออาจารย์อนุมัติ Checklist)
+  // currentSubmissionsData = บริษัทที่ยื่นจริงและอนุมัติแล้วจาก GET /submissions · ออกหนังสือแล้ว = ไม่ล็อกย้อนหลัง
+  // isChecklistApproved = เงื่อนไขเดียวกันจาก GET /companies → โหลดสถานะการยื่นไม่สำเร็จก็ไม่ล็อกผิด
+  const submissionLockReason = isChecklistApproved || currentSubmissionsData.length > 0 || currentAcceptanceData?.requestLetterIssued
+    ? ''
+    : currentCompanyMeta.needsChoice && currentCompaniesData.some(c => c.checklistStatus === 'APPROVED' && c.programType !== 'COOP')
+      ? 'ยังไม่ได้เลือกบริษัทที่ยื่นจริง'
+      : 'Checklist ฝึกงานยังไม่ผ่านการอนุมัติ';
   const isInterviewPassed = currentSubmissionsData.some(
     comp => getSubmissionStatus(comp) === 'PASSED'
   );
@@ -3130,6 +3136,7 @@ function checkPlacementUnlock() {
       isChecklistApproved,
       hasPendingChecklist: currentCompaniesData.some(c => c.checklistStatus !== 'APPROVED' && c.checklistStatus !== 'REJECTED'),
       submissionCount: currentSubmissionsData.length,
+      submissionLockReason,
       isInterviewPassed,
       isAcceptanceFinalized,
     },

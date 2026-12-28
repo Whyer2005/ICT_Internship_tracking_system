@@ -20,6 +20,11 @@ export function isValidStudentCode(raw: unknown): boolean {
   return /^\d{8}$/.test(String(raw ?? "").trim());
 }
 
+/** เบอร์โทรศัพท์ติดต่อของนิสิต = ตัวเลข 10 หลัก */
+export function isValidStudentPhone(raw: unknown): boolean {
+  return /^\d{10}$/.test(String(raw ?? "").trim());
+}
+
 /** ชั้นปีที่รับได้: จำนวนเต็ม 1–8 (คืน null ถ้าไม่ถูกต้อง) */
 export function parseStudentYear(raw: unknown): number | null {
   const s = String(raw ?? "").trim();

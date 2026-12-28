@@ -4,6 +4,7 @@ import {
   isBlankProfileValue,
   isProfileKeyEditable,
   isValidStudentCode,
+  isValidStudentPhone,
   missingProfileKeyFields,
   parseStudentYear,
 } from "../src/utils/profileLock";
@@ -31,6 +32,11 @@ test("ตัวช่วยตรวจรูปแบบ", () => {
   assert.equal(isValidStudentCode(" 67024964 "), true);
   assert.equal(isValidStudentCode("670xxxxx"), false);
   assert.equal(isValidStudentCode("6702496"), false);
+  assert.equal(isValidStudentPhone(" 0812345678 "), true);
+  assert.equal(isValidStudentPhone("012345678"), false);
+  assert.equal(isValidStudentPhone("08123456789"), false);
+  assert.equal(isValidStudentPhone("081-234-567"), false);
+  assert.equal(isValidStudentPhone(""), false);
   assert.equal(parseStudentYear("3"), 3);
   assert.equal(parseStudentYear(4), 4);
   assert.equal(parseStudentYear("0"), null);
