@@ -205,6 +205,8 @@ export interface LetterBatch {
   signatoryName?: string;
   signatoryPosition?: string;
   students: LetterBatchStudent[];
+  /** รอบส่งหนังสือขอความอนุเคราะห์ (1 | 2) ณ วันที่ออก (SCRUM-140) — ฉบับก่อนมีระบบรอบไม่มีค่า */
+  sendRound?: number;
   issuedAt: string;
   issuedBy?: string;
   /** สร้างย้อนหลังจากข้อมูลเดิมที่ออกก่อนมีระบบฉบับหนังสือ */

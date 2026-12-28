@@ -1296,6 +1296,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/company_advisory.js",
   "../components/staff_fill.js",
   "../components/course_acceptance.js",
+  "../components/letter_rounds.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
@@ -2636,6 +2637,9 @@ ${majorOptionsHtml("                    ")}
           </div>
         </div>
       </section>
+
+      <!-- รอบส่งหนังสือต่อเทอม (SCRUM-140) — วาดโดย letter_rounds.ts -->
+      <section class="card" id="letter-rounds"></section>
 
       <!-- คิวเอกสารราชการ แบบจัดกลุ่มตามสถานประกอบการ (กดที่บริษัทเพื่อดูรายชื่อนิสิต) -->
       <section class="card">

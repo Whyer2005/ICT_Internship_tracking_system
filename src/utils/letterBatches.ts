@@ -97,12 +97,17 @@ export interface AppendableBatchOptions {
   province?: string | null;
   /** จังหวัดของนิสิตในฉบับเก่าที่ไม่ได้เก็บจังหวัดไว้ */
   provinceOf?: (s: LetterBatchStudent, batch: LetterBatch) => string | null | undefined;
+  /** รอบส่งที่กำลังออก (SCRUM-140) — ฉบับของรอบอื่นเพิ่มชื่อไม่ได้ · ว่าง = เทอมนี้ยังไม่ตั้งรอบ ไม่เทียบ */
+  sendRound?: number | null;
+  /** รอบส่งของฉบับ (ฉบับเก่าเทียบจากวันที่ในหนังสือ) */
+  roundOf?: (batch: LetterBatch) => number | null;
 }
 
 /**
  * ฉบับเดิมที่ "เพิ่มชื่อได้" (SCRUM-171 · ยืนยันโดยผู้ใช้ 17 + 21 ธ.ค. 2569) — ใช้ทั้งหนังสือขอความอนุเคราะห์และหนังสือส่งตัว
  * = ชนิดเดียวกัน + บริษัทเดียวกัน + ยังไม่ถูกยกเลิก + รอบออกฝึกเดียวกัน (วันเริ่มฝึกตรงกัน · ข้อมูลเก่าไม่มีวันที่ = ถือว่าตรง)
  *   + จังหวัดเดียวกัน (คนละสาขา = คนละฉบับ · ฝั่งใดไม่มีจังหวัด = ถือว่าตรง)
+ *   + รอบส่งเดียวกัน เฉพาะหนังสือขอความอนุเคราะห์ (SCRUM-140 · คนละรอบ = ฉบับใหม่ เลขใหม่ ไม่มีชื่อคนเดิม)
  * เพิ่มได้แม้ทุกคนในฉบับเดิมถูกบริษัทปฏิเสธไปแล้ว · มีหลายฉบับ = ฉบับล่าสุด
  */
 export function findAppendableBatch(
@@ -119,6 +124,10 @@ export function findAppendableBatch(
     if (b.type !== type || b.cancelledAt || normCompanyName(b.companyName) !== company) return false;
     const starts = (b.students || []).map((s) => s.internStartDate).filter(Boolean);
     if (internStartDate && starts.length > 0 && !starts.includes(internStartDate)) return false;
+    if (opts.sendRound && type === "REQUEST") {
+      const round = opts.roundOf ? opts.roundOf(b) : b.sendRound ?? null;
+      if (round && round !== opts.sendRound) return false;
+    }
     if (!province) return true;
     const provinces = batchProvinces(b, opts.provinceOf);
     return provinces.length === 0 || provinces.includes(province);

@@ -649,6 +649,20 @@ model CompanyAdvisory {
   @@unique([nameKey, province])
 }
 
+// รอบส่งหนังสือต่อเทอมที่ออกฝึก ใช้ร่วมกันทุกสาขา (SCRUM-140 · CR-078 · BR-48) — กำหนดการของเจ้าหน้าที่ ไม่ล็อกปุ่ม
+model LetterRound {
+  id        Int      @id @default(autoincrement())
+  term      String   // เทอมที่ออกฝึก เช่น "2/2569"
+  type      String   // REQUEST = ขอความอนุเคราะห์ (รอบ 1-2) | DISPATCH = ส่งตัว (รอบ 1)
+  roundNo   Int
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@unique([term, type, roundNo])
+}
+
 // ประวัติเจ้าหน้าที่กรอกแทนนิสิตที่เลยกำหนด (SCRUM-189 · CR-077 · BR-22.1) — บันทึกอย่างเดียว ไม่แก้ ไม่ลบ
 model StaffFillLog {
   id            Int      @id @default(autoincrement())

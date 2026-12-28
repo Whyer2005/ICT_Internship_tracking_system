@@ -51,6 +51,8 @@
     const sub = [x.target, x.scope ? (x.personal ? 'จากรอบฝึกของคุณในระบบ' : `จากรอบฝึกในระบบ: ${x.scope}`) : ''].filter(Boolean).map((t) => `<span class="cal-sub">${esc(t)}</span>`).join('');
     const act = !data.canEdit ? '' : `<td class="cal-act">${x.id
       ? `<button type="button" class="cal-icon" data-edit="${Number(x.id)}" title="แก้ไข" aria-label="แก้ไข ${esc(x.title)}"><span class="material-icons" aria-hidden="true">edit</span></button><button type="button" class="cal-icon" data-del="${Number(x.id)}" title="ลบ" aria-label="ลบ ${esc(x.title)}"><span class="material-icons" aria-hidden="true">delete</span></button>`
+      : x.letterRound
+      ? '<a class="cal-icon" href="/admin-dashboard?ws=documents" title="แก้ที่หน้าเอกสารราชการ" aria-label="แก้รอบส่งหนังสือที่หน้าเอกสารราชการ"><span class="material-icons" aria-hidden="true">open_in_new</span></a>'
       : '<a class="cal-icon" href="/admin-dashboard?ws=unlock" title="แก้ที่หน้ารอบฝึกงาน" aria-label="แก้ที่หน้ารอบฝึกงาน"><span class="material-icons" aria-hidden="true">open_in_new</span></a>'}</td>`;
     return `<tr class="${cls}">
       <td class="cal-date">${esc(dateText(x.start, x.end))}<small>${weekday(x)}</small></td>

@@ -37,6 +37,8 @@ import { adminCoopRouter, buildCoopExportRows, coopSummaryForProfile } from "./c
 import { regCompareRouter } from "./regCompareRoutes";
 import { staffFillRouter } from "./staffFillRoutes";
 import { courseAcceptanceRouter } from "./courseAcceptanceRoutes";
+import { letterRoundRouter, letterRoundsOverview, loadTermRounds } from "./letterRoundRoutes";
+import { REQUEST_ROUNDS, batchRoundOf, requestRoundOf, resolveSendRound, type TermRounds } from "../utils/letterRounds";
 import { courseAcceptanceBlockReason, courseAcceptanceText } from "../utils/courseAcceptance";
 import { bestInterviewView, interviewContextFor, interviewText, interviewViewOf, interviewWaitDays, withInterview, type SubmissionLike } from "../utils/interviewStatus";
 import { CV_CATEGORY, CV_COMMENT_ROLE_LABEL, CV_STATE_LABEL, CvCommentRole, cvCommentError, cvCommentRole, cvState, hasCv, isCommentForOlderFile, uploadedAfterLastComment } from "../utils/cvReview";
@@ -184,6 +186,8 @@ router.use(regCompareRouter);
 router.use("/super-admin/on-behalf/:studentId", staffFillRouter);
 // อาจารย์ประจำวิชาบันทึกผลแบบตอบรับที่บริษัทส่งให้โดยตรง (SCRUM-194)
 router.use("/course-acceptance", courseAcceptanceRouter);
+// กำหนดรอบส่งหนังสือต่อเทอม (SCRUM-140)
+router.use("/super-admin/letter-rounds", letterRoundRouter);
 
 const STATUS_LABELS: Record<string, Record<string, string>> = {
   readiness: {
@@ -3045,13 +3049,20 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171) — ส่งข้อมูลให้หน้าต่างยืนยันของเจ้าหน้าที่
     // ฉบับเก่าที่ไม่ได้เก็บจังหวัด → ใช้ Placement ปัจจุบันของคนในฉบับ (ถ้ายังเป็นบริษัทเดียวกัน)
     const provinceOfLegacy = legacyProvinceFromPlacements(new Map(allStudents.map((st) => [st.id, st.placement])));
-    const appendableInfo = (type: "REQUEST" | "DISPATCH", st: (typeof allStudents)[number], company: string) => {
+    // รอบส่งหนังสือ (SCRUM-140) — โหลดไม่ได้ = เหมือนยังไม่ตั้งรอบ หน้าต้องเปิดได้
+    const letterRounds = await letterRoundsOverview();
+    const roundsOf = (st: { internshipWindowId: number | null }) =>
+      st.internshipWindowId ? letterRounds.map.get(windowsById.get(st.internshipWindowId)?.term || "") || null : null;
+    const roundsOfStudentId = new Map(allStudents.map((st) => [st.id, roundsOf(st)]));
+    const appendableInfo = (type: "REQUEST" | "DISPATCH", st: (typeof allStudents)[number], company: string, sendRound: number | null = null) => {
       if (!company) return null;
       const win = st.internshipWindowId ? windowsById.get(st.internshipWindowId) : null;
       const start = win?.internStartDate ? win.internStartDate.toISOString().slice(0, 10) : null;
       const b = findAppendableBatch(state.letterBatches, type, company, start, {
         province: placementProvinceFor(st.placement, company),
         provinceOf: provinceOfLegacy,
+        sendRound,
+        roundOf: (batch) => batchRoundOf(batch, roundsOf(st)),
       });
       if (!b) return null;
       return {
@@ -3183,8 +3194,14 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
         // เหตุผลที่ออกหนังสือไม่ได้เพราะ UP23 · "" = ออกได้
         up23Blocked: up23Blocks.get(s.id) || "",
         // หนังสือฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน ที่เพิ่มชื่อได้ (SCRUM-171)
-        appendRequestBatch:
-          !wf.requestLetterIssued && checklistStatus === "APPROVED" ? appendableInfo("REQUEST", s, companyName) : null,
+        ...(() => {
+          const ready = !wf.requestLetterIssued && checklistStatus === "APPROVED";
+          const round = ready ? requestRoundOf(roundsOf(s), letterRounds.today) : null;
+          if (!round) return { sendRound: null, appendRequestBatch: ready ? appendableInfo("REQUEST", s, companyName) : null };
+          // ตั้งรอบแล้ว: ฉบับเดิมที่เพิ่มชื่อได้แยกตามรอบ — นอกช่วง เจ้าหน้าที่เลือกรอบเองตอนกดออก
+          const byRound = Object.fromEntries(REQUEST_ROUNDS.map((n) => [n, appendableInfo("REQUEST", s, companyName, n)]));
+          return { sendRound: round, appendRequestByRound: byRound, appendRequestBatch: byRound[round.roundNo] };
+        })(),
         appendDispatchBatch:
           wf.companyResponseStatus === "ACCEPTED" && !wf.dispatchLetterIssued ? appendableInfo("DISPATCH", s, companyName) : null,
         dispatchLetterSignatureSnapshot: wf.dispatchLetterSignatureSnapshot || "",
@@ -3243,6 +3260,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
       success: true,
       academicConfig: state.academicConfig,
       suggestedLetterNo: suggestLetterNo(state, todayYmdBangkok()), // เลขที่ของหนังสือฉบับถัดไป (SCRUM-139)
+      letterRounds: { today: letterRounds.today, terms: letterRounds.terms, defaultTerm: letterRounds.defaultTerm, canEdit: isStaffRequest(req) }, // รอบส่งหนังสือ (SCRUM-140)
       internshipOverview: await getOpenMajorsSummary(),
       trainingEvents: state.trainingEvents,
       // เติมสายงาน / จังหวัดมาตรฐาน / ผู้ติดต่อไม่ครบ ให้ตัวกรองหน้าฐานข้อมูลบริษัท (ไม่แก้ข้อมูลที่เก็บไว้)
@@ -3278,6 +3296,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
           ...b,
           // จังหวัด (ปรับรูปแบบแล้ว) ของบริษัทในฉบับ — คิวเอกสารแยกกลุ่ม "บริษัท + จังหวัด" (คนละสาขา = คนละกลุ่ม)
           provinces: batchProvinces(b, provinceOfLegacy),
+          sendRound: b.type === "REQUEST" ? batchRoundOf(b, (b.students || []).map((x) => roundsOfStudentId.get(x.studentId)).find(Boolean)) : null,
           cancelBlock: isOpenRequest ? cancelLetterBlockReason(state, b.batchId) : null,
           activeStudentIds: isOpenRequest ? activeStudentIdsOfBatch(state, b) : [],
           supersededBy: supersededByDocNos(state, b),
@@ -4447,7 +4466,7 @@ async function studentsNotAppendableTo<
     placement?: { companyNameTh?: string | null; province?: string | null } | null;
     internshipWindow?: { internStartDate?: Date | null } | null;
   },
->(target: LetterBatch, students: S[], companyOf: (s: S) => string): Promise<S[]> {
+>(target: LetterBatch, students: S[], companyOf: (s: S) => string, round?: { sendRound: number | null; roundsOf: (s: S) => TermRounds | null }): Promise<S[]> {
   // ฉบับเก่าที่ไม่ได้เก็บจังหวัด → ใช้ Placement ปัจจุบันของคนในฉบับ
   const missing = (target.students || []).filter((x) => !x.province).map((x) => x.studentId);
   const rows = missing.length
@@ -4460,7 +4479,12 @@ async function studentsNotAppendableTo<
   return students.filter((s) => {
     const company = companyOf(s);
     const start = s.internshipWindow?.internStartDate ? s.internshipWindow.internStartDate.toISOString().slice(0, 10) : null;
-    const opts = { province: placementProvinceFor(s.placement, company), provinceOf };
+    const opts = {
+      province: placementProvinceFor(s.placement, company),
+      provinceOf,
+      sendRound: round?.sendRound,
+      roundOf: (b: LetterBatch) => batchRoundOf(b, round?.roundsOf(s)),
+    };
     return findAppendableBatch({ [target.batchId]: target }, target.type, company, start, opts) === null;
   });
 }
@@ -4543,17 +4567,25 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       return res.status(400).json({ success: false, message: `ออกหนังสือฉบับใหม่ให้นิสิตต่อไปนี้ไม่ได้:\n${names}` });
     }
 
+    // รอบส่งหนังสือ (SCRUM-140): วันที่กดบอกรอบ · นอกช่วง = เจ้าหน้าที่ต้องเลือกว่านับเป็นรอบไหน (ออกได้ ไม่ล็อก)
+    const termRounds = await loadTermRounds(students.map((s) => s.internshipWindow?.term || ""));
+    const roundsOf = (s: (typeof students)[number]) => termRounds.get(s.internshipWindow?.term || "") || null;
+    const round = resolveSendRound(students.map(roundsOf), todayYmdBangkok(), Number(req.body.sendRound));
+    if (round.needChoice) {
+      return res.status(409).json({ success: false, needRound: true, suggested: round.suggested, message: "วันนี้อยู่นอกช่วงส่งหนังสือ กรุณาเลือกว่านับเป็นรอบไหน" });
+    }
+
     // เพิ่มชื่อเข้าหนังสือขอความอนุเคราะห์ฉบับเดิมของบริษัท (เลขที่/วันที่เดิม · หน้า 2 อัปเดต · SCRUM-171)
     const appendTarget = appendToBatchId ? state.letterBatches?.[String(appendToBatchId)] || null : null;
     if (appendToBatchId) {
       if (!appendTarget || appendTarget.type !== "REQUEST" || appendTarget.cancelledAt) {
         return res.status(400).json({ success: false, message: "ไม่พบหนังสือขอความอนุเคราะห์ฉบับเดิม (อาจถูกยกเลิกแล้ว) — ออกฉบับใหม่แทน" });
       }
-      const wrong = await studentsNotAppendableTo(appendTarget, students, letterCompanyOf);
+      const wrong = await studentsNotAppendableTo(appendTarget, students, letterCompanyOf, { sendRound: round.roundNo, roundsOf });
       if (wrong.length > 0) {
         return res.status(400).json({
           success: false,
-          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละบริษัท/สาขา หรือคนละรอบออกฝึก): ${wrong.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
+          message: `เพิ่มเข้าฉบับเลขที่ ${appendTarget.docNo} ไม่ได้ (คนละบริษัท/สาขา คนละรอบออกฝึก หรือคนละรอบส่งหนังสือ): ${wrong.map((s) => s.nameTh).join(", ")} — ออกฉบับใหม่แทน`,
         });
       }
     }
@@ -4642,6 +4674,7 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       signatureSnapshot,
       ...letterHeaderSnapshot(state.academicConfig, students),
       students: students.map(toBatchStudent),
+      ...(round.roundNo ? { sendRound: round.roundNo } : {}),
       issuedAt: new Date().toISOString(),
       issuedBy: req.session.user?.email || "",
     });

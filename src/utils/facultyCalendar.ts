@@ -292,6 +292,8 @@ export interface CalendarViewItem extends CalendarInput {
   scope: string;
   /** วันจากรอบของนิสิตที่เปิดดูเอง */
   personal?: boolean;
+  /** วันจากรอบส่งหนังสือ (SCRUM-140) — แก้ที่หน้าเอกสารราชการ */
+  letterRound?: boolean;
 }
 
 function scopeText(list: CalendarWindow[], multiCohort: boolean): string {
@@ -333,6 +335,14 @@ const lastDay = (x: DateSpan) => x.end || x.start;
 export function mergeCalendar(items: CalendarViewItem[], system: CalendarViewItem[]): CalendarViewItem[] {
   const rest = system.filter((s) => !items.some((x) => x.kind === s.kind && lastDay(x) === lastDay(s) && (!s.end || x.start === s.start)));
   return [...items, ...rest].sort((a, b) => a.start.localeCompare(b.start) || lastDay(a).localeCompare(lastDay(b)) || (a.id ?? 1e9) - (b.id ?? 1e9));
+}
+
+/** ใส่รอบส่งหนังสือลงปฏิทินที่รวมแล้ว (SCRUM-140) — ข้ามถ้าเจ้าหน้าที่พิมพ์รายการหนังสือช่วงวันเดียวกันไว้แล้ว */
+export function withLetterRounds(list: CalendarViewItem[], rounds: Array<DateSpan & { title: string }>): CalendarViewItem[] {
+  const add = rounds
+    .filter((r) => !list.some((x) => x.id !== null && x.start === r.start && x.end === r.end && /หนังสือ/.test(x.title)))
+    .map((r): CalendarViewItem => ({ id: null, ...r, owners: ["STAFF"], target: "", note: "", kind: "OTHER", scope: "", letterRound: true }));
+  return [...list, ...add].sort((a, b) => a.start.localeCompare(b.start) || lastDay(a).localeCompare(lastDay(b)));
 }
 
 /** วันในปฏิทินกับวันในรอบออกฝึกไม่ตรงกัน (เตือนเฉพาะเจ้าหน้าที่ — วันในรอบเป็นตัวล็อกจริง) */

@@ -2588,7 +2588,8 @@ function renderStudentAcceptanceCard() {
       </div>`
     : `<div class="acc-info acc-info--waiting">
         <span class="material-icons acc-info-icon">hourglass_empty</span>
-        <span class="acc-info-text">รอเจ้าหน้าที่คณะออกหนังสือขอความอนุเคราะห์</span>
+        <span class="acc-info-text">รอเจ้าหน้าที่คณะออกหนังสือขอความอนุเคราะห์${acc?.letterRoundText
+          ? `<span style="display:block; margin-top:2px; font-size:13.5px; font-weight:500;">${escapeStudentHtml(acc.letterRoundText)}</span>` : ''}</span>
         <span class="acc-info-right">
           <span class="acc-chip acc-chip--amber"><span class="material-icons">schedule</span>รอดำเนินการ</span>
         </span>
@@ -2674,7 +2675,7 @@ function renderStudentAcceptanceCard() {
 
   // ---- เอกสารที่อัปโหลดแล้ว ----
   const reviewStatus = status === 'ACCEPTED'
-    ? { tone: 'green', text: `เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว ${acc.dispatchLetterIssued ? `(ออกหนังสือส่งตัวเลขที่ ${escapeStudentHtml(acc.dispatchLetterDocNo || '-')} แล้ว)` : acc.dispatchHoursShortfall ? `(รอชั่วโมงอบรมครบ — ${escapeStudentHtml(acc.dispatchHoursShortfall)} · ครบแล้วเจ้าหน้าที่จึงออกหนังสือส่งตัวได้)` : '(รอออกหนังสือส่งตัว)'}` }
+    ? { tone: 'green', text: `เจ้าหน้าที่ยืนยัน: บริษัทตอบรับแล้ว ${acc.dispatchLetterIssued ? `(ออกหนังสือส่งตัวเลขที่ ${escapeStudentHtml(acc.dispatchLetterDocNo || '-')} แล้ว)` : acc.dispatchHoursShortfall ? `(รอชั่วโมงอบรมครบ — ${escapeStudentHtml(acc.dispatchHoursShortfall)} · ครบแล้วเจ้าหน้าที่จึงออกหนังสือส่งตัวได้)` : '(รอออกหนังสือส่งตัว)'}${!acc.dispatchLetterIssued && acc.letterRoundText ? ` • ${escapeStudentHtml(acc.letterRoundText)}` : ''}` }
     : course
     ? { tone: course.result === 'REJECTED' ? 'red' : 'blue', text: `${escapeStudentHtml(course.text)} • รอเจ้าหน้าที่ยืนยัน` }
     : status === 'ADVISOR_APPROVED'

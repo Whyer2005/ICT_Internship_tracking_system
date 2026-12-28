@@ -2882,6 +2882,7 @@ window.loadSuperAdminOverview = async function() {
     renderPendingCompaniesTable();
     renderMasterCompanyTable();
     renderCompanyGroups();
+    window.LetterRounds.render(data.letterRounds);
     renderDocumentQueueTable();
     renderArchiveHistoryTable();
     renderCoop01PreviewTable();
@@ -7035,7 +7036,7 @@ window.renderDocumentQueueTable = function() {
           ${shownBatches.map(b => `
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px;">
               <span style="background:${b.type === 'DISPATCH' ? '#DBEAFE' : '#EEF2FF'}; color:${b.type === 'DISPATCH' ? '#1E40AF' : '#3730A3'}; padding:2px 8px; border-radius:999px; font-weight:700; white-space:nowrap;">
-                ${b.type === 'DISPATCH' ? 'ส่งตัว' : 'ขอความอนุเคราะห์'}
+                ${b.type === 'DISPATCH' ? 'ส่งตัว' : `ขอความอนุเคราะห์${b.sendRound ? ` · รอบ ${b.sendRound}` : ''}`}
               </span>
               <span style="font-weight:700; color:#1E1B4B;">${escapeHtmlText(b.docNo || '-')}</span>
               <span style="color:#64748B;">${thaiDateOf(b.letterDate)}</span>
@@ -7120,12 +7121,16 @@ window.issueSingleRequestLetter = async function(studentId, companyName) {
 };
 
 window.issueGroupRequestLetter = async function(studentIds, companyName) {
+  const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
+  // รอบส่งหนังสือ (SCRUM-140): ในช่วง = ใช้รอบนั้น · นอกช่วง = เลือกเอง · null = เทอมนี้ยังไม่ตั้งรอบ
+  const sendRound = await window.LetterRounds.pick(queueItems, superAdminData.letterRounds);
+  if (sendRound === undefined) return;
   const postRequestLetter = async (body) => {
     try {
       const res = await fetch('/api/admin/super-admin/documents/issue-request-letter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ studentIds, companyName, ...body }),
+        body: JSON.stringify({ studentIds, companyName, sendRound, ...body }),
       });
       const data = await res.json();
       if (data.success) {
@@ -7134,6 +7139,9 @@ window.issueGroupRequestLetter = async function(studentIds, companyName) {
         window.openOfficialLetterPreview('REQUEST', studentIds, companyName, data.batchId);
       } else if (data.duplicateNo) {
         if (confirm(`${data.message}\n\nยืนยันใช้เลขนี้ซ้ำ?`)) await postRequestLetter({ ...body, allowDuplicateNo: true });
+      } else if (data.needRound) { // เปิดหน้าค้างไว้จนเลยช่วงรอบ → โหลดรอบใหม่แล้วให้กดอีกครั้ง
+        alert(data.message + '\n\nระบบโหลดข้อมูลใหม่แล้ว กดออกหนังสืออีกครั้ง');
+        await window.loadSuperAdminOverview();
       } else {
         alert('เกิดข้อผิดพลาด: ' + (data.message || 'ไม่สามารถออกหนังสือได้'));
       }
@@ -7142,8 +7150,8 @@ window.issueGroupRequestLetter = async function(studentIds, companyName) {
     }
   };
   // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน (SCRUM-171 · server เป็นผู้หาให้ใน documentQueue)
-  const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
-  const appendBatch = (queueItems.find(d => d.appendRequestBatch) || {}).appendRequestBatch || null;
+  const appendInfoOf = (d) => (sendRound ? d.appendRequestByRound?.[sendRound] : d.appendRequestBatch) || null;
+  const appendBatch = queueItems.map(appendInfoOf).find(Boolean) || null;
   if (appendBatch && confirm(appendBatchConfirmText('หนังสือขอความอนุเคราะห์', companyName, appendBatch, queueItems.map(d => d.nameTh)))) {
     await postRequestLetter({ appendToBatchId: appendBatch.batchId });
     return;
@@ -7155,7 +7163,7 @@ window.issueGroupRequestLetter = async function(studentIds, companyName) {
     .filter(Boolean)));
   const cancelledHint = cancelledNos.length > 0 ? `\nฉบับที่ยกเลิกไป: ${cancelledNos.join(', ')}` : '';
   const docNo = prompt(
-    `ระบุเลขที่หนังสือขอความอนุเคราะห์ สำหรับ "${companyName}" (${studentIds.length} คน):\n(ระบบจะแนบแบบฟอร์มใบตอบรับของสถานประกอบการไปพร้อมหนังสือฉบับนี้)${cancelledHint}`,
+    `ระบุเลขที่หนังสือขอความอนุเคราะห์${sendRound ? ` รอบที่ ${sendRound}` : ''} สำหรับ "${companyName}" (${studentIds.length} คน):\n(ระบบจะแนบแบบฟอร์มใบตอบรับของสถานประกอบการไปพร้อมหนังสือฉบับนี้)${cancelledHint}`,
     suggestedNo
   );
   if (!docNo) return;
@@ -7245,6 +7253,8 @@ window.issueDispatchLetterForStudent = async function(studentId) {
 window.issueGroupDispatchLetter = async function(studentIds, companyName) {
   // ฉบับเดิมของบริษัทเดียวกัน (+จังหวัด) + รอบเดียวกัน (SCRUM-171 · server เป็นผู้หาให้ใน documentQueue)
   const queueItems = (superAdminData.documentQueue || []).filter(d => studentIds.includes(d.studentId));
+  const roundWarning = window.LetterRounds.dispatchWarning(queueItems, superAdminData.letterRounds); // SCRUM-140
+  if (roundWarning && !confirm(roundWarning)) return;
   const appendBatch = (queueItems.find(d => d.appendDispatchBatch) || {}).appendDispatchBatch || null;
   if (appendBatch) {
     const addToOld = confirm(appendBatchConfirmText('หนังสือส่งตัว', companyName, appendBatch, queueItems.map(d => d.nameTh)));

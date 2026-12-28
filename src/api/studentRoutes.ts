@@ -12,6 +12,8 @@ import { todayYmdBangkok } from "../utils/internshipWindowRules";
 import { studentTrainingDeadline } from "../utils/trainingDeadlineDb";
 import { appendProfileEdit, profileEditChanges, profileEditSummary } from "../utils/profileEditHistory";
 import prisma from "../db";
+import { loadTermRounds } from "./letterRoundRoutes";
+import { studentRoundText } from "../utils/letterRounds";
 import requireLogin from "../auth/requireLogin";
 import { uploadToCloudinary } from "../utils/cloudinary";
 import {
@@ -1194,7 +1196,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
   try {
     const student = await prisma.student.findUnique({
       where: { userId: req.session.user!.id },
-      include: { placement: true, companies: true, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
+      include: { placement: true, companies: true, internshipWindow: { select: { term: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
     });
     if (!student) return res.json({ success: true, acceptance: toStudentAcceptanceView(null) });
     const state = loadSuperAdminState();
@@ -1304,6 +1306,14 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
 
     // ชั่วโมงอบรมที่ผ่านการตรวจยังไม่ครบ = ยังออกหนังสือส่งตัวไม่ได้ (SCRUM-168) — "" = ครบแล้ว
     view.dispatchHoursShortfall = trainingShortfallText(sumTrainingHours(student.trainingRecords));
+
+    // กำลังรอหนังสือ → บอกช่วงวันของรอบส่ง (SCRUM-140) · โหลดไม่ได้ = ไม่แสดงวัน
+    const waitingFor = !wf?.requestLetterIssued ? "REQUEST" : wf.companyResponseStatus === "ACCEPTED" && !wf.dispatchLetterIssued ? "DISPATCH" : null;
+    const term = student.internshipWindow?.term || "";
+    if (waitingFor && term) {
+      const rounds = await loadTermRounds([term]).catch((err) => (console.error("load letter rounds error:", err), null));
+      view.letterRoundText = studentRoundText(rounds?.get(term), waitingFor, todayYmdBangkok());
+    }
     res.json({ success: true, acceptance: view });
   } catch (err) {
     console.error("GET /api/student/acceptance-form error:", err);

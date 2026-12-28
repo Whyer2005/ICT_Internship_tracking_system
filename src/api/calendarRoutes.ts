@@ -17,6 +17,7 @@ import {
   parseCalendarSheet,
   systemCalendarItems,
   validateCalendarInput,
+  withLetterRounds,
   type CalendarInput,
   type CalendarKind,
   type CalendarOwner,
@@ -26,6 +27,8 @@ import { isValidTerm, parseYmd, termSortKey, todayYmdBangkok, ymd } from "../uti
 import { findMajor } from "../utils/majors";
 import { audienceFromActiveRole } from "../utils/notificationRules";
 import { targetWindowOf } from "../utils/studentPhase";
+import { roundCalendarRows } from "../utils/letterRounds";
+import { loadTermRounds } from "./letterRoundRoutes";
 
 const router = express.Router();
 const GUIDE_KEY = "STUDENT_GUIDE";
@@ -109,13 +112,15 @@ router.get("/", async (req: Request, res: Response) => {
     const term = isValidTerm(asked) ? asked : defaultCalendarTerm(terms, own?.term || "", today);
     const items = term ? (await prisma.calendarItem.findMany({ where: { term }, orderBy: [{ startDate: "asc" }, { id: "asc" }] })).map(viewOf) : [];
     const system = isStudent ? systemCalendarItems(own && own.term === term ? [own] : [], true) : systemCalendarItems(windows.filter((w) => w.term === term));
+    // รอบส่งหนังสือของเทอม (SCRUM-140) · โหลดไม่ได้ = ปฏิทินยังต้องเปิดได้
+    const rounds = await loadTermRounds([term]).catch((err) => (console.error("load letter rounds error:", err), null));
     res.json({
       success: true,
       today,
       term,
       terms: terms.map((t) => t.term),
       ownTerm: own?.term || "",
-      items: mergeCalendar(items, system),
+      items: withLetterRounds(mergeCalendar(items, system), roundCalendarRows(rounds?.get(term))),
       facultyItems: items.length,
       canEdit,
       mismatches: canEdit ? calendarMismatches(items, system) : [],
