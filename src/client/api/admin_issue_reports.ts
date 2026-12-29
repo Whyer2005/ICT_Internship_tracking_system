@@ -35,14 +35,7 @@
   const isSafeUrl = (u: unknown) => /^https:\/\//i.test(String(u || ''));
 
   function updateBadge() {
-    const badge = $('badge-issue-open');
-    if (!badge) return;
-    const n = reports.filter((r) => r.status === 'OPEN').length;
-    badge.textContent = `${n} ใหม่`;
-    // .admin-nav-badge ตั้ง display เอง → ใช้ style.display แทน attribute hidden
-    badge.hidden = false;
-    badge.style.display = n === 0 ? 'none' : '';
-    badge.classList.toggle('has-work', n > 0); // แถบเมนูแบบย่อ: จุดสีเมื่อมีงานค้าง
+    w.setNavBadge('badge-issue-open', reports.filter((r) => r.status === 'OPEN').length, 'เรื่องใหม่');
   }
 
   function renderChips() {

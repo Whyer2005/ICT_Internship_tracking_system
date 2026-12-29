@@ -59,33 +59,35 @@ ${trainingRulesDataScript()}
         <nav class="role-nav" aria-label="ส่วนงานอาจารย์">
           <button type="button" id="adv-nav-overview" aria-current="page" onclick="advSidebarGo('overview')">
             <span class="material-icons" aria-hidden="true">grid_view</span>
-            <span>ภาพรวม &amp; รายชื่อนิสิต</span>
+            <span>ภาพรวมนิสิต</span>
           </button>
           <button type="button" id="adv-nav-checklist" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('checklist')">
             <span class="material-icons" aria-hidden="true">fact_check</span>
             <span>Checklist รอตรวจ</span>
             <span id="adv-badge-checklist" class="role-nav-badge">0</span>
           </button>
+          <button type="button" id="adv-nav-companies" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companies')">
+            <span class="material-icons" aria-hidden="true">domain_add</span>
+            <span>บริษัทใหม่รอตรวจ</span>
+            <span id="adv-badge-companies" class="role-nav-badge">0</span>
+          </button>
           <button type="button" id="adv-nav-acceptance" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('acceptance')">
             <span class="material-icons" aria-hidden="true">assignment_turned_in</span>
             <span>แบบตอบรับรอตรวจ</span>
             <span id="adv-badge-acceptance" class="role-nav-badge">0</span>
+          </button>
+          <button type="button" id="adv-nav-up23" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('up23')">
+            <span class="material-icons" aria-hidden="true">account_tree</span>
+            <span>หลักสูตร (UP23)</span>
+            <span id="adv-badge-up23" class="role-nav-badge">0</span>
           </button>
           <button type="button" id="adv-nav-cv" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('cv')">
             <span class="material-icons" aria-hidden="true">description</span>
             <span>CV รอคอมเมนต์</span>
             <span id="adv-badge-cv" class="role-nav-badge">0</span>
           </button>
-          <button type="button" id="adv-nav-up23" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('up23')">
-            <span class="material-icons" aria-hidden="true">account_tree</span>
-            <span>โครงสร้างหลักสูตร (UP23)</span>
-            <span id="adv-badge-up23" class="role-nav-badge">0</span>
-          </button>
-          <button type="button" id="adv-nav-companies" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companies')">
-            <span class="material-icons" aria-hidden="true">domain_add</span>
-            <span>บริษัทใหม่รอตรวจ</span>
-            <span id="adv-badge-companies" class="role-nav-badge">0</span>
-          </button>
+          <!-- เส้นคั่น: ข้างบน = งานที่ต้องตรวจ · ข้างล่าง = ดูข้อมูล -->
+          <div class="side-sep supervisor-hidden"></div>
           <button type="button" id="adv-nav-companysummary" class="supervisor-hidden" aria-current="false" onclick="advSidebarGo('companysummary')">
             <span class="material-icons" aria-hidden="true">leaderboard</span>
             <span>สรุปรายบริษัท</span>
@@ -95,16 +97,7 @@ ${trainingRulesDataScript()}
             <span class="material-icons" aria-hidden="true">event_note</span>
             <span>ปฏิทินฝึกงาน</span>
           </button>
-          <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน) — โหมดอาจารย์นิเทศก์ก็เห็น -->
-          <button type="button" id="adv-nav-notifications" aria-current="false" onclick="window.location.href='/notifications'">
-            <span class="material-icons" aria-hidden="true">notifications</span>
-            <span>การแจ้งเตือน</span>
-          </button>
         </nav>
-        <div class="role-sidebar-note" id="adv-side-note">
-          <strong>นิสิตในที่ปรึกษา</strong>
-          ตัวเลขบนเมนูคืองานที่รออาจารย์ดำเนินการ
-        </div>
       </aside>
       <main class="main-content dashboard-content role-main">
       <div id="advisor-workspace-overview">
@@ -144,7 +137,7 @@ ${trainingRulesDataScript()}
             <div>
               <div style="font-size:12px; font-weight:600; color:#64748B;">นิสิตในความดูแลทั้งหมด</div>
               <div style="font-size:26px; font-weight:800; color:#0F172A; margin-top:2px;" id="notif-total-advisees">0</div>
-              <div style="font-size:11px; color:#64748B;">คน (เฉพาะที่รับผิดชอบ)</div>
+              <div style="font-size:11px; color:#64748B;">คน (ทุกชั้นปี)</div>
             </div>
             <div style="width:44px; height:44px; border-radius:12px; background:#EEF2FF; color:#4338CA; display:flex; align-items:center; justify-content:center;">
               <span class="material-icons">groups</span>
@@ -154,7 +147,7 @@ ${trainingRulesDataScript()}
           <!-- Card 2: Pending Checklist Review -->
           <div onclick="filterByAdvisorNotification('checklist_pending')" style="cursor:pointer; background:#FFFBEB; border:1px solid #FDE68A; border-radius:16px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; transition:transform 0.15s ease;" title="คลิกเพื่อกรองนิสิตที่รอตรวจ Checklist">
             <div>
-              <div style="font-size:12px; font-weight:700; color:#92400E;">รอตรวจ Checklist (3 บริษัท)</div>
+              <div style="font-size:12px; font-weight:700; color:#92400E;">รอตรวจ Checklist</div>
               <div style="font-size:26px; font-weight:800; color:#D97706; margin-top:2px;" id="notif-pending-checklist">0</div>
               <div style="font-size:11px; color:#B45309;">คลิกเพื่อกรองรายการที่รอตรวจ</div>
             </div>

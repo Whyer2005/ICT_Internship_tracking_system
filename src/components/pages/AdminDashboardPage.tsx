@@ -10,6 +10,7 @@ import { NOT_INTERNING_DETAIL_MAX, NOT_INTERNING_REASONS } from "../../utils/not
 import { REVIEW_RECENT_DAYS } from "../../utils/reviewQueue";
 import { REVIEW_QUEUE_CSS } from "./reviewQueueStyles";
 import { COMPANY_SUMMARY_CSS } from "./companySummaryStyles";
+import { adminMenuHtml } from "./notificationsSideNav";
 import { ADMIN_SIDEBAR_NAMES, sidebarCollapseCss, sidebarThemeCss } from "./sidebarStyles";
 
 // ตัวเลือกเหตุผล "ยังไม่ไปฝึกงาน" (Modal ตั้งสถานะนิสิตแบบหลายคน) — ต้นทางเดียวกับ server (src/utils/notInterning.ts)
@@ -62,12 +63,6 @@ const PAGE_STYLES: string[] = [`
     display: none !important;
   }
 
-  #admin-dashboard #badge-acceptance-waiting.has-work,
-  #admin-dashboard #badge-training-pending.has-work {
-    border-color: #FDE68A;
-    background: #FEF3C7;
-    color: #B45309;
-  }
 
   #admin-dashboard .admin-sidebar {
     position: sticky;
@@ -191,30 +186,6 @@ const PAGE_STYLES: string[] = [`
     white-space: nowrap;
   }
 
-  #admin-dashboard #badge-pending-companies,
-  #admin-dashboard #badge-doc-queue {
-    border-color: #FDE68A;
-    background: #FEF3C7;
-    color: #B45309;
-  }
-
-  #admin-dashboard .admin-sidebar-note {
-    margin: auto 16px 16px;
-    padding: 15px;
-    border: 1px solid var(--admin-border);
-    border-radius: 10px;
-    background: #F8FAFC;
-    color: var(--admin-muted);
-    font-size: 15px;
-    line-height: 1.6;
-  }
-
-  #admin-dashboard .admin-sidebar-note strong {
-    display: block;
-    margin-bottom: 3px;
-    color: var(--admin-primary);
-    font-size: 15px;
-  }
 
   #admin-dashboard .admin-main {
     display: block;
@@ -557,11 +528,6 @@ const PAGE_STYLES: string[] = [`
       width: 250px;
     }
 
-    #admin-dashboard .admin-sidebar-note {
-      margin-right: 12px;
-      margin-left: 12px;
-      padding: 10px;
-    }
   }
 
   @media (max-width: 760px) {
@@ -590,8 +556,7 @@ const PAGE_STYLES: string[] = [`
       height: 36px;
     }
 
-    #admin-dashboard .admin-nav-label,
-    #admin-dashboard .admin-sidebar-note {
+    #admin-dashboard .admin-nav-label {
       display: none;
     }
 
@@ -1356,86 +1321,11 @@ ${thaiProvincesDataScript()}
             <div class="admin-brand-subtitle" id="admin-brand-subtitle">Super Admin · ICT UP</div>
           </div>
         </div>
-        <div class="admin-nav-label">เมนูจัดการ</div>
+        <div class="admin-nav-label course-admin-only">เมนูจัดการ</div>
+        <!-- รายการเมนูอยู่ที่ ADMIN_MENU ใน notificationsSideNav.ts -->
         <nav class="admin-workspace-nav" aria-label="ส่วนงานผู้ดูแล">
-          <button type="button" id="ws-tab-overview" aria-current="page" onclick="switchAdminWorkspace('overview')">
-            <span class="material-icons" aria-hidden="true">grid_view</span>
-            <span>ภาพรวม &amp; รายชื่อนิสิต</span>
-          </button>
-          <button type="button" id="ws-tab-training" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('training')">
-            <span class="material-icons" aria-hidden="true">pending_actions</span>
-            <span>ชั่วโมงอบรมรออนุมัติ</span>
-            <span id="badge-training-pending" class="admin-nav-badge">0</span>
-          </button>
-          <button type="button" id="ws-tab-acceptance" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('acceptance')">
-            <span class="material-icons" aria-hidden="true">assignment_turned_in</span>
-            <span>ผลตอบรับจากบริษัท</span>
-            <span id="badge-acceptance-waiting" class="admin-nav-badge">0 คน</span>
-          </button>
-          <button type="button" id="ws-tab-events" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('events')">
-            <span class="material-icons" aria-hidden="true">event_available</span>
-            <span>กิจกรรมอบรม &amp; Check-in</span>
-            <span id="badge-events-count" class="admin-nav-badge">2 กิจกรรม</span>
-          </button>
-          <button type="button" id="ws-tab-checklist" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('checklist')">
-            <span class="material-icons" aria-hidden="true">fact_check</span>
-            <span>แบบฟอร์มเลือกสถานประกอบการ</span>
-            <span id="badge-checklist-version" class="admin-nav-badge">แยกสาขา</span>
-          </button>
-          <button type="button" id="ws-tab-companies" aria-current="false" onclick="switchAdminWorkspace('companies')">
-            <span class="material-icons" aria-hidden="true">business</span>
-            <span>ฐานข้อมูลบริษัท</span>
-            <span id="badge-pending-companies" class="admin-nav-badge staff-only">0 รอยืนยัน</span>
-          </button>
-          <!-- สรุปรายบริษัท (CR-025): เฉพาะอาจารย์ประจำวิชา — เจ้าหน้าที่ใช้ "คิวออกหนังสือ แยกตามบริษัท" แทน (ผู้ใช้ตัดออก 11 ธ.ค. 2569) -->
-          <button type="button" id="ws-tab-companysummary" class="course-admin-only" aria-current="false" onclick="switchAdminWorkspace('companysummary')">
-            <span class="material-icons" aria-hidden="true">leaderboard</span>
-            <span>สรุปรายบริษัท</span>
-          </button>
-          <button type="button" id="ws-tab-coopjobs" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coopjobs')">
-            <span class="material-icons" aria-hidden="true">campaign</span>
-            <span>ประกาศสหกิจศึกษา</span>
-            <span id="badge-coop-postings" class="admin-nav-badge">…</span>
-          </button>
-          <button type="button" id="ws-tab-documents" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('documents')">
-            <span class="material-icons" aria-hidden="true">description</span>
-            <span>ออกหนังสือ &amp; ใบตอบรับ</span>
-            <span id="badge-doc-queue" class="admin-nav-badge">0 รายการ</span>
-          </button>
-          <button type="button" id="ws-tab-unlock" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('unlock')">
-            <span class="material-icons" aria-hidden="true">lock_open</span>
-            <span>รอบฝึกงาน &amp; ปลดล็อก</span>
-            <span id="badge-unlocked-majors" class="admin-nav-badge" title="จำนวนสาขาที่มีรอบเปิดยื่นอยู่ตอนนี้ (นับรวมทุกรุ่น)">4/8 เปิด</span>
-          </button>
-          <button type="button" id="ws-tab-regcheck" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('regcheck')">
-            <span class="material-icons" aria-hidden="true">rule</span>
-            <span>ตรวจสอบกับ REG</span>
-          </button>
-          <button type="button" id="ws-tab-coop" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('coop')">
-            <span class="material-icons" aria-hidden="true">cloud_upload</span>
-            <span>ส่งต่อระบบ Co-op</span>
-          </button>
-          <button type="button" id="ws-tab-issues" class="staff-only" aria-current="false" onclick="switchAdminWorkspace('issues')">
-            <span class="material-icons" aria-hidden="true">support_agent</span>
-            <span>แจ้งปัญหาจากนิสิต</span>
-            <span id="badge-issue-open" class="admin-nav-badge" style="display:none;">0 ใหม่</span>
-          </button>
-          <!-- ปฏิทินฝึกงาน: หน้าเดียวกันทุกบทบาท (เจ้าหน้าที่แก้ได้ · SCRUM-181) -->
-          <button type="button" id="ws-tab-calendar" aria-current="false" onclick="window.location.href='/calendar'">
-            <span class="material-icons" aria-hidden="true">event_note</span>
-            <span>ปฏิทินฝึกงาน</span>
-          </button>
-          <!-- การแจ้งเตือน: ไปหน้า /notifications (หน้านั้นมีแถบเมนูชุดเดียวกัน · กดเมนูอื่นกลับมาหน้านี้) -->
-          <button type="button" id="ws-tab-notifications" aria-current="false" onclick="window.location.href='/notifications'">
-            <span class="material-icons" aria-hidden="true">notifications</span>
-            <span>การแจ้งเตือน</span>
-          </button>
-
+          ${adminMenuHtml()}
         </nav>
-        <div class="admin-sidebar-note" id="admin-sidebar-note">
-          <strong>ศูนย์กลางคณะ ICT</strong>
-          จัดการข้อมูลการฝึกงานและสหกิจศึกษาครบทั้ง 8 สาขาวิชา
-        </div>
       </aside>
       <main class="main-content admin-main">
     <!-- =====================================================================
@@ -4268,11 +4158,7 @@ export default function AdminDashboardPage() {
 // HTML เริ่มต้นเป็นมุมมองอาจารย์ประจำวิชาเลย → ไม่แสดงหน้าแอดมินแวบหนึ่งก่อนสลับ
 const COURSE_BODY_HTML = PAGE_BODY_HTML
   .replace('<div id="admin-dashboard">', '<div id="admin-dashboard" class="is-course-admin">')
-  .replace('id="admin-brand-subtitle">Super Admin · ICT UP<', 'id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<')
-  .replace(
-    /(<div class="admin-sidebar-note" id="admin-sidebar-note">)[\s\S]*?(<\/div>)/,
-    "$1<strong>อาจารย์ประจำวิชา</strong>อนุมัติชั่วโมงอบรม บันทึกผลตอบรับ และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)$2"
-  );
+  .replace('id="admin-brand-subtitle">Super Admin · ICT UP<', 'id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<');
 
 const escHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 
@@ -4281,8 +4167,7 @@ function courseBodyFor(user: any | null): string {
   const dept = user && user.department ? escHtml(String(user.department)) : "";
   if (!dept) return COURSE_BODY_HTML;
   return COURSE_BODY_HTML
-    .replace('id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<', `id="admin-brand-subtitle">อาจารย์ประจำวิชา · ${dept}<`)
-    .replace("<strong>อาจารย์ประจำวิชา</strong>", `<strong>สาขา ${dept}</strong>`);
+    .replace('id="admin-brand-subtitle">อาจารย์ประจำวิชา · ICT UP<', `id="admin-brand-subtitle">อาจารย์ประจำวิชา · ${dept}<`);
 }
 
 export function CourseDashboardPage() {

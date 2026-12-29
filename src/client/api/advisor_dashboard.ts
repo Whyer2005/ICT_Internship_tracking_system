@@ -1353,12 +1353,6 @@ function updateAdvisorSidebarMode() {
   if (root) root.classList.toggle('is-supervisor-mode', isSupervisor);
   const subtitle = document.getElementById('adv-side-subtitle');
   if (subtitle) subtitle.textContent = isSupervisor ? 'อาจารย์นิเทศก์ · ICT UP' : 'อาจารย์ที่ปรึกษา · ICT UP';
-  const note = document.getElementById('adv-side-note');
-  if (note) {
-    note.innerHTML = isSupervisor
-      ? '<strong>นิสิตในการนิเทศ</strong>ดูติดตามสถานะได้อย่างเดียว'
-      : '<strong>นิสิตในที่ปรึกษา</strong>ตัวเลขบนเมนูคืองานที่รออาจารย์ดำเนินการ';
-  }
   if (isSupervisor && currentAdvisorWorkspace !== 'overview') showAdvisorWorkspace('overview');
   syncAdvisorSidebar();
 }

@@ -64,10 +64,6 @@ export const COURSE_THEME = `
     background: #605bd6;
     color: white;
   }
-  #admin-dashboard.is-course-admin .admin-sidebar-note {
-    background: #f6f6ff;
-    border-color: #e4e4fa;
-  }
 
   #admin-dashboard.is-course-admin .admin-summary-card {
     background: white;

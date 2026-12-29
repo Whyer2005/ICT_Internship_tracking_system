@@ -132,12 +132,6 @@ async function initAdminDashboard() {
         if (adminLayout) adminLayout.classList.remove('no-sidebar');
         const brandSubtitle = document.getElementById('admin-brand-subtitle');
         if (brandSubtitle) brandSubtitle.textContent = `อาจารย์ประจำวิชา · ${user.department || 'ICT UP'}`;
-        const sidebarNote = document.getElementById('admin-sidebar-note');
-        if (sidebarNote) {
-          sidebarNote.innerHTML = '<strong></strong>อนุมัติชั่วโมงอบรม บันทึกผลตอบรับ และดูฐานข้อมูลบริษัท (แก้ไขได้เฉพาะเจ้าหน้าที่)';
-          const strong = sidebarNote.querySelector('strong');
-          if (strong) strong.textContent = `สาขา ${user.department || ''}`.trim();
-        }
         const wsParamCi = urlParams.get('ws');
         if (['companies', 'companysummary', 'training', 'acceptance'].includes(wsParamCi) && typeof window.switchAdminWorkspace === 'function') {
           window.switchAdminWorkspace(wsParamCi);
@@ -271,12 +265,7 @@ async function loadDashboardSummary() {
     if (tabActiveBadge) tabActiveBadge.textContent = totalActiveStudents;
     if (tabDroppedBadge) tabDroppedBadge.textContent = totalDroppedStudents;
     if (tabNiBadge) tabNiBadge.textContent = totalNotInterningStudents;
-    const trainingPendingBadge = document.getElementById('badge-training-pending');
-    if (trainingPendingBadge) {
-      const n = Number(data.pendingTrainingCount) || 0;
-      trainingPendingBadge.textContent = `${n} คน`;
-      trainingPendingBadge.classList.toggle('has-work', n > 0);
-    }
+    window.setNavBadge('badge-training-pending', data.pendingTrainingCount, 'คนรออนุมัติชั่วโมงอบรม');
   } catch (err) {
     showSummaryError('เชื่อมต่อเพื่อโหลดข้อมูลสรุปไม่ได้ กรุณาลองใหม่อีกครั้ง');
     console.error('Load dashboard summary error:', err);
@@ -2757,35 +2746,13 @@ window.loadSuperAdminOverview = async function() {
 
     superAdminData = data;
 
-    // Update top tab badges
-    const unlockedCount = data.internshipOverview?.openMajors ?? 0;
-    const totalMajors = data.internshipOverview?.totalMajors ?? 8;
-    const badgeUnlocked = document.getElementById('badge-unlocked-majors');
-    if (badgeUnlocked) badgeUnlocked.textContent = `${unlockedCount}/${totalMajors} เปิด`;
-
-    const badgeEvents = document.getElementById('badge-events-count');
-    if (badgeEvents) badgeEvents.textContent = `${(data.trainingEvents || []).length} กิจกรรม`;
-
-    const badgePendingComp = document.getElementById('badge-pending-companies');
-    if (badgePendingComp) {
-      const cnt = data.pendingMasterCompaniesCount || 0;
-      badgePendingComp.textContent = `${cnt} รอยืนยัน`;
-      badgePendingComp.style.background = cnt > 0 ? '#FEF3C7' : '#E2E8F0';
-      badgePendingComp.style.color = cnt > 0 ? '#B45309' : '#475569';
-      badgePendingComp.classList.toggle('has-work', cnt > 0); // แถบเมนูแบบย่อ: จุดสีเมื่อมีงานค้าง
-    }
+    // ป้ายบนเมนูซ้าย: เฉพาะงานที่รอเจ้าหน้าที่ทำ
+    window.setNavBadge('badge-pending-companies', data.pendingMasterCompaniesCount, 'บริษัทรอยืนยัน');
     if (currentWorkspace === 'companies') renderCompanyMergeLogs();
 
     // คิวงาน = บริษัทที่เจ้าหน้าที่ต้องทำตอนนี้ (ตรงกับปุ่ม "ต้องทำตอนนี้") — ไม่นับที่รอที่ปรึกษา / รอบริษัท / ติด UP23
     const docQueueCount = groupDocQueue(data.documentQueue || []).filter(g => window.DocQueueRules.groupInfo(g.items).bucket === 'ACTION').length;
-    const badgeDocQueue = document.getElementById('badge-doc-queue');
-    if (badgeDocQueue) {
-      badgeDocQueue.textContent = `${docQueueCount} คิวงาน`;
-      badgeDocQueue.style.background = docQueueCount > 0 ? '#FEF3C7' : '#E2E8F0';
-      badgeDocQueue.style.color = docQueueCount > 0 ? '#B45309' : '#475569';
-      badgeDocQueue.style.borderColor = docQueueCount > 0 ? '#FDE68A' : '#CBD5E1';
-      badgeDocQueue.classList.toggle('has-work', docQueueCount > 0);
-    }
+    window.setNavBadge('badge-doc-queue', docQueueCount, 'บริษัทที่ต้องทำตอนนี้');
 
     // Populate Academic Config inputs
     if (data.academicConfig) {
@@ -8566,11 +8533,6 @@ window.loadChecklistSettings = async function(targetVersionId?: number) {
     if (!currentChecklistVersion) {
       currentChecklistVersion = allChecklistVersions.find(v => v.status === 'ACTIVE') || allChecklistVersions[0];
     }
-
-    // อัปเดต badge บนเมนูข้างซ้าย: จำนวนแบบฟอร์มที่เปิดใช้
-    const activeCount = allChecklistVersions.filter(v => v.status === 'ACTIVE').length;
-    const badgeSidebar = document.getElementById('badge-checklist-version');
-    if (badgeSidebar) badgeSidebar.textContent = `${activeCount} แบบฟอร์ม`;
 
     resetChecklistDraftBaseline();
     renderChecklistCoverage();

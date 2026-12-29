@@ -40,6 +40,16 @@
     return Number.isFinite(n) && n > 0 ? clamp(n) : null;
   }
 
+  /** ป้ายตัวเลขบนเมนู = งานที่รอทำ · 0 = ไม่แสดง (สไตล์ .has-work ใน sidebarStyles.ts) */
+  (window as any).setNavBadge = function (id: string, count: unknown, unit = 'รายการที่รอทำ') {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const n = Number(count) || 0;
+    el.textContent = n ? String(n) : '';
+    el.title = n ? `${n} ${unit}` : '';
+    el.classList.toggle('has-work', n > 0);
+  };
+
   function labelOf(item: Element): string {
     return (item.querySelector(':scope > span:nth-child(2)')?.textContent || '').trim();
   }

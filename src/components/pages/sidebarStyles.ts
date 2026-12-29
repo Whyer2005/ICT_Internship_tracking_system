@@ -19,7 +19,6 @@ export interface SidebarClassNames {
   navLabel: string;
   nav: string;
   badge: string;
-  note: string;
 }
 
 export const ROLE_SIDEBAR_NAMES: SidebarClassNames = {
@@ -32,7 +31,6 @@ export const ROLE_SIDEBAR_NAMES: SidebarClassNames = {
   navLabel: ".role-nav-label",
   nav: ".role-nav",
   badge: ".role-nav-badge",
-  note: ".role-sidebar-note",
 };
 
 export const ADMIN_SIDEBAR_NAMES: SidebarClassNames = {
@@ -45,7 +43,6 @@ export const ADMIN_SIDEBAR_NAMES: SidebarClassNames = {
   navLabel: ".admin-nav-label",
   nav: ".admin-workspace-nav",
   badge: ".admin-nav-badge",
-  note: ".admin-sidebar-note",
 };
 
 /** กว้างของแถบไอคอนตอนย่อ */
@@ -121,8 +118,10 @@ export function sidebarCollapseCss(scope: string, n: SidebarClassNames): string 
     ${c} ${n.sidebar} { width: ${SIDEBAR_COLLAPSED_WIDTH}px; }
     ${c} ${n.brand} { justify-content: center; padding: 14px 0; }
     ${c} ${n.brandText},
-    ${c} ${n.navLabel},
-    ${c} ${n.note} { display: none !important; }
+    ${c} ${n.navLabel} { display: none !important; }
+    /* หัวกลุ่ม → เส้นคั่น */
+    ${c} ${n.nav} .side-group { height: 1px; margin: 8px 6px !important; padding: 0 !important; overflow: hidden; background: #E2E8F0; }
+    ${c} ${n.nav} .side-group:first-child { display: none; }
     ${c} ${n.nav} { padding: 12px 10px 18px; }
     ${c} ${n.nav} :is(button, a) {
       position: relative;
@@ -138,8 +137,9 @@ export function sidebarCollapseCss(scope: string, n: SidebarClassNames): string 
       top: 8px;
       right: 12px;
       display: block !important;
-      width: 10px;
-      height: 10px;
+      width: 12px;
+      min-width: 0;
+      height: 12px;
       padding: 0;
       overflow: hidden;
       border: 2px solid #FFFFFF;
@@ -155,74 +155,74 @@ export function sidebarCollapseCss(scope: string, n: SidebarClassNames): string 
   }
 `;
 }
-
-/**
- * หน้าตาแถบเมนูแบบใหม่ (ไอคอนในกรอบมน · เมนูที่เลือกมีแถบครามซ้าย + ไอคอนพื้นคราม · ป้ายตัวเลขมน · กล่องโน้ตพื้นคราม)
- * ต้นแบบ: ส่วน "เมนูด้านซ้าย" + "อ่านง่ายขึ้น" ของ KUMA ใน AdminDashboardPage.tsx (commit 9fe93a2) — ค่าเดิมทุกตัว
- * ต้องวางหลัง sidebarCollapseCss (ปรับตำแหน่งแถบครามตอนย่อ)
- */
-export function sidebarThemeCss(scope: string, n: SidebarClassNames): string {
-  const item = `${scope} ${n.nav} :is(button, a)`;
-  return `
-  ${scope} ${n.sidebar} {
-    font-family: 'Noto Sans Thai', 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
-  ${scope} ${n.brandMark} {
-    background: linear-gradient(135deg, #312E81 0%, #3730A3 55%, #4F46E5 100%);
-    box-shadow: 0 4px 12px rgba(55, 48, 163, 0.28);
-  }
-  ${scope} ${n.brandSubtitle} { color: #64748B; }
-  ${scope} ${n.navLabel} { color: #A5B4FC; font-size: 12.5px; letter-spacing: 0.12em; }
-  ${scope} ${n.nav} { gap: 3px; }
-  ${item} {
-    position: relative;
-    border-radius: 10px !important;
-    color: #475569 !important;
-    font-size: 16px !important;
-    transition: background .15s ease, color .15s ease !important;
-  }
-  ${item} > .material-icons {
-    display: grid; width: 34px; height: 34px; place-items: center;
-    border-radius: 9px; background: #F1F5F9; color: #64748B;
-    font-size: 20px !important;
-    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
-  }
-  ${item}:hover { background: #F5F7FF !important; color: #0F172A !important; }
-  ${item}:hover > .material-icons { background: #E0E7FF; color: #3730A3; }
-  ${item}[aria-current="page"] {
-    border-left-color: transparent !important;
-    background: linear-gradient(90deg, #EEF2FF 0%, #F6F7FF 100%) !important;
-    color: #3730A3 !important;
-  }
-  ${item}[aria-current="page"] > .material-icons {
-    background: linear-gradient(135deg, #3730A3 0%, #4F46E5 100%); color: #FFFFFF;
-    box-shadow: 0 4px 10px rgba(55, 48, 163, 0.30);
-  }
-  ${item}:focus-visible { outline: 2px solid #6366F1; outline-offset: 1px; }
-  @media (min-width: 761px) {
-    /* แถบสีครามที่ขอบซ้ายของเมนูที่เลือก (ชิดขอบแถบเมนู = padding ซ้ายของรายการเมนู) */
-    ${item}[aria-current="page"]::before {
-      content: ""; position: absolute; top: 10px; bottom: 10px; left: -14px;
-      width: 4px; border-radius: 0 4px 4px 0; background: #3730A3;
-    }
-    ${scope} ${n.layout}.is-collapsed ${n.nav} :is(button, a)[aria-current="page"]::before { left: -10px; }
-  }
-  ${scope} ${n.badge} { padding: 2px 9px; border-radius: 999px; font-size: 13.5px; }
-  ${scope} ${n.note} {
-    position: relative; overflow: hidden;
-    border: 0; background: linear-gradient(135deg, #312E81 0%, #3730A3 60%, #4F46E5 100%);
-    color: #C7D2FE; box-shadow: 0 8px 20px rgba(55, 48, 163, 0.22);
-  }
-  ${scope} ${n.note}::after {
-    content: ""; position: absolute; right: -34px; bottom: -44px; width: 120px; height: 120px;
-    border-radius: 50%; background: rgba(255, 255, 255, 0.08); pointer-events: none;
-  }
-  ${scope} ${n.note} strong { color: #FFFFFF; }
-`;
-}
-
+
+/**
+ * หน้าตาแถบเมนูแบบใหม่ (ไอคอนในกรอบมน · เมนูที่เลือกมีแถบครามซ้าย + ไอคอนพื้นคราม · ป้ายตัวเลขมน · หัวกลุ่ม)
+ * ต้นแบบ: ส่วน "เมนูด้านซ้าย" + "อ่านง่ายขึ้น" ของ KUMA ใน AdminDashboardPage.tsx (commit 9fe93a2) — ค่าเดิมทุกตัว
+ * ต้องวางหลัง sidebarCollapseCss (ปรับตำแหน่งแถบครามตอนย่อ)
+ */
+export function sidebarThemeCss(scope: string, n: SidebarClassNames): string {
+  const item = `${scope} ${n.nav} :is(button, a)`;
+  return `
+  ${scope} ${n.sidebar} {
+    font-family: 'Noto Sans Thai', 'Prompt', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  ${scope} ${n.brandMark} {
+    background: linear-gradient(135deg, #312E81 0%, #3730A3 55%, #4F46E5 100%);
+    box-shadow: 0 4px 12px rgba(55, 48, 163, 0.28);
+  }
+  ${scope} ${n.brandSubtitle} { color: #64748B; }
+  ${scope} ${n.navLabel} { color: #64748B; font-size: 14px; letter-spacing: 0; }
+  ${scope} ${n.nav} { gap: 3px; }
+  ${item} {
+    position: relative;
+    min-height: 44px;
+    padding: 5px 12px !important;
+    border-radius: 10px !important;
+    color: #475569 !important;
+    font-size: 16px !important;
+    transition: background .15s ease, color .15s ease !important;
+  }
+  ${item} > .material-icons {
+    display: grid; width: 32px; height: 32px; place-items: center;
+    border-radius: 9px; background: #F1F5F9; color: #64748B;
+    font-size: 20px !important;
+    transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+  }
+  ${item}:hover { background: #F5F7FF !important; color: #0F172A !important; }
+  ${item}:hover > .material-icons { background: #E0E7FF; color: #3730A3; }
+  ${item}[aria-current="page"] {
+    border-left-color: transparent !important;
+    background: linear-gradient(90deg, #EEF2FF 0%, #F6F7FF 100%) !important;
+    color: #3730A3 !important;
+  }
+  ${item}[aria-current="page"] > .material-icons {
+    background: linear-gradient(135deg, #3730A3 0%, #4F46E5 100%); color: #FFFFFF;
+    box-shadow: 0 4px 10px rgba(55, 48, 163, 0.30);
+  }
+  ${item}:focus-visible { outline: 2px solid #6366F1; outline-offset: 1px; }
+  @media (min-width: 761px) {
+    /* แถบสีครามที่ขอบซ้ายของเมนูที่เลือก (ชิดขอบแถบเมนู = padding ซ้ายของรายการเมนู) */
+    ${item}[aria-current="page"]::before {
+      content: ""; position: absolute; top: 10px; bottom: 10px; left: -14px;
+      width: 4px; border-radius: 0 4px 4px 0; background: #3730A3;
+    }
+    ${scope} ${n.layout}.is-collapsed ${n.nav} :is(button, a)[aria-current="page"]::before { left: -10px; }
+  }
+  ${scope} ${n.badge} { padding: 2px 9px; border-radius: 999px; font-size: 13.5px; }
+  /* ป้ายตัวเลข = งานที่รอทำเท่านั้น · ไม่มีงาน = ไม่แสดง */
+  ${scope} ${n.badge} { min-width: 28px; box-sizing: border-box; text-align: center; border: 1px solid #FDE68A; background: #FEF3C7; color: #B45309; }
+  ${scope} ${n.badge}:not(.has-work) { display: none; }
+  /* หัวกลุ่ม + เส้นคั่นท้ายเมนู */
+  ${scope} ${n.nav} .side-group { padding: 16px 12px 4px; color: #64748B; font-size: 14px; font-weight: 700; line-height: 1.4; }
+  ${scope} ${n.nav} .side-group:first-child { padding-top: 14px; }
+  ${scope} ${n.nav} .side-sep { height: 1px; margin: 12px 12px 8px; background: #E2E8F0; }
+  @media (max-width: 760px) { ${scope} ${n.nav} :is(.side-group, .side-sep) { display: none; } } /* จอแคบ: เมนูเป็นแถวแนวนอน */
+`;
+}
+
 /** แถบเมนู .role-* (หน้าตาเดียวกับ .admin-*) พร้อมโหมดย่อ */
 export function roleSidebarCss(scope: string): string {
   return `
@@ -355,27 +355,6 @@ export function roleSidebarCss(scope: string): string {
     font-weight: 700;
     white-space: nowrap;
   }
-  ${scope} .role-nav-badge.has-work {
-    border-color: #FDE68A;
-    background: #FEF3C7;
-    color: #B45309;
-  }
-  ${scope} .role-sidebar-note {
-    margin: auto 16px 16px;
-    padding: 15px;
-    border: 1px solid var(--side-border);
-    border-radius: 10px;
-    background: #F8FAFC;
-    color: var(--side-muted);
-    font-size: 15px;
-    line-height: 1.6;
-  }
-  ${scope} .role-sidebar-note strong {
-    display: block;
-    margin-bottom: 3px;
-    color: var(--side-primary);
-    font-size: 15px;
-  }
   /* !important: กัน .main-content / .main-content.dashboard-content (margin-inline: 10vw) ใน modern-ict.css ทับ — แบบเดียวกับ .admin-main */
   ${scope} .role-main.main-content {
     width: 100%;
@@ -389,7 +368,6 @@ export function roleSidebarCss(scope: string): string {
   @media (max-width: 1000px) {
     ${scope} .role-layout { grid-template-columns: 250px minmax(0, 1fr); }
     ${scope} .role-sidebar { width: 250px; }
-    ${scope} .role-sidebar-note { margin-right: 12px; margin-left: 12px; padding: 10px; }
   }
   @media (max-width: 760px) {
     ${scope} .role-layout { display: block; min-height: 0; }
@@ -405,7 +383,6 @@ export function roleSidebarCss(scope: string): string {
     ${scope} .role-brand { min-height: 62px; padding: 8px 16px; }
     ${scope} .role-brand-mark { width: 36px; height: 36px; }
     ${scope} .role-nav-label,
-    ${scope} .role-sidebar-note { display: none; }
     ${scope} .role-nav {
       flex-direction: row;
       overflow-x: auto;

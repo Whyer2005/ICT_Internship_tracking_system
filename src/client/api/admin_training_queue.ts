@@ -60,12 +60,7 @@
       el.title = `${n} คน`;
     });
     // ตัวเลขบนเมนูซ้าย = จำนวนนิสิตที่มีรายการรอตรวจ (ตรงกับ pendingTrainingCount ของ dashboard-summary)
-    const badge = $('badge-training-pending');
-    if (badge) {
-      const n = studentsWith('pending');
-      badge.textContent = `${n} คน`;
-      badge.classList.toggle('has-work', n > 0);
-    }
+    w.setNavBadge('badge-training-pending', studentsWith('pending'), 'คนรออนุมัติชั่วโมงอบรม');
   }
 
   const INTRO: Record<Tab, () => string> = {

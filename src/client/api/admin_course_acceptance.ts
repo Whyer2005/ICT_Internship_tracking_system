@@ -24,12 +24,7 @@
       el.textContent = String(data[t].length);
       el.classList.toggle('has-work', t === 'waiting' && data[t].length > 0);
     });
-    const badge = $('badge-acceptance-waiting');
-    if (badge) {
-      const n = studentsIn('waiting');
-      badge.textContent = `${n} คน`;
-      badge.classList.toggle('has-work', n > 0);
-    }
+    w.setNavBadge('badge-acceptance-waiting', studentsIn('waiting'), 'คนรอผลตอบรับ');
   }
 
   function studentHtml(s: any): string {
