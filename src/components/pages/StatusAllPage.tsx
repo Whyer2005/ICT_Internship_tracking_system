@@ -83,37 +83,36 @@ const STUDENT_PROFILE_CONTENT_HTML = `
           <label for="prof-gpa">เกรดเฉลี่ยสะสม (GPAX) <span class="student-profile-reg-badge">🔒 REG</span></label>
           <input class="input-field" id="prof-gpa" inputmode="decimal" placeholder="ยังไม่มีข้อมูลจาก REG" readonly />
         </div>
-        <!-- ตรวจสอบโครงสร้างหลักสูตร (UP23) — นิสิตตรวจเองใน REG (SCRUM-159) · เติมโดย status_up23.js -->
-        <div class="student-profile-field student-profile-field-full" id="up23-section">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <label style="margin:0;">ตรวจสอบโครงสร้างหลักสูตร (UP23) <span class="student-profile-required">*</span></label>
-            <span id="up23-status"></span>
-            <!-- ต้องกดปุ่มนี้ไปดูใน REG ก่อน ตัวเลือกติด/ไม่ติดวิชาจึงจะขึ้น (บังคับกดทุกครั้ง — ประชุม 15 ธ.ค. 2569) -->
-            <a id="up23-reg-link" href="https://reg.up.ac.th/app/main" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="margin-left:auto; display:inline-flex; align-items:center; gap:4px;">
-              <span class="material-icons" style="font-size:16px;">open_in_new</span> ตรวจสอบโครงสร้างหลักสูตร
-            </a>
-          </div>
-          <p class="student-profile-hint" id="up23-path" style="margin:4px 0 8px;">วิธีดู: เข้าสู่ระบบ REG → เมนู "ประมวลผลการศึกษา" → "ตรวจสอบโครงสร้างหลักสูตร (UP23)"</p>
-          <div id="up23-body"><p class="student-profile-hint">กำลังโหลด…</p></div>
-        </div>
         <!-- "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — แสดงเฉพาะคนที่เคยแก้ข้อมูลที่ล็อก · เติมโดย status_all.js -->
         <p class="student-profile-hint student-profile-field-full" id="prof-edit-count" style="display:none; margin:0;"></p>
       </div>
     </section>
   </div>
 
+  <!-- ตรวจสอบโครงสร้างหลักสูตร (UP23) — นิสิตตรวจเองใน REG (SCRUM-159) · เติมโดย status_up23.js -->
+  <section class="student-profile-card student-profile-education-fields" id="up23-section">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <h3 class="student-profile-card-title" style="margin:0;"><span class="material-icons">fact_check</span> ตรวจสอบโครงสร้างหลักสูตร (UP23) <span class="student-profile-required">*</span></h3>
+      <span id="up23-status"></span>
+      <!-- ต้องกดปุ่มนี้ไปดูใน REG ก่อน ตัวเลือกติด/ไม่ติดวิชาจึงจะขึ้น (บังคับกดทุกครั้ง — ประชุม 15 ธ.ค. 2569) -->
+      <a id="up23-reg-link" href="https://reg.up.ac.th/app/main" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="margin-left:auto; display:inline-flex; align-items:center; gap:4px;">
+        <span class="material-icons" style="font-size:16px;">open_in_new</span> ตรวจสอบโครงสร้างหลักสูตร
+      </a>
+    </div>
+    <div class="student-profile-field">
+      <p class="student-profile-hint" id="up23-path" style="margin:4px 0 8px;">วิธีดู: เข้าสู่ระบบ REG → เมนู "ประมวลผลการศึกษา" → "ตรวจสอบโครงสร้างหลักสูตร (UP23)"</p>
+      <div id="up23-body"><p class="student-profile-hint">กำลังโหลด…</p></div>
+    </div>
+  </section>
+
   <div class="student-profile-middle-grid">
     <section class="student-profile-card">
       <h3 class="student-profile-card-title"><span class="material-icons">person_outline</span> ข้อมูลส่วนบุคคลและการศึกษา</h3>
       <div class="student-profile-fields">
-        <div class="student-profile-field">
+        <div class="student-profile-field student-profile-field-full">
           <label for="prof-advisor">อาจารย์ที่ปรึกษา</label>
           <!-- นิสิตเลือกเองไม่ได้แล้ว: เจ้าหน้าที่/อาจารย์ประจำวิชาเป็นผู้กำหนด (ลดการเลือกผิด) -->
           <input class="input-field" id="prof-advisor" type="text" readonly value="" placeholder="ยังไม่ได้กำหนด — เจ้าหน้าที่จะเป็นผู้กำหนดให้" title="อาจารย์ที่ปรึกษากำหนดโดยเจ้าหน้าที่ — นิสิตแก้ไขเองไม่ได้" />
-        </div>
-        <div class="student-profile-field">
-          <label for="prof-phone">เบอร์โทรศัพท์ติดต่อ <span class="student-profile-required">*</span></label>
-          <input class="input-field" id="prof-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" title="กรุณากรอกเบอร์โทรศัพท์เป็นตัวเลข 10 หลัก" required value="" />
         </div>
         <div class="student-profile-field">
           <label for="prof-internship-start">วันที่เริ่มฝึกงาน <span class="student-profile-reg-badge" title="เจ้าหน้าที่กำหนดตามรอบออกฝึก">🔒 ตามรอบ</span></label>
@@ -128,12 +127,16 @@ const STUDENT_PROFILE_CONTENT_HTML = `
 
     <section class="student-profile-card">
       <h3 class="student-profile-card-title"><span class="material-icons">link</span> ข้อมูลการติดต่อและโซเชียลมีเดีย</h3>
-      <div class="student-profile-fields student-profile-contact-fields">
+      <div class="student-profile-fields">
         <div class="student-profile-field">
           <label for="prof-lineId">Internship Email (gmail.com) <span class="student-profile-required">*</span></label>
           <input class="input-field" id="prof-lineId" type="email" pattern="[^@\\s]+@gmail\\.com" title="กรุณากรอกอีเมลที่ลงท้ายด้วย @gmail.com" required value="" placeholder="name@gmail.com" />
         </div>
         <div class="student-profile-field">
+          <label for="prof-phone">เบอร์โทรศัพท์ติดต่อ <span class="student-profile-required">*</span></label>
+          <input class="input-field" id="prof-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" title="กรุณากรอกเบอร์โทรศัพท์เป็นตัวเลข 10 หลัก" required value="" />
+        </div>
+        <div class="student-profile-field student-profile-field-full">
           <label for="prof-facebook">Github</label>
           <input class="input-field" id="prof-facebook" type="text" value="" placeholder="Github" />
         </div>

@@ -1,0 +1,465 @@
+/* ==========================================================================
+   หน้าตาฝั่งนิสิต: ขาว โปร่ง ข้อความครามเข้ม สีหลักชุดเดิมของระบบ
+   ทุกกฎอยู่ใต้ html.student-ui (PageShell ใส่ให้เมื่อผู้ใช้เป็นนิสิต) จึงไม่กระทบหน้าอาจารย์และเจ้าหน้าที่
+   ลำดับ: สเกล → พื้น → แถบบน → การ์ด → ฟอร์ม → ปุ่ม → ตาราง/ป้าย → หน้าแรก → จัดการข้อมูลฝึกงาน → หน้าอื่น
+   !important ใช้เฉพาะจุดที่ต้องชนะ modern-ict.css, inline style หรือ <style> ของหน้า
+   ========================================================================== */
+html.student-ui {
+  --s-primary: #4338CA;
+  --s-primary-hover: #3730A3;
+  --s-soft: #EEF2FF;
+  --s-navy: #1E1B4B;
+  --s-ink: #334155;
+  --s-muted: #586579;
+  --s-line: #E5EAF2;
+  --s-line-strong: #CBD5E1;
+  --s-quiet: #F8FAFC;
+  --s-ok: #047857;
+  --s-warn: #92400E;
+  --s-bad: #B91C1C;
+  zoom: .9; /* เดิม .8 ตัวหนังสือเล็กเกินอ่าน */
+}
+html.student-ui .student-scale { --student-zoom: 1; zoom: 1; }
+
+html.student-ui body {
+  background: #FBFCFE !important;
+  color: var(--s-ink) !important;
+  line-height: 1.6;
+}
+html.student-ui :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--s-primary); outline-offset: 2px; }
+html.student-ui ::selection { background: #C7D2FE; color: var(--s-navy); }
+
+/* --- แถบบน ------------------------------------------------------------- */
+html.student-ui .header-bar.ict-persistent-topbar {
+  min-height: 72px;
+  padding: 0 28px !important;
+  gap: 0 20px;
+  background: #FFF !important;
+  border-bottom-color: var(--s-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+}
+html.student-ui .ict-topbar-identity { padding: 10px 0; }
+html.student-ui .ict-role-avatar.role-student { width: 42px; height: 42px; border-radius: 12px; background: #D1FAE5; color: #065F46; box-shadow: none; }
+html.student-ui .ict-identity-topline { order: 2; gap: 6px; }
+html.student-ui .ict-identity-label { display: none; }
+html.student-ui .ict-user-fullname { font-size: 15.5px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .ict-user-subinfo { font-size: 13.5px; color: var(--s-muted); }
+html.student-ui :is(.ict-role-pill, #ict-topbar-dept-badge) { padding: 0 !important; border: 0 !important; background: none !important; color: var(--s-muted) !important; font-size: 13.5px !important; font-weight: 400 !important; }
+html.student-ui .ict-role-pill.role-student { color: #065F46 !important; font-weight: 500 !important; }
+html.student-ui .ict-topbar-center { gap: 2px; margin-left: auto; }
+html.student-ui .ict-topbar-center .nav-link { min-height: 44px; padding: 0 12px !important; border-radius: 10px !important; color: #475569 !important; font-size: 15px !important; font-weight: 500 !important; }
+html.student-ui .ict-topbar-center .nav-link:hover { background: transparent !important; color: var(--s-navy) !important; }
+html.student-ui .ict-topbar-center .nav-link.active { background: transparent !important; color: var(--s-primary) !important; box-shadow: none !important; }
+html.student-ui .ict-logout-btn { min-height: 44px; padding: 0 10px; border: 0 !important; background: none !important; color: #475569 !important; font-size: 14.5px; font-weight: 500; }
+html.student-ui .ict-logout-btn:hover { background: #FEF2F2 !important; color: var(--s-bad) !important; }
+html.student-ui .nav-more-menu { border-color: var(--s-line); }
+html.student-ui .nav-more-icon { background: none; }
+html.student-ui .nav-more-text b { font-size: 15px; font-weight: 600; }
+html.student-ui .nav-more-text small { font-size: 14px; color: var(--s-muted); }
+@media (min-width: 1201px) {
+  html.student-ui .ict-topbar-center { align-self: stretch; align-items: stretch; padding: 0; border: 0; border-radius: 0; background: none; }
+  html.student-ui .nav-more { display: flex; align-items: stretch; }
+  html.student-ui .ict-topbar-center .nav-link { position: relative; }
+  html.student-ui .ict-topbar-center .nav-link::after { content: ""; position: absolute; inset: auto 12px -1px; height: 2px; border-radius: 2px; background: var(--s-primary); transform: scaleX(0); transition: transform .2s cubic-bezier(.22, 1, .36, 1); }
+  html.student-ui .ict-topbar-center .nav-link.active::after { transform: scaleX(1); }
+}
+@media (min-width: 1201px) and (max-width: 1400px) {
+  html.student-ui .ict-topbar-center .nav-link { padding: 0 9px !important; }
+  html.student-ui .ict-topbar-center .nav-link > .material-icons:first-child { display: none; }
+  html.student-ui .ict-user-subinfo { display: none; }
+}
+@media (max-width: 1200px) {
+  html.student-ui .header-bar.ict-persistent-topbar { padding: 0 16px !important; }
+  html.student-ui .ict-persistent-topbar .menu-toggle { width: 48px; height: 48px; }
+  html.student-ui .ict-topbar-center.header-nav { border-color: var(--s-line); }
+  html.student-ui .ict-topbar-center.header-nav .nav-link { min-height: 50px; font-size: 16px !important; }
+  html.student-ui .ict-topbar-center.header-nav .nav-link.active { background: var(--s-soft) !important; }
+  html.student-ui .ict-persistent-topbar .ict-topbar-center.header-nav .nav-link.nav-logout { color: var(--s-bad) !important; }
+}
+@media (max-width: 700px) {
+  html.student-ui .ict-user-subinfo { display: none; }
+  html.student-ui .ict-topbar-identity { max-width: calc(100% - 60px); }
+  html.student-ui .ict-user-fullname { overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+}
+
+/* --- พื้นที่เนื้อหา + ขนาดอักษรขั้นต่ำ ----------------------------------- */
+html.student-ui .main-content { max-width: 1240px !important; margin: 32px auto 64px !important; padding: 0 24px !important; }
+html.student-ui .student-scale .main-content.dashboard-content { max-width: 1320px !important; margin-inline: auto !important; padding-inline: 24px !important; }
+@media (max-width: 700px) {
+  html.student-ui .main-content,
+  html.student-ui .student-scale .main-content.dashboard-content { margin: 16px auto 40px !important; padding-inline: 14px !important; }
+}
+html.student-ui .main-content :is(.text-xs, [class*="text-[9px]"], [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[12px]"]):not(.material-icons) { font-size: 14px; line-height: 1.6; }
+html.student-ui .main-content :is(.text-sm, [class*="text-[13px]"]):not(.material-icons) { font-size: 15px; line-height: 1.6; }
+html.student-ui .main-content :is([style*="font-size:10"], [style*="font-size:11"], [style*="font-size:12"], [style*="font-size: 10"], [style*="font-size: 11"], [style*="font-size: 12"]):not(.material-icons) { font-size: 14px !important; line-height: 1.6; }
+html.student-ui .main-content :is([style*="font-size:13"], [style*="font-size: 13"]):not(.material-icons) { font-size: 14.5px !important; line-height: 1.6; }
+html.student-ui .main-content :is(.text-gray-300, .text-gray-400, .text-slate-400) { color: var(--s-muted); }
+
+/* --- การ์ด: พื้นขาว หัวเป็นข้อความ ไม่มีแถบสี ------------------------------- */
+html.student-ui :is(.card, .student-info-section, .company-card) { margin-top: 0 !important; margin-bottom: 24px !important; border-color: var(--s-line) !important; border-radius: 18px !important; box-shadow: none !important; }
+html.student-ui :is(.card-header, .company-header) { min-height: 0; padding: 22px 28px 0 !important; background: none !important; border: 0 !important; color: var(--s-navy); }
+html.student-ui .card-header :is(.card-title, h2, h3) { color: var(--s-navy) !important; font-size: 20px !important; font-weight: 600 !important; line-height: 1.5; }
+html.student-ui .card-header p { color: var(--s-muted) !important; }
+html.student-ui .card-header .header-icon { display: none; }
+html.student-ui :is(.card-body, .student-info-body) { padding: 22px 28px 28px !important; }
+@media (max-width: 700px) {
+  html.student-ui :is(.card-header, .company-header) { padding: 18px 18px 0 !important; }
+  html.student-ui :is(.card-body, .student-info-body) { padding: 16px 18px 20px !important; }
+}
+
+/* --- ฟอร์ม ------------------------------------------------------------- */
+html.student-ui .input-field { min-height: 48px; border: 1px solid var(--s-line-strong) !important; border-radius: 11px !important; color: #1E293B !important; font-size: 15.5px !important; font-weight: 400; }
+html.student-ui .input-field::placeholder { color: #66758A; opacity: 1; }
+html.student-ui .input-field:focus { border-color: var(--s-primary) !important; box-shadow: 0 0 0 3px rgba(67, 56, 202, .13) !important; }
+html.student-ui .input-field:is([readonly], :disabled) { border-color: transparent !important; background-color: #F1F5F9 !important; color: #475569 !important; }
+html.student-ui .main-content label:is(.form-label, [class*="text-[20px]"]) { color: var(--s-navy); font-size: 15px; font-weight: 500; line-height: 1.5; }
+/* ช่องที่แก้ได้ดูออกจากพื้นขาวอยู่แล้ว เหลือป้ายเฉพาะช่องที่ล็อก */
+html.student-ui label .srs-editable-tag { display: none; }
+html.student-ui :is(.srs-reg-lock-tag, .student-profile-reg-badge) { gap: 4px; padding: 0; border: 0; background: none; color: var(--s-muted); font-size: 13.5px; font-weight: 400; }
+html.student-ui .srs-reg-lock-tag::before { content: "lock"; font: 15px/1 "Material Icons"; font-feature-settings: "liga"; }
+html.student-ui .srs-editable-tag { padding: 0; border: 0; background: none; color: var(--s-ok); font-size: 13.5px; font-weight: 400; }
+
+/* --- ปุ่ม: หนึ่งปุ่มหลักต่อส่วน ------------------------------------------- */
+html.student-ui .btn { min-height: 46px; border-radius: 12px !important; font-weight: 500 !important; }
+html.student-ui .btn:is(.btn-primary, .btn-success) { background: var(--s-primary) !important; box-shadow: none; color: #FFF !important; }
+html.student-ui .btn:is(.btn-primary, .btn-success):hover:not(:disabled) { background: var(--s-primary-hover) !important; transform: none; box-shadow: none; }
+html.student-ui .btn:is(.btn-outline, .btn-tonal) { background: #FFF !important; border: 1px solid var(--s-line-strong) !important; color: var(--s-primary) !important; box-shadow: none; }
+html.student-ui .btn:is(.btn-outline, .btn-tonal):hover:not(:disabled) { background: var(--s-soft) !important; border-color: #C7D2FE !important; }
+
+/* --- ตาราง ------------------------------------------------------------- */
+html.student-ui .data-table thead th { padding: 12px 16px !important; background: none !important; border-bottom: 1px solid var(--s-line) !important; color: var(--s-muted) !important; font-size: 14.5px !important; font-weight: 500 !important; }
+html.student-ui .data-table tbody td { border-bottom-color: #EEF2F7 !important; font-size: 15px; }
+
+/* ป้ายสถานะ: ไอคอน + ข้อความสี ไม่ต้องมีกรอบ */
+html.student-ui .trn-status { padding: 0; border: 0; background: none; font-size: 14px; font-weight: 500; }
+html.student-ui .trn-status .material-icons { font-size: 17px; }
+html.student-ui .trn-status--pass { color: var(--s-ok); }
+html.student-ui .trn-status--wait { color: var(--s-warn); }
+
+/* --- หน้าแรก ------------------------------------------------------------ */
+html.student-ui .dashboard-content > .card { padding: 0 !important; }
+html.student-ui .dashboard-content > .card > .bg-white { padding: 18px 28px 26px; }
+html.student-ui :is(.avatar-check, .id-badge, .section-title-bar) { display: none; }
+html.student-ui .dash-info { padding-bottom: 24px; border-bottom-color: var(--s-line); }
+html.student-ui .dash-info-col + .dash-info-col { border-left-color: var(--s-line); }
+html.student-ui .dash-info-name { font-size: 17px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dash-info-name-en { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--s-muted); }
+html.student-ui .dash-info-head { font-size: 15px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dash-info-head > .material-icons { display: none; }
+html.student-ui .dash-info-reg { gap: 4px; padding: 0; border: 0; background: none; color: var(--s-muted); font-size: 13.5px; font-weight: 400; }
+html.student-ui .dash-info-reg .material-icons { font-size: 14px; }
+html.student-ui :is(.dash-info-line, .dash-info-dl, .dash-info-contact, .dash-info-period li) { font-size: 14.5px; }
+html.student-ui :is(.dash-info-dl dt, .dash-info-period-label, .dash-info-line) { color: var(--s-muted); font-weight: 400; }
+html.student-ui :is(.dash-info-dl dd, .dash-info-line b, .dash-info-period b) { color: var(--s-ink); font-weight: 500; }
+html.student-ui :is(.dash-info-contact, .dash-info-period, .dash-info-line) .material-icons { color: #7C8AA0; }
+html.student-ui .dash-info-period li { padding: 0; border: 0; background: none; }
+
+/* สถานะอนุมัติที่ฝึกงาน: สามช่องเรียบ แถบความคืบหน้ารวมอยู่ด้านบนสุดของหน้าแล้ว */
+html.student-ui .dsp-head-title h3 { font-size: 16px; font-weight: 600; color: var(--s-navy); }
+html.student-ui :is(#dsp-progress-text, .dsp-head-tags, .dsp-progress, .dsp-step-bignum, .dsp-step-tab, .dsp-arrow, .dsp-avatar) { display: none; }
+html.student-ui .dsp-steps { gap: 16px; margin-top: 14px; }
+html.student-ui :is(.dsp-step, .dsp-step--hl, .dsp-step--hl.dsp-step--focus) { align-items: flex-start; margin: 0; padding: 16px 18px; border: 0; border-radius: 14px; background: var(--s-quiet); box-shadow: none; }
+html.student-ui .dsp-steps .dsp-step--hl.dsp-step { background: var(--s-soft); }
+html.student-ui .dsp-step .dsp-step-num { width: 32px; height: 32px; border: 0; background: #E2E8F0; color: #475569; font-size: 15px; font-weight: 600; box-shadow: none; }
+html.student-ui .dsp-step--done .dsp-step-num { background: #D1FAE5; color: #065F46; }
+html.student-ui .dsp-step--active .dsp-step-num { background: var(--s-primary); color: #FFF; }
+html.student-ui .dsp-step-num .material-icons { font-size: 19px; }
+html.student-ui .dsp-step .dsp-step-title { font-size: 16px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dsp-step :is(.dsp-step-no, .dsp-step-when, .dsp-step-sub, .dsp-reviewer) { color: var(--s-muted); font-size: 14px; font-weight: 400; }
+html.student-ui .dsp-step--done .dsp-step-when { color: var(--s-ok); }
+html.student-ui .dsp-step--active .dsp-step-when { color: var(--s-primary); font-weight: 500; }
+html.student-ui .dsp-chips { gap: 2px 14px; }
+html.student-ui .dsp-step .dsp-mini { padding: 0; border: 0; background: none; color: var(--s-muted); font-size: 14px; font-weight: 400; }
+html.student-ui .dsp-step .dsp-mini--ok { color: var(--s-ok); }
+html.student-ui .dsp-mini .material-icons { font-size: 16px; }
+html.student-ui .dsp-foot { gap: 6px 26px; margin-top: 18px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--s-muted); }
+html.student-ui .dsp-foot-pos { flex: 0 1 auto; flex-wrap: wrap; }
+html.student-ui .dsp-foot-pos .material-icons { display: none; }
+html.student-ui .dsp-foot b { color: var(--s-navy); font-weight: 500; }
+html.student-ui .dsp-chip { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
+html.student-ui .dsp-foot-link { min-height: 32px; margin-left: auto; color: var(--s-primary); font-weight: 500; }
+
+/* กำหนดส่ง: แถวเดียวต่อรายการ */
+html.student-ui #dash-step-deadlines { margin-bottom: 24px !important; padding: 20px 28px !important; border-color: var(--s-line) !important; border-radius: 18px !important; box-shadow: none !important; }
+html.student-ui #dash-step-deadlines h3 { font-size: 18px !important; font-weight: 600 !important; }
+html.student-ui #dash-step-deadlines > div > .material-icons { display: none; }
+html.student-ui #dash-step-deadlines ul { gap: 12px 40px !important; }
+html.student-ui #dash-step-deadlines li { flex: 0 1 auto !important; padding: 0 !important; border: 0 !important; background: none !important; }
+html.student-ui #dash-step-deadlines li div { font-weight: 400 !important; }
+html.student-ui #dash-step-deadlines li > div > div:first-child { font-weight: 500 !important; }
+
+@media (min-width: 1000px) {
+  html.student-ui #dash-step-deadlines:not([style*="none"]) { display: flex !important; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 40px; }
+  html.student-ui #dash-step-deadlines > div { margin: 0 !important; }
+}
+/* ปุ่มหลักของหน้าแรกอยู่ที่สรุปบนสุด ปุ่มนี้จึงเป็นปุ่มรอง */
+html.student-ui .btn#dashboard-action-btn { background: #FFF !important; border: 1px solid var(--s-line-strong) !important; color: var(--s-primary) !important; }
+html.student-ui .btn#dashboard-action-btn:hover { background: var(--s-soft) !important; }
+
+/* ข้อมูลการฝึกงาน: สามคอลัมน์บนพื้นเดียวกัน ไม่ซ้อนกรอบ */
+html.student-ui .dashboard-content > .card:last-of-type { padding: 24px 28px 28px !important; }
+html.student-ui .dashboard-content h2.text-2xl { font-size: 20px; font-weight: 600; line-height: 1.5; color: var(--s-navy); }
+html.student-ui .dashboard-content h2.text-2xl + p { padding-left: 0 !important; font-size: 15px; color: var(--s-muted); }
+html.student-ui .dashboard-content .border-b.pb-6 { padding-bottom: 18px; border: 0; }
+html.student-ui .dashboard-content .mt-6 { margin-top: 0; }
+html.student-ui .dashboard-content .soft-card { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+html.student-ui .dashboard-content .soft-card p.font-bold { font-size: 16px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dashboard-content .soft-card p.font-bold > .material-icons { display: none; }
+html.student-ui .dashboard-content .soft-card .rounded-full.bg-gray-100 { padding: 0; background: none; color: var(--s-muted); font-weight: 400; }
+html.student-ui .dash-cv-col { width: 250px; }
+html.student-ui .dash-cv-box { flex: none; min-height: 0; aspect-ratio: 5 / 6; border-color: var(--s-line); border-radius: 14px; background: var(--s-quiet); }
+html.student-ui .dash-cv-col .border-t { border: 0; padding-top: 0; }
+html.student-ui .dash-cv-col .border-t > div { padding: 0; border: 0; background: none; }
+html.student-ui #display-cv-status :is(span, a, button):not(.material-icons) { padding: 0; border: 0; background: none; font-size: 15px; font-weight: 500; }
+html.student-ui .dash-train-row { gap: 24px 32px; }
+html.student-ui .dash-company-col { flex: 1 1 280px; padding-left: 32px; border-left: 1px solid var(--s-line); }
+html.student-ui .dash-train-main .soft-card { display: flex; flex-direction: column; }
+html.student-ui .dash-train-main .skill-progress-grid { order: 1; }
+html.student-ui .dash-train-main .trn-criteria-row { order: 2; margin: 10px 0 14px; }
+html.student-ui .dash-train-main #student-training-table { order: 3; }
+html.student-ui .dash-train-main #training-reject-notes { order: 4; }
+html.student-ui .skill-progress-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin-top: 0; }
+html.student-ui .skill-progress-item { padding: 0; border: 0; background: none; }
+html.student-ui .skill-progress-head { flex-wrap: wrap; }
+html.student-ui .skill-progress-label { font-size: 14.5px; font-weight: 400; color: var(--s-ink); }
+html.student-ui .skill-dot { display: none; }
+html.student-ui .progress-note-value { padding: 0; border: 0; background: none; color: var(--s-navy); font: 500 14.5px/1.6 Inter, Prompt, sans-serif; font-variant-numeric: tabular-nums; }
+html.student-ui .progress-track { height: 7px; }
+html.student-ui .progress-fill { background: var(--s-primary); }
+html.student-ui #student-training-table { border: 0; border-radius: 0; }
+html.student-ui #student-training-table .student-training-scroll { max-height: 360px; }
+html.student-ui #student-training-table :is(th, td) { height: 46px; border: 0 !important; border-bottom: 1px solid var(--s-line) !important; font-size: 14.5px; }
+html.student-ui #student-training-table thead th { padding-inline: 4px !important; background: #FFF; color: var(--s-muted); font-weight: 500; line-height: 1.35; }
+html.student-ui #student-training-table tbody td { color: var(--s-ink); }
+html.student-ui #student-training-table tfoot td { border-bottom: 0 !important; background: #FFF; color: var(--s-navy); font-weight: 600; }
+html.student-ui .dash-company--stack { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; gap: 18px; }
+html.student-ui .dash-ckl { gap: 12px; padding: 14px; border: 0; border-radius: 14px; background: var(--s-quiet); }
+html.student-ui .dash-ckl:hover { background: var(--s-soft); box-shadow: none; }
+html.student-ui .dash-ckl .dash-ckl-icon { width: 32px; height: 32px; background: none; }
+html.student-ui .dash-ckl-caption { font-size: 14px; font-weight: 400; color: var(--s-muted); }
+html.student-ui .dash-ckl-title { font-size: 16px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dash-ckl .dash-ckl-pill { padding: 0; border: 0; background: none; font-size: 14.5px; font-weight: 500; }
+html.student-ui .dash-company-badge { padding: 0; background: none; color: var(--s-muted); font-size: 14px; font-weight: 400; }
+html.student-ui .dash-company-badge .material-icons { display: none; }
+html.student-ui .dash-company-name { font-size: 17px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .dash-company-addr { font-size: 14.5px; color: var(--s-ink); }
+html.student-ui .dash-company-chips { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 6px; }
+html.student-ui .dash-chip { padding: 0; background: none; font-size: 14.5px; font-weight: 400; }
+html.student-ui .dash-chip b { font-weight: 500; color: var(--s-ink); }
+html.student-ui .dash-company-btn { min-height: 44px; border: 1px solid var(--s-line-strong); border-radius: 12px; color: var(--s-primary); font-size: 15px; font-weight: 500; }
+html.student-ui .dash-company-btn:hover { background: var(--s-soft); border-color: #C7D2FE; }
+html.student-ui .dash-company-btn[aria-disabled="true"] { border-color: var(--s-line); color: var(--s-muted); }
+@media (max-width: 1100px) {
+  html.student-ui .dash-company-col { padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--s-line); }
+}
+@media (max-width: 820px) {
+  html.student-ui .dash-info-col + .dash-info-col { padding: 14px 0 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; background: none; }
+  html.student-ui .dash-cv-col { width: 100%; }
+  html.student-ui .dash-cv-box { aspect-ratio: auto; height: 260px; }
+}
+@media (max-width: 700px) {
+  html.student-ui .dashboard-content > .card > .bg-white { padding: 14px 18px 20px; }
+  html.student-ui .dashboard-content > .card:last-of-type { padding: 20px 18px !important; }
+  html.student-ui .dashboard-content > .card:last-of-type .btn-primary { width: 100%; justify-content: center; }
+  html.student-ui #dash-step-deadlines { padding: 18px !important; }
+  html.student-ui .skill-progress-grid { grid-template-columns: minmax(0, 1fr); }
+  html.student-ui .dsp-foot { flex-direction: column; align-items: flex-start; }
+  html.student-ui .dsp-foot-link { margin-left: 0; }
+}
+
+/* --- จัดการข้อมูลฝึกงาน (/status-all): เมนูซ้าย ------------------------------ */
+html.student-ui .status-all-shell { --status-sidebar-width: 290px; }
+html.student-ui .status-all-sidebar { padding-top: 20px; border-right-color: var(--s-line); }
+html.student-ui :is(.status-brand, .status-nav-heading) { display: none; }
+html.student-ui .status-nav { gap: 4px; padding-inline: 14px; }
+html.student-ui .status-nav-item { min-height: 54px; border: 0; border-radius: 12px; color: #475569; font-size: 15.5px; font-weight: 400; }
+html.student-ui .status-nav-item:hover { background: var(--s-quiet); }
+html.student-ui .status-nav-item[aria-current="page"] { background: var(--s-soft); color: var(--s-primary); font-weight: 600; }
+html.student-ui .status-nav-item[data-locked="true"] { color: var(--s-muted); }
+html.student-ui .status-nav-reason { font-size: 13.5px; color: var(--s-muted); }
+html.student-ui .status-nav-label { white-space: normal; }
+html.student-ui .status-nav-badge { max-width: 92px; padding: 0; border: 0; background: none; font-size: 13.5px; font-weight: 500; text-align: right; }
+html.student-ui .status-nav-badge:is([data-tone="todo"], [data-tone="fail"]) { color: var(--s-bad); }
+html.student-ui .status-nav-badge[data-tone="pending"] { color: var(--s-warn); }
+html.student-ui .status-nav-badge[data-tone="done"] { color: var(--s-ok); }
+html.student-ui .status-nav-badge:is([data-tone="locked"], [data-tone="muted"]) { color: var(--s-muted); font-weight: 400; }
+html.student-ui .status-sidebar-note { border: 0; background: none; padding: 0 12px; color: var(--s-muted); }
+html.student-ui .status-sidebar-note strong { color: var(--s-navy); font-weight: 600; }
+
+/* ขนาดอักษรขั้นต่ำของชิ้นส่วนที่เดิมเล็กกว่า 14px */
+html.student-ui .btn-sm, html.student-ui .btn-xs, html.student-ui .upload-zone p, html.student-ui .student-profile-photo-size,
+html.student-ui .student-profile-field label, html.student-ui .student-profile-layout .input-field, html.student-ui .student-profile-layout .upload-zone--photo p,
+html.student-ui .student-profile-hint, html.student-ui .cv-doc-pdf-fallback p, html.student-ui .cv-doc-caption, html.student-ui .cv-doc-badge,
+html.student-ui .cv-doc-code, html.student-ui .cv-doc-meta-label, html.student-ui .cv-doc-ext, html.student-ui .cv-doc-note-label, html.student-ui .sub-stat-label,
+html.student-ui .sub-stat-badge, html.student-ui .sub-stat-time, html.student-ui .sub-stat-unit, html.student-ui .sub-panel-desc, html.student-ui .sub-panel-count,
+html.student-ui .sub-failed-badge, html.student-ui .sub-table th, html.student-ui .sub-avatar, html.student-ui .sub-company-sub, html.student-ui .sub-status,
+html.student-ui .sub-status-menu-title, html.student-ui .sub-date, html.student-ui .sub-cal, html.student-ui .sub-cal-head h4, html.student-ui .sub-cal-month,
+html.student-ui .sub-cal-label, html.student-ui .sub-cal-time-input, html.student-ui .sub-cal-time-unit, html.student-ui .sub-cal-toggle button,
+html.student-ui .sub-cal-field-label, html.student-ui .sub-cal-location, html.student-ui .sub-cal-error, html.student-ui .sub-cal-cancel, html.student-ui .sub-cal-save,
+html.student-ui .sub-date-empty, html.student-ui .sub-chip, html.student-ui .sub-note, html.student-ui .sub-foot, html.student-ui .sub-btn-soft,
+html.student-ui .sub-link-btn, html.student-ui .acc-subtitle, html.student-ui .acc-step-pill, html.student-ui .acc-info, html.student-ui .acc-docno,
+html.student-ui .acc-chip, html.student-ui .acc-step-circle, html.student-ui .acc-step-label, html.student-ui .acc-step-caption, html.student-ui .acc-btn-outline,
+html.student-ui .acc-btn-outline--sm, html.student-ui .acc-btn-primary, html.student-ui .acc-dropzone-text, html.student-ui .acc-dropzone-error,
+html.student-ui .acc-dropzone-help, html.student-ui .acc-finalized, html.student-ui .acc-uploaded-title, html.student-ui .acc-uploaded-time,
+html.student-ui .acc-file-name, html.student-ui .acc-file-meta, html.student-ui .acc-past-title, html.student-ui .acc-past-row, html.student-ui .trn-stat-label,
+html.student-ui .trn-stat-unit, html.student-ui .trn-stat-row, html.student-ui .trn-stat-hint, html.student-ui .trn-badge, html.student-ui .trn-select,
+html.student-ui .trn-table thead th, html.student-ui .trn-table td.trn-col-hours, html.student-ui .trn-sub, html.student-ui .trn-pill, html.student-ui .trn-chip,
+html.student-ui .trn-file-link, html.student-ui .trn-cert-link, html.student-ui .trn-status, html.student-ui .trn-empty-sub, html.student-ui .trn-foot-count,
+html.student-ui .trn-page-btn, html.student-ui .trn-modal-intro, html.student-ui .trn-field label, html.student-ui .trn-field-error,
+html.student-ui .trn-field label .trn-field-tag, html.student-ui .trn-field-count, html.student-ui .trn-drop-text, html.student-ui .trn-drop-help,
+html.student-ui .trn-detail-row, html.student-ui .trn-detail-hint, html.student-ui .trn-cert-head, html.student-ui .trn-cert .trn-file-link,
+html.student-ui .trn-pick-preview-label, html.student-ui .trn-cert-zoom, html.student-ui .ckl-tag, html.student-ui .ckl-reqno, html.student-ui .ckl-meta,
+html.student-ui .ckl-head-status-label, html.student-ui .ckl-pill, html.student-ui .ckl-section-title, html.student-ui .ckl-field, html.student-ui .ckl-panel-sub,
+html.student-ui .ckl-avatar, html.student-ui .ckl-advisor-name, html.student-ui .ckl-advisor-role, html.student-ui .ckl-quote, html.student-ui .ckl-empty-inline,
+html.student-ui .ckl-collapse-meta, html.student-ui .ckl-tl-head, html.student-ui .ckl-tl-by, html.student-ui .ckl-tl-time, html.student-ui .ckl-tl-change,
+html.student-ui .ckl-tl-note, html.student-ui .ckl-foot-info, html.student-ui .ckl-btn, html.student-ui .ckl-picker-label, html.student-ui .ckl-picker-select,
+html.student-ui .ckl-choice-note, html.student-ui .ckl-empty-desc, html.student-ui .ckl-acc-sub, html.student-ui .ckl-count, html.student-ui .ckl-hrow-pos,
+html.student-ui .ckl-hrow-cell, html.student-ui .ckl-hrow-label, html.student-ui .addr-map-btn, html.student-ui .addr-map-pin,
+html.student-ui .map-picker-search .input-field, html.student-ui .map-picker-result-text b, html.student-ui .map-picker-result-text small,
+html.student-ui .map-picker-empty, html.student-ui .map-picker-gmaps label, html.student-ui .map-picker-gmaps-row .input-field, html.student-ui .map-picker-gmaps-open,
+html.student-ui .map-picker-gmaps small, html.student-ui .map-picker-gmaps-msg, html.student-ui .map-picker-hint, html.student-ui .map-picker-selected,
+html.student-ui .map-picker-cancel, html.student-ui .map-viewer-badge, html.student-ui .map-viewer-name, html.student-ui .map-viewer-loading,
+html.student-ui .trn-reject-head, html.student-ui .trn-reject-item, html.student-ui .pf-hero-btn, html.student-ui .pf-hero-chip, html.student-ui .pf-tag,
+html.student-ui .pf-stat-label, html.student-ui .pf-reg-mini, html.student-ui .pf-card-head p, html.student-ui .pf-field > span, html.student-ui .pf-email-box b,
+html.student-ui .pf-email-box small, html.student-ui .pf-sub-label, html.student-ui .pf-advisor-text small, html.student-ui .pf-advisor-btn,
+html.student-ui .pf-period-row, html.student-ui .pf-period-row small, html.student-ui .pf-empty, html.student-ui .pf-contact-text small,
+html.student-ui .pf-contact-text a.pf-contact-empty, html.student-ui .pf-photo-text small, html.student-ui .pf-photo-text a, html.student-ui .pf-complete small,
+html.student-ui .pf-checks, html.student-ui .pf-checks small, html.student-ui .pf-checks a, html.student-ui .student-profile-links { font-size: 14px; }
+
+/* --- จัดการข้อมูลฝึกงาน: เนื้อหา ------------------------------------------- */
+html.student-ui .status-all-shell .main-content.status-all-main { padding: 32px clamp(20px, 3vw, 44px) 64px !important; margin: 0 !important; max-width: none !important; }
+html.student-ui .status-all-panels { max-width: 1180px; margin-inline: auto; }
+html.student-ui :is(.student-profile-layout, .ckl-body) { font-family: Prompt, "Noto Sans Thai", sans-serif; }
+
+/* ข้อมูลส่วนตัว: กลุ่มคั่นด้วยเส้นบาง ไม่ซ้อนการ์ด */
+html.student-ui .student-profile-layout { gap: 28px; color: var(--s-ink); }
+html.student-ui .student-profile-top-grid { grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
+html.student-ui .student-profile-middle-grid { gap: 40px; padding-top: 26px; border-top: 1px solid var(--s-line); }
+html.student-ui .student-profile-card { padding: 0; border: 0; border-radius: 0; }
+html.student-ui .student-profile-other-card { padding-top: 26px; border-top: 1px solid var(--s-line); }
+html.student-ui .student-profile-card-title { font-size: 17px; font-weight: 600; color: var(--s-navy); flex-wrap: wrap; }
+html.student-ui .student-profile-card-title > .material-icons { display: none; }
+html.student-ui .student-profile-photo-size { margin: 0; color: var(--s-muted); font-weight: 400; }
+html.student-ui .student-profile-fields { gap: 18px 20px; }
+html.student-ui .student-profile-field label { justify-content: flex-start; gap: 6px; font-size: 15px; font-weight: 500; color: var(--s-navy); }
+html.student-ui .student-profile-layout .input-field { min-height: 46px !important; padding: 9px 13px !important; border-radius: 11px !important; font-size: 15.5px !important; }
+html.student-ui .student-profile-layout .input-field[readonly] { background-color: #F1F5F9 !important; }
+html.student-ui .student-profile-reg-badge:not([style*="background"]) { font-size: 0; line-height: 1; }
+html.student-ui .student-profile-reg-badge:not([style*="background"])::before { content: "lock"; font: 16px/1 "Material Icons"; font-feature-settings: "liga"; }
+html.student-ui .student-profile-layout .upload-zone--photo { border-color: var(--s-line-strong); border-radius: 14px; background: var(--s-quiet); }
+html.student-ui .student-profile-layout .upload-zone--photo .material-icons { color: var(--s-primary); }
+html.student-ui .student-profile-hint { color: var(--s-muted); }
+html.student-ui .student-profile-layout a:not(.btn) { color: var(--s-primary); text-decoration: underline; text-underline-offset: 3px; }
+/* ปุ่มหลักของหน้านี้คือ "บันทึก" ปุ่มอื่นเป็นปุ่มรอง */
+html.student-ui .btn:is(.student-profile-upload-button, #up23-reg-link) { background: #FFF !important; border: 1px solid var(--s-line-strong) !important; color: var(--s-primary) !important; text-decoration: none; }
+html.student-ui .btn:is(.student-profile-upload-button, #up23-reg-link):hover { background: var(--s-soft) !important; }
+html.student-ui #photo-prompt .btn { display: none; } /* ซ้ำกับปุ่มอัปโหลดใต้กรอบ กรอบยังคลิกได้ */
+html.student-ui #up23-section { padding-top: 18px; border-top: 1px solid var(--s-line); }
+
+/* ชั่วโมงอบรม */
+html.student-ui .trn-body { gap: 22px; background: none; }
+html.student-ui :is(.trn-add-btn, #ckl-add-btn) { background: var(--s-primary) !important; box-shadow: none; }
+html.student-ui :is(.trn-add-btn, #ckl-add-btn):hover:not(:disabled) { background: var(--s-primary-hover) !important; }
+html.student-ui .trn-add-btn:disabled { background: #64748B !important; }
+html.student-ui .trn-summary { gap: 16px; }
+html.student-ui .trn-stat { padding: 18px 20px; border: 0; border-radius: 14px; background: var(--s-quiet); box-shadow: none; }
+html.student-ui .trn-stat:hover { transform: none; box-shadow: none; }
+html.student-ui .trn-stat::before { display: none; }
+html.student-ui .trn-stat .trn-dot { display: none; }
+html.student-ui .trn-stat-label { font-size: 15px; font-weight: 500; color: var(--s-navy); }
+html.student-ui .trn-stat-value { font: 600 30px/1.25 Inter, Prompt, sans-serif; color: var(--s-navy); }
+html.student-ui .trn-stat .trn-bar { height: 7px; background: #E2E8F0; box-shadow: none; }
+html.student-ui .trn-stat .trn-bar > * { background: var(--s-primary) !important; }
+html.student-ui .trn-stat-pct { color: var(--s-ink); font-weight: 500; }
+html.student-ui :is(.trn-stat-row, .trn-stat-hint) { color: var(--s-muted); }
+html.student-ui .trn-badge { padding: 0; border: 0; background: none; font-weight: 500; }
+html.student-ui .trn-filters { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+html.student-ui :is(.trn-search, .trn-select) { height: 46px; border-color: var(--s-line-strong); border-radius: 11px; background-color: #FFF; }
+html.student-ui .trn-table-card { border: 0; border-radius: 0; box-shadow: none; }
+html.student-ui .trn-table { font-size: 15px; }
+html.student-ui .trn-table thead th { background: none; color: var(--s-muted); font-weight: 500; border-bottom-color: var(--s-line); }
+html.student-ui .trn-table tbody td { border-bottom-color: var(--s-line); }
+html.student-ui .trn-table tbody tr.trn-row:hover { background: var(--s-quiet); }
+html.student-ui :is(.trn-pill, .trn-chip) { padding: 0; border: 0; background: none; font-weight: 400; color: var(--s-ink); }
+html.student-ui .trn-foot { padding: 14px 0 0; border: 0; }
+
+/* สถานประกอบการ */
+html.student-ui .ckl-body { gap: 0; background: none; color: var(--s-ink); }
+html.student-ui .ckl-card { border: 0; border-radius: 0; box-shadow: none; }
+html.student-ui .ckl-head { gap: 16px; padding: 0 0 20px; border-bottom-color: var(--s-line); }
+html.student-ui .ckl-logo { border: 0; background: var(--s-soft); color: var(--s-primary); font-weight: 600; }
+html.student-ui .ckl-tag { padding: 0; border: 0; background: none; color: var(--s-muted); font-weight: 400; }
+html.student-ui .ckl-company { font-size: 20px; font-weight: 600; color: var(--s-navy); }
+html.student-ui :is(.ckl-meta, .ckl-field, .ckl-quote, .ckl-empty-inline, .ckl-advisor-name) { font-size: 15px; }
+html.student-ui .ckl-meta strong { font-weight: 500; }
+html.student-ui .ckl-head-status-label { display: none; }
+html.student-ui .ckl-pill { padding: 5px 13px; border: 0; font-weight: 500; }
+html.student-ui .ckl-section { padding: 22px 0 0; }
+html.student-ui .ckl-section-title { font-size: 16px; font-weight: 600; color: var(--s-navy); }
+html.student-ui .ckl-info-grid { gap: 10px 40px; }
+html.student-ui .ckl-info-box { gap: 10px; padding: 0; border: 0; }
+html.student-ui .ckl-field-value { font-weight: 400; color: #1E293B; }
+html.student-ui .ckl-link { color: var(--s-primary); }
+html.student-ui .ckl-panel { margin: 24px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--s-line); border-radius: 0; }
+html.student-ui .ckl-panel-title { font-size: 16px; color: var(--s-navy); }
+html.student-ui .ckl-bullet, html.student-ui .ckl-panel-icon { display: none; }
+html.student-ui .ckl-collapse { padding: 0; }
+html.student-ui .ckl-collapse-btn { min-height: 60px; padding: 8px 0; }
+html.student-ui .ckl-collapse-body { padding: 0 0 18px; border: 0; }
+html.student-ui :is(.ckl-collapse-btn, .ckl-acc-btn):hover { background: none; }
+html.student-ui :is(.ckl-collapse-btn, .ckl-acc-btn):hover :is(.ckl-panel-title, .ckl-acc-title, .ckl-chevron) { color: var(--s-primary); }
+html.student-ui .ckl-foot { margin-top: 0; padding: 18px 0; border-top-color: var(--s-line); background: none; }
+html.student-ui .ckl-foot-info .material-icons { display: none; }
+html.student-ui .ckl-btn { height: 44px; border-radius: 11px; font-size: 15px; font-weight: 500; }
+html.student-ui .ckl-btn-text { color: var(--s-primary); }
+html.student-ui .ckl-btn-outline:hover { background: var(--s-soft); border-color: #C7D2FE; color: var(--s-primary); }
+html.student-ui .ckl-btn-choose, html.student-ui .ckl-btn-choose:hover { border-color: var(--s-primary); background: var(--s-primary); }
+html.student-ui .ckl-history { border-top: 1px solid var(--s-line); }
+html.student-ui .ckl-acc-btn { padding: 18px 0 0; }
+html.student-ui .ckl-acc-icon { display: none; }
+html.student-ui .ckl-acc-title { font-size: 16px; color: var(--s-navy); }
+html.student-ui .ckl-count { padding: 0; background: none; font-weight: 400; color: var(--s-muted); }
+html.student-ui .ckl-acc-body { margin-top: 14px; border-top-color: var(--s-line); }
+html.student-ui .ckl-hrow-label, html.student-ui .ckl-tl-time { color: var(--s-muted); }
+html.student-ui :is(.ckl-picker, .ckl-choice-note) { margin: 0 0 20px; padding: 14px 16px; border: 0; border-radius: 12px; background: var(--s-soft); }
+
+html.student-ui .upload-zone--file { border-color: var(--s-line-strong); border-radius: 14px; background: var(--s-quiet); }
+html.student-ui .upload-zone p { color: var(--s-muted); }
+html.student-ui .upload-zone--file .btn { margin-top: 12px; }
+html.student-ui .trn-loading { color: var(--s-muted); }
+/* CV */
+html.student-ui .cv-doc { border: 0; box-shadow: none; }
+html.student-ui .cv-doc-preview { border: 0; border-radius: 14px; background: var(--s-quiet); }
+html.student-ui .cv-doc-thumb { box-shadow: 0 4px 16px rgba(30, 27, 75, .07); }
+html.student-ui .cv-doc-thumb:hover { transform: none; }
+html.student-ui :is(.cv-doc-caption, .cv-doc-code, .cv-doc-meta-label) { color: var(--s-muted); }
+html.student-ui .cv-doc-info { padding: 8px 0 8px 36px; }
+html.student-ui .cv-doc-title { font-size: 18px; font-weight: 600; color: var(--s-navy); }
+html.student-ui :is(.cv-doc-title-bar, .cv-doc-meta-icon) { display: none; }
+html.student-ui .cv-doc-meta { padding: 0; border: 0; background: none; }
+html.student-ui .cv-doc-meta-row { border-bottom-color: var(--s-line); }
+html.student-ui .cv-doc-meta-value { font-size: 15px; font-weight: 500; }
+html.student-ui .cv-doc-note { padding: 16px 18px; border: 0; background: var(--s-soft); }
+html.student-ui .cv-doc-note--fail { background: #FEF2F2; }
+html.student-ui .cv-doc-note-text { font-size: 15px; font-style: normal; }
+html.student-ui .cv-btn { min-height: 44px; border-radius: 11px; font-size: 15px; font-weight: 500; box-shadow: none; }
+html.student-ui .cv-btn-primary, html.student-ui .cv-btn-primary:hover { background: var(--s-primary); }
+html.student-ui .cv-btn:is(.cv-btn-outline, .cv-btn-ghost) { color: var(--s-primary); }
+@media (max-width: 1000px) { html.student-ui .student-profile-top-grid { gap: 24px; } html.student-ui .cv-doc-info { padding: 22px 0 0; } }
+@media (max-width: 768px) {
+  html.student-ui .student-profile-top-grid, html.student-ui .student-profile-middle-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  html.student-ui .student-profile-actions .btn { width: 100%; justify-content: center; }
+  html.student-ui .ckl-info-grid { grid-template-columns: minmax(0, 1fr); }
+  html.student-ui .ckl-foot-actions { width: 100%; }
+  html.student-ui .ckl-foot-actions .ckl-btn { flex: 1; }
+}
+
+/* --- ข้อมูลส่วนตัว (แบบฟอร์ม) ---------------------------------------------- */
+html.student-ui .reg-note { display: grid; gap: 4px; margin-bottom: 20px; font-size: 15px; color: var(--s-muted); }
+html.student-ui .reg-note p { margin: 0; }
+html.student-ui .reg-note b { margin-right: 6px; font-weight: 600; color: var(--s-navy); }
+
+@media (prefers-reduced-motion: reduce) {
+  html.student-ui *, html.student-ui *::before, html.student-ui *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

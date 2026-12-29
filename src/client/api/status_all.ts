@@ -177,7 +177,7 @@ async function loadProfile() {
             ? `แก้ไขข้อมูลที่ล็อกตาม REG แล้ว ${editInfo.count} ครั้ง${editInfo.lastAt ? ` · ล่าสุด ${new Date(editInfo.lastAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
             : '';
         }
-        showAssignedAdvisor(s.advisor);
+        showAssignedAdvisors(s.advisors);
 
         document.getElementById('prof-nameTh').value = s.nameTh || '';
         document.getElementById('prof-nameEn').value = s.nameEn || '';
@@ -244,7 +244,7 @@ async function loadProfile() {
           document.getElementById('photo-prompt').style.display = 'none';
         }
       } else {
-        showAssignedAdvisor(null);
+        showAssignedAdvisors([]);
       }
       applyProfileKeyEditable(Boolean(data.profileKeyEditable), data.profileMissingFields);
     }
@@ -287,9 +287,29 @@ if (photoDropzone && photoInput) {
 }
 
 // อาจารย์ที่ปรึกษา: แสดงอย่างเดียว (นิสิตเลือกเองไม่ได้แล้ว — เจ้าหน้าที่/อาจารย์ประจำวิชาเป็นผู้กำหนด)
-function showAssignedAdvisor(advisor) {
+// มีที่ปรึกษาหลายคน (SCRUM-149) → คนละช่อง แถวละ 2 ช่อง · คนเดียว/ยังไม่กำหนด = ช่องเดียวเต็มแถว
+function showAssignedAdvisors(advisors) {
   const input = document.getElementById('prof-advisor') as HTMLInputElement | null;
-  if (input) input.value = advisor?.name || '';
+  const first = input?.closest('.student-profile-field');
+  if (!input || !first) return;
+  document.querySelectorAll('[data-extra-advisor]').forEach((el) => el.remove());
+
+  const names = (advisors || []).map((a) => a.staff?.name || '').filter(Boolean);
+  const fields = [first];
+  for (let i = 1; i < names.length; i++) {
+    const field = first.cloneNode(true) as HTMLElement;
+    field.dataset.extraAdvisor = '';
+    field.querySelector('input').id = `prof-advisor-${i + 1}`;
+    field.querySelector('label').htmlFor = `prof-advisor-${i + 1}`;
+    fields[i - 1].after(field);
+    fields.push(field);
+  }
+  fields.forEach((field, i) => {
+    field.querySelector('input').value = names[i] || '';
+    field.querySelector('label').textContent = names.length > 1 ? `อาจารย์ที่ปรึกษา คนที่ ${i + 1}` : 'อาจารย์ที่ปรึกษา';
+    // ช่องสุดท้ายที่ไม่มีคู่ = เต็มแถว
+    field.classList.toggle('student-profile-field-full', i === fields.length - 1 && i % 2 === 0);
+  });
 }
 
 // บันทึกข้อมูลส่วนตัว
@@ -3186,7 +3206,7 @@ async function reloadAdvisorOnly() {
     if (data.success && data.student) {
       const s = data.student;
       currentStudentAdvisor = s.advisor || null;
-      showAssignedAdvisor(s.advisor);
+      showAssignedAdvisors(s.advisors);
     }
   } catch (err) {
     console.error('Reload advisor error:', err);

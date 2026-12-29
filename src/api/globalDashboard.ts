@@ -111,7 +111,7 @@ async function report(userId: number, student: boolean) {
       item("อาจารย์ตรวจ Checklist",approved || done.request_letter,"checklist","ติดตามผลตรวจและข้อเสนอแนะ", "", "", done.checklist,
         companyCount && "ผ่าน "+reviewed("APPROVED")+" · รอตรวจ "+reviewed("PENDING")+" · ไม่ผ่าน "+rejected),
       item("ขอหนังสือขอความอนุเคราะห์",done.request_letter,docs,"ติดตามเอกสารจากคณะ",letterRange(w?.term)?.end,letterRange(w?.term)?.start),
-      item(coop?"ผลคัดเลือกสหกิจ":"สัมภาษณ์",done.interview,docs,"ติดตามผลจากสถานประกอบการ"),
+      item(coop?"ผลคัดเลือกสหกิจ":"สถานะ",done.interview,docs,"ติดตามผลจากสถานประกอบการ"),
       item("ส่งแบบตอบรับ",done.acceptance,docs,"ตรวจแบบตอบรับของสถานประกอบการ",ymd(w?.acceptanceDeadline)),
       item(coop?"พร้อมออกสหกิจ":"หนังสือส่งตัว",phase!=="PREP",docs,"ติดตามการยืนยันความพร้อมจากคณะ","","",done.acceptance),
       item("เริ่มฝึกงาน",phase==="INTERNING" || phase==="DONE",docs,"ตรวจวันเริ่มฝึกและสถานประกอบการ","",ymd(w?.internStartDate)),
