@@ -1098,6 +1098,37 @@ const PAGE_STYLES: string[] = [`
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
   }
   #admin-dashboard .admin-main .card-header .card-title { letter-spacing: -0.01em; }
+  /* หัวการ์ด: คำอธิบายยาวตัดบรรทัดในช่องของตัวเอง ไม่ดันปุ่มลงบรรทัดใหม่ก่อนจำเป็น */
+  #admin-dashboard .admin-main .card-header > div:first-child { flex: 1 1 340px; min-width: 0; }
+  /* ลูกศรย่อ/ขยาย: มุมขวาบนเสมอ แม้ปุ่มอื่นขึ้นบรรทัดใหม่ (card_fold.ts) */
+  #admin-dashboard .admin-main .card-header:has(> .cf-toggle) { padding-right: 76px !important; }
+  #admin-dashboard .admin-main .card-header > .cf-toggle {
+    position: absolute; top: 28px; right: 20px; width: 40px; height: 40px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 10px; background: #FFFFFF; color: #1E3A8A; cursor: pointer;
+  }
+  #admin-dashboard #pending-companies-section .cf-toggle { color: #92400E; }
+  #admin-dashboard .cf-toggle .material-icons { transition: transform 180ms ease; }
+  #admin-dashboard .cf-toggle[aria-expanded="true"] .material-icons { transform: rotate(180deg); }
+  #admin-dashboard :is(.cf-toggle, .cf-info, .cf-page):focus-visible { outline: 3px solid #A5B4FC; outline-offset: 2px; }
+  #admin-dashboard .card.is-folded > .card-body, #admin-dashboard .card.is-folded [data-fold-hide] { display: none !important; }
+  #admin-dashboard .admin-main .card.is-folded > .card-header:first-child { border-radius: 15px; border-bottom: 0; }
+  #admin-dashboard .cf-info { display: inline-flex; vertical-align: -6px; padding: 2px; border: 0; border-radius: 999px; background: transparent; color: #FFFFFF; cursor: pointer; }
+  #admin-dashboard .cf-info .material-icons { font-size: 19px; }
+  #admin-dashboard .cf-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px 16px; flex-wrap: wrap; margin-top: 12px; color: #475569; font-size: 14px; }
+  #admin-dashboard .cf-pager:empty { display: none; }
+  #admin-dashboard #doc-workflow-groups { scroll-margin-top: 90px; } /* เปลี่ยนหน้าแล้วเลื่อนขึ้น ไม่ให้แถบบนบัง */
+  #admin-dashboard .cf-pager nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #admin-dashboard .admin-main .cf-page { min-width: 38px; min-height: 36px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 8px; background: #FFFFFF; color: #334155; font-size: 14px !important; font-weight: 600; cursor: pointer; }
+  #admin-dashboard .admin-main .cf-page--num { padding: 0 6px; font-variant-numeric: tabular-nums; }
+  #admin-dashboard .admin-main .cf-page:hover:not(:disabled) { border-color: #6366F1; }
+  #admin-dashboard .admin-main .cf-page[aria-current="page"] { border-color: #3730A3; background: #3730A3; color: #FFFFFF; cursor: default; }
+  #admin-dashboard .admin-main .cf-page:disabled { opacity: .5; cursor: not-allowed; }
+  @media (max-width: 640px) {
+    #admin-dashboard .admin-main .card-header:has(> .cf-toggle) { padding-right: 64px !important; }
+    #admin-dashboard .admin-main .card-header > .cf-toggle { top: 14px; right: 14px; }
+    #admin-dashboard .cf-pager { justify-content: center; }
+  }
 
   /* ---------- ตาราง ---------- */
   #admin-dashboard .admin-student-table-scroll { border-color: var(--admin-border); border-radius: 12px; }
@@ -1301,6 +1332,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/course_acceptance.js",
   "../components/letter_rounds.js",
   "../components/advisor_assign.js",
+  "../components/card_fold.js",
   "../api/admin_dashboard.js",
   "../api/admin_coop_postings.js",
   "../api/admin_issue_reports.js",
@@ -2280,15 +2312,8 @@ ${majorOptionsHtml("                    ")}
             <button type="button" class="staff-only" onclick="openAddMasterCompanyModal()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">add_business</span> เพิ่มสถานประกอบการเข้า Master Data
             </button>
-            <button type="button" id="master-companies-toggle"
-              onclick="window.toggleMasterCompanies(event)"
-              aria-expanded="true" aria-controls="master-companies-tbody"
-              aria-label="ย่อรายการบริษัท"
-              title="ย่อรายการบริษัท"
-              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#1E3A8A; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
-              <span id="master-companies-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
-            </button>
           </div>
+          <button type="button" class="cf-toggle" data-fold="master-companies" data-fold-label="รายการบริษัท"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <!-- แถวเดียว: ค้นหา (มีแว่นขยาย) + ตัวกรอง (.input-field แบบเดียวกับหน้าประกาศ/ใบสมัครสหกิจ) — ตัวเลือกพร้อมจำนวนสร้างใน renderMasterCompanyTable -->
@@ -2332,7 +2357,7 @@ ${majorOptionsHtml("                    ")}
               <tr><td colspan="6" class="text-center py-6 text-gray-400">กำลังโหลดฐานข้อมูลบริษัท...</td></tr>
             </tbody>
           </table>
-          <div id="master-companies-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+          <div id="master-companies-pagination" class="cf-pager"></div>
         </div>
       </section>
 
@@ -2348,15 +2373,7 @@ ${majorOptionsHtml("                    ")}
               </p>
             </div>
           </div>
-          <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;" onclick="event.stopPropagation()">
-            <button type="button" id="pending-companies-toggle"
-              onclick="window.togglePendingCompanies(event)"
-              aria-expanded="true" aria-controls="pending-companies-content"
-              aria-label="ย่อหรือขยายรายการบริษัท"
-              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#92400E; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
-              <span id="pending-companies-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
-            </button>
-          </div>
+          <button type="button" class="cf-toggle" data-fold="pending-companies" data-fold-label="รายการบริษัท"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div id="pending-companies-branch-note" style="display:none; padding:10px 24px; background:#EFF6FF; border-bottom:1px solid #DBEAFE; font-size:12.5px; color:#1E40AF;"></div>
         <div id="pending-companies-content" style="overflow:hidden; opacity:1; max-height:5000px; transition:max-height 220ms ease, opacity 180ms ease;">
@@ -2417,7 +2434,7 @@ ${majorOptionsHtml("                    ")}
                 <tr><td colspan="6" class="text-center py-6 text-gray-400">ไม่มีรายการบริษัทใหม่รออนุมัติ</td></tr>
               </tbody>
             </table>
-            <div id="pending-companies-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+            <div id="pending-companies-pagination" class="cf-pager"></div>
           </div>
         </div>
       </section>
@@ -2448,7 +2465,9 @@ ${majorOptionsHtml("                    ")}
             <span class="material-icons header-icon">campaign</span>
             <div style="min-width:0;">
               <h2 class="card-title" style="margin:0;">ประกาศรับนิสิตสหกิจศึกษา</h2>
-              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">นิสิตทุกคนเห็นตารางนี้ในแท็บ "สหกิจศึกษา" (ผู้ติดต่อ HR แสดงในฟอร์ม Checklist สหกิจ) · 1 ประกาศ = 1 บริษัท (คนละจังหวัดแยกประกาศ) · รอบ/ช่วงฝึก/วันปิดยื่น ตามรอบออกฝึกของแต่ละสาขา · GPAX ขั้นต่ำ 2.00</p>
+              <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">1 ประกาศ = 1 บริษัท (คนละจังหวัดแยกประกาศ) · GPAX ขั้นต่ำ 2.00
+                <button type="button" class="cf-info" aria-label="ดูคำอธิบายเพิ่มเติม" title="ดูคำอธิบายเพิ่มเติม" aria-expanded="false" onclick="const m=this.closest('.card-header').querySelector('.cf-more'); m.hidden=!m.hidden; this.setAttribute('aria-expanded', String(!m.hidden))"><span class="material-icons" aria-hidden="true">info_outline</span></button></p>
+              <p class="cf-more" style="margin:4px 0 0 0; font-size:12px; color:#E0E7FF;" hidden>นิสิตทุกคนเห็นตารางนี้ในแท็บ "สหกิจศึกษา" · ผู้ติดต่อ HR แสดงในฟอร์ม Checklist สหกิจ · รอบ ช่วงฝึก และวันปิดยื่นใช้ตามรอบออกฝึกของแต่ละสาขา</p>
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2458,15 +2477,8 @@ ${majorOptionsHtml("                    ")}
             <button type="button" onclick="window.openCoopPostingModal()" style="background:#FFFFFF; color:#1E1B4B; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap;">
               <span class="material-icons" style="font-size:16px;">add</span> เพิ่มประกาศ
             </button>
-            <!-- ย่อ/ขยาย แบบเดียวกับหน้าฐานข้อมูลบริษัท: ขยาย = หน้าละ 10 · ย่อ = หน้าละ 3 (admin_coop_postings.js) -->
-            <button type="button" id="coop-postings-toggle"
-              onclick="window.toggleCoopSection('postings', event)"
-              aria-expanded="true" aria-controls="coop-postings-tbody"
-              aria-label="ย่อรายการประกาศ" title="ย่อรายการประกาศ"
-              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#1E3A8A; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
-              <span id="coop-postings-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
-            </button>
           </div>
+          <button type="button" class="cf-toggle" data-fold="coop-postings" data-fold-label="รายการประกาศ"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
@@ -2492,7 +2504,7 @@ ${majorOptionsHtml("                    ")}
               </tbody>
             </table>
           </div>
-          <div id="coop-postings-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+          <div id="coop-postings-pagination" class="cf-pager"></div>
         </div>
       </section>
 
@@ -2504,13 +2516,7 @@ ${majorOptionsHtml("                    ")}
             <h2 class="card-title" style="margin:0;">ใบสมัครสหกิจศึกษา</h2>
             <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">ดาวน์โหลด PDF รวม (Resume → Transcript → Portfolio) ส่งให้บริษัท แล้วเปลี่ยนสถานะเพื่อแจ้งนิสิต · ผ่านแล้วกด "เอกสารหลังผ่าน" เพื่อเลื่อนขั้นหนังสือ · ไม่ผ่าน/ยกเลิก = เก็บเข้าประวัติ นิสิตสมัครที่อื่นหรือไปฝึกงานได้</p>
           </div>
-          <button type="button" id="coop-apps-toggle"
-              onclick="window.toggleCoopSection('apps', event)"
-              aria-expanded="true" aria-controls="coop-apps-tbody"
-              aria-label="ย่อรายการใบสมัคร" title="ย่อรายการใบสมัคร"
-              style="width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.55); border-radius:8px; color:#1E3A8A; background:#FFFFFF; cursor:pointer; padding:0; flex-shrink:0;">
-              <span id="coop-apps-toggle-icon" class="material-icons" style="transition:transform 180ms ease; transform:rotate(180deg);">expand_more</span>
-            </button>
+          <button type="button" class="cf-toggle" data-fold="coop-apps" data-fold-label="รายการใบสมัคร"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
@@ -2556,7 +2562,7 @@ ${majorOptionsHtml("                    ")}
               </tbody>
             </table>
           </div>
-          <div id="coop-apps-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+          <div id="coop-apps-pagination" class="cf-pager"></div>
         </div>
       </section>
     </div>
@@ -2574,7 +2580,7 @@ ${majorOptionsHtml("                    ")}
               <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">กำหนดปีการศึกษาปัจจุบันและเลขที่หนังสือ อว สำหรับใช้ในการออกหนังสือขอความอนุเคราะห์และหนังสือส่งตัว</p>
             </div>
           </div>
-          <div id="cfg-signature-panel" style="display:flex; align-items:center; gap:8px; width:300px; min-height:48px; margin-left:auto; padding:4px 8px; box-sizing:border-box; flex:0 0 300px; background:#FFFFFF; border-radius:8px; color:#1E3A8A;">
+          <div id="cfg-signature-panel" data-fold-hide style="display:flex; align-items:center; gap:8px; width:300px; min-height:48px; margin-left:auto; padding:4px 8px; box-sizing:border-box; flex:0 0 300px; background:#FFFFFF; border-radius:8px; color:#1E3A8A;">
             <img id="cfg-signature-preview" alt="ตัวอย่างลายเซ็น" style="display:none; max-width:110px; max-height:40px; object-fit:contain; flex:0 1 auto;" />
             <span id="cfg-signature-empty" style="display:inline; font-size:12px; font-weight:600; white-space:nowrap;">ยังไม่ได้อัปโหลดลายเซ็น</span>
             <div style="display:flex; align-items:center; gap:4px; margin-left:auto; flex:0 0 auto;">
@@ -2588,9 +2594,10 @@ ${majorOptionsHtml("                    ")}
             <input type="file" id="cfg-signature-file" accept=".png,.jpg,.jpeg,image/png,image/jpeg"
               onchange="window.uploadAcademicSignature(event)" style="display:none;" />
           </div>
-          <button type="button" onclick="saveAcademicConfig()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+          <button type="button" data-fold-hide onclick="saveAcademicConfig()" style="background:#10B981; color:white; border:none; padding:8px 16px; border-radius:10px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
             <span class="material-icons" style="font-size:16px;">save</span> บันทึกการตั้งค่าระบบ
           </button>
+          <button type="button" class="cf-toggle" data-fold="doc-settings" data-fold-label="การตั้งค่า" data-fold-card data-fold-start="closed"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px;">
@@ -2655,6 +2662,7 @@ ${majorOptionsHtml("                    ")}
               <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">กดที่ชื่อบริษัทเพื่อดูรายชื่อนิสิตและจัดการเอกสาร</p>
             </div>
           </div>
+          <button type="button" class="cf-toggle" data-fold="doc-queue" data-fold-label="รายการบริษัท"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <!-- แถบตัวกรอง -->
@@ -2713,6 +2721,7 @@ ${majorOptionsHtml("                    ")}
           <div id="doc-workflow-groups" style="display:flex; flex-direction:column; gap:10px;">
             <div style="padding:18px; text-align:center; color:#94A3B8;">กำลังโหลดคิวงานเอกสารราชการ...</div>
           </div>
+          <div id="doc-queue-pagination" class="cf-pager"></div>
         </div>
       </section>
 
@@ -2724,6 +2733,7 @@ ${majorOptionsHtml("                    ")}
             <h2 class="card-title" style="margin:0;">ประวัติการยื่นบริษัทเดิมที่ไม่ผ่าน / บริษัทปฏิเสธ (Archive แบบย่อ)</h2>
             <p style="margin:2px 0 0 0; font-size:12px; color:#E0E7FF;">เก็บประวัติการยื่นเดิมไว้เป็นหลักฐานเมื่อระบบปลดล็อกให้นิสิตยื่นบริษัทแห่งใหม่</p>
           </div>
+          <button type="button" class="cf-toggle" data-fold="doc-archive" data-fold-label="ประวัติ" data-fold-start="closed"><span class="material-icons" aria-hidden="true">expand_more</span></button>
         </div>
         <div class="card-body">
           <table class="data-table">
@@ -2742,6 +2752,7 @@ ${majorOptionsHtml("                    ")}
               <tr><td colspan="7" class="text-center py-6 text-gray-400">ยังไม่มีประวัติใน Archive</td></tr>
             </tbody>
           </table>
+          <div id="archive-history-pagination" class="cf-pager"></div>
         </div>
       </section>
     </div>
@@ -2820,7 +2831,7 @@ ${majorOptionsHtml("                    ")}
                 <tbody id="rgc-tbody"></tbody>
               </table>
             </div>
-            <div id="rgc-pagination" style="display:flex; align-items:center; justify-content:flex-end; gap:12px; margin-top:12px; color:#475569; font-size:12px;"></div>
+            <div id="rgc-pagination" class="cf-pager"></div>
           </div>
         </div>
       </section>

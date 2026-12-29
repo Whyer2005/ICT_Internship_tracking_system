@@ -631,18 +631,9 @@ function renderPagination(page, totalPages, total) {
   const end = Math.min(page * pageLimit, total);
   if (infoEl) infoEl.textContent = `แสดง ${start}-${end} จาก ${total} รายการ`;
 
-  paginationEl.innerHTML = totalPages > 1 ? `
-    <button type="button" data-page-direction="previous" ${page <= 1 ? 'disabled' : ''}
-      style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${page <= 1 ? 'not-allowed' : 'pointer'}; opacity:${page <= 1 ? '.5' : '1'};">ก่อนหน้า</button>
-    <button type="button" data-page-direction="next" ${page >= totalPages ? 'disabled' : ''}
-      style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${page >= totalPages ? 'not-allowed' : 'pointer'}; opacity:${page >= totalPages ? '.5' : '1'};">ถัดไป</button>
-  ` : '';
-  paginationEl.querySelectorAll<HTMLButtonElement>('[data-page-direction]').forEach(button => {
-    button.addEventListener('click', () => {
-      if (button.disabled) return;
-      currentPage += button.dataset.pageDirection === 'next' ? 1 : -1;
-      loadStudents();
-    });
+  window.CardFold.pageButtons(paginationEl, '', page, totalPages, (n: number) => {
+    currentPage = n;
+    loadStudents();
   });
 }
 
@@ -5331,12 +5322,8 @@ window.deleteAllEventCheckIns = async function() {
 
 // WORKSPACE 4: ฐานข้อมูลสถานประกอบการกลาง (Company Master Data)
 // =========================================================================
-const PENDING_COMPANIES_COLLAPSED_PAGE_SIZE = 3;
-const PENDING_COMPANIES_EXPANDED_PAGE_SIZE = 10;
-let pendingCompaniesPage = 1;
 let pendingCompaniesSearch = '';
 let pendingCompaniesSearchTimeout: ReturnType<typeof setTimeout> | null = null;
-let pendingCompaniesExpanded = true;
 const selectedPendingCompanyIds = new Set<string>();
 const pendingCompanyMergeTargets = new Map<string, string>();
 let pendingCompanyBulkInProgress = false;
@@ -5360,7 +5347,7 @@ window.setPendingCompanySearch = function(event) {
   const searchInput = event.currentTarget as HTMLInputElement;
   const clearButton = document.getElementById('pending-companies-search-clear');
   pendingCompaniesSearch = searchInput.value.trim().toLowerCase();
-  pendingCompaniesPage = 1;
+  window.CardFold.toFirst('pending-companies');
   if (clearButton) clearButton.style.display = searchInput.value ? 'block' : 'none';
 
   if (pendingCompaniesSearchTimeout) clearTimeout(pendingCompaniesSearchTimeout);
@@ -5377,7 +5364,7 @@ window.clearPendingCompanySearch = function(event) {
   if (!searchInput) return;
   searchInput.value = '';
   pendingCompaniesSearch = '';
-  pendingCompaniesPage = 1;
+  window.CardFold.toFirst('pending-companies');
   const clearButton = document.getElementById('pending-companies-search-clear');
   if (clearButton) clearButton.style.display = 'none';
   if (pendingCompaniesSearchTimeout) {
@@ -5386,19 +5373,6 @@ window.clearPendingCompanySearch = function(event) {
   }
   renderPendingCompaniesTable();
   searchInput.focus();
-};
-
-window.togglePendingCompanies = function(event) {
-  event.stopPropagation();
-  const toggleButton = document.getElementById('pending-companies-toggle');
-  const toggleIcon = document.getElementById('pending-companies-toggle-icon');
-  if (!toggleButton) return;
-
-  pendingCompaniesExpanded = !pendingCompaniesExpanded;
-  pendingCompaniesPage = 1;
-  toggleButton.setAttribute('aria-expanded', String(pendingCompaniesExpanded));
-  if (toggleIcon) toggleIcon.style.transform = pendingCompaniesExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
-  renderPendingCompaniesTable();
 };
 
 function updatePendingCompanySelectionUi() {
@@ -5673,13 +5647,8 @@ function renderPendingCompaniesTable() {
         company.submittedByStudentCode,
       ].some(value => String(value ?? '').toLowerCase().includes(pendingCompaniesSearch)))
     : pendingList;
-  const pageSize = pendingCompaniesExpanded
-    ? PENDING_COMPANIES_EXPANDED_PAGE_SIZE
-    : PENDING_COMPANIES_COLLAPSED_PAGE_SIZE;
-  const totalPages = Math.ceil(filteredList.length / pageSize);
-  pendingCompaniesPage = Math.max(1, Math.min(pendingCompaniesPage, totalPages || 1));
-  const pageStart = (pendingCompaniesPage - 1) * pageSize;
-  const pageCompanies = filteredList.slice(pageStart, pageStart + pageSize);
+  const pageInfo = window.CardFold.slice('pending-companies', filteredList);
+  const pageCompanies = pageInfo.items;
 
   if (filteredList.length === 0) {
     const message = pendingCompaniesSearch
@@ -5797,28 +5766,7 @@ function renderPendingCompaniesTable() {
   }
   updatePendingCompanySelectionUi();
 
-  const pagination = document.getElementById('pending-companies-pagination');
-  if (pagination) {
-    const firstItem = filteredList.length ? pageStart + 1 : 0;
-    const lastItem = Math.min(pageStart + pageSize, filteredList.length);
-    const showPageButtons = filteredList.length > pageSize;
-    pagination.innerHTML = `
-      <span>แสดง ${firstItem}-${lastItem} จาก ${filteredList.length} รายการ</span>
-      ${showPageButtons ? `
-        <button type="button" data-page-direction="previous" ${pendingCompaniesPage <= 1 ? 'disabled' : ''}
-          style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${pendingCompaniesPage <= 1 ? 'not-allowed' : 'pointer'}; opacity:${pendingCompaniesPage <= 1 ? '.5' : '1'};">ก่อนหน้า</button>
-        <button type="button" data-page-direction="next" ${pendingCompaniesPage >= totalPages ? 'disabled' : ''}
-          style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${pendingCompaniesPage >= totalPages ? 'not-allowed' : 'pointer'}; opacity:${pendingCompaniesPage >= totalPages ? '.5' : '1'};">ถัดไป</button>
-      ` : ''}
-    `;
-    pagination.querySelectorAll<HTMLButtonElement>('[data-page-direction]').forEach(button => {
-      button.addEventListener('click', () => {
-        if (button.disabled) return;
-        pendingCompaniesPage += button.dataset.pageDirection === 'next' ? 1 : -1;
-        renderPendingCompaniesTable();
-      });
-    });
-  }
+  window.CardFold.pager('pending-companies', document.getElementById('pending-companies-pagination'), pageInfo, renderPendingCompaniesTable);
 
   const content = document.getElementById('pending-companies-content');
   if (content && content.scrollHeight > 0) {
@@ -5867,33 +5815,13 @@ window.mergePendingCompany = async function(id) {
   }
 };
 
-const MASTER_COMPANIES_COLLAPSED_PAGE_SIZE = 3;
-const MASTER_COMPANIES_EXPANDED_PAGE_SIZE = 10;
-let masterCompaniesExpanded = true;
-let masterCompaniesPage = 1;
-
-window.toggleMasterCompanies = function(event) {
-  event.stopPropagation();
-  const toggleButton = document.getElementById('master-companies-toggle');
-  const toggleIcon = document.getElementById('master-companies-toggle-icon');
-  if (!toggleButton) return;
-
-  masterCompaniesExpanded = !masterCompaniesExpanded;
-  masterCompaniesPage = 1;
-  toggleButton.setAttribute('aria-expanded', String(masterCompaniesExpanded));
-  toggleButton.setAttribute('aria-label', masterCompaniesExpanded ? 'ย่อรายการบริษัท' : 'ขยายรายการบริษัท');
-  toggleButton.title = masterCompaniesExpanded ? 'ย่อรายการบริษัท' : 'ขยายรายการบริษัท';
-  if (toggleIcon) toggleIcon.style.transform = masterCompaniesExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
-  window.renderMasterCompanyTable();
-};
-
 window.searchMasterCompanies = function() {
   const searchInput = document.getElementById('master-company-search') as HTMLInputElement | null;
   const clearBtn = document.getElementById('master-company-search-clear');
   if (clearBtn) {
     clearBtn.style.display = searchInput && searchInput.value.trim().length > 0 ? 'inline-block' : 'none';
   }
-  masterCompaniesPage = 1;
+  window.CardFold.toFirst('master-companies');
   window.renderMasterCompanyTable();
 };
 
@@ -5906,7 +5834,7 @@ window.clearMasterCompanySearch = function(event) {
     searchInput.focus();
   }
   if (clearBtn) clearBtn.style.display = 'none';
-  masterCompaniesPage = 1;
+  window.CardFold.toFirst('master-companies');
   window.renderMasterCompanyTable();
 };
 
@@ -5996,7 +5924,7 @@ function applyMasterCompanyFilterValues(list: any[]) {
 }
 
 window.applyMasterCompanyFilters = function() {
-  masterCompaniesPage = 1;
+  window.CardFold.toFirst('master-companies');
   window.renderMasterCompanyTable();
 };
 
@@ -6010,7 +5938,7 @@ window.clearMasterCompanyFilters = function() {
   if (searchInput) searchInput.value = '';
   const clearBtn = document.getElementById('master-company-search-clear');
   if (clearBtn) clearBtn.style.display = 'none';
-  masterCompaniesPage = 1;
+  window.CardFold.toFirst('master-companies');
   window.renderMasterCompanyTable();
 };
 
@@ -6033,13 +5961,8 @@ window.renderMasterCompanyTable = function() {
   const clearFiltersBtn = document.getElementById('master-filter-clear');
   if (clearFiltersBtn) clearFiltersBtn.style.display = hasMasterFilter || searchVal ? 'inline-block' : 'none';
 
-  const pageSize = masterCompaniesExpanded
-    ? MASTER_COMPANIES_EXPANDED_PAGE_SIZE
-    : MASTER_COMPANIES_COLLAPSED_PAGE_SIZE;
-  const totalPages = Math.ceil(list.length / pageSize);
-  masterCompaniesPage = Math.max(1, Math.min(masterCompaniesPage, totalPages || 1));
-  const pageStart = (masterCompaniesPage - 1) * pageSize;
-  const pageCompanies = list.slice(pageStart, pageStart + pageSize);
+  const pageInfo = window.CardFold.slice('master-companies', list);
+  const pageCompanies = pageInfo.items;
 
   if (list.length === 0) {
     const emptyText = allCompanies.length === 0
@@ -6094,28 +6017,7 @@ window.renderMasterCompanyTable = function() {
     }).join('');
   }
 
-  const pagination = document.getElementById('master-companies-pagination');
-  if (pagination) {
-    const firstItem = list.length ? pageStart + 1 : 0;
-    const lastItem = Math.min(pageStart + pageSize, list.length);
-    const showPageButtons = list.length > pageSize;
-    pagination.innerHTML = `
-      <span>แสดง ${firstItem}-${lastItem} จาก ${list.length} รายการ${list.length !== allCompanies.length ? ` (ทั้งหมด ${allCompanies.length})` : ''}</span>
-      ${showPageButtons ? `
-        <button type="button" data-page-direction="previous" ${masterCompaniesPage <= 1 ? 'disabled' : ''}
-          style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${masterCompaniesPage <= 1 ? 'not-allowed' : 'pointer'}; opacity:${masterCompaniesPage <= 1 ? '.5' : '1'};">ก่อนหน้า</button>
-        <button type="button" data-page-direction="next" ${masterCompaniesPage >= totalPages ? 'disabled' : ''}
-          style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${masterCompaniesPage >= totalPages ? 'not-allowed' : 'pointer'}; opacity:${masterCompaniesPage >= totalPages ? '.5' : '1'};">ถัดไป</button>
-      ` : ''}
-    `;
-    pagination.querySelectorAll<HTMLButtonElement>('[data-page-direction]').forEach(button => {
-      button.addEventListener('click', () => {
-        if (button.disabled) return;
-        masterCompaniesPage += button.dataset.pageDirection === 'next' ? 1 : -1;
-        window.renderMasterCompanyTable();
-      });
-    });
-  }
+  window.CardFold.pager('master-companies', document.getElementById('master-companies-pagination'), pageInfo, window.renderMasterCompanyTable, { all: allCompanies.length });
 };
 
 window.openAddMasterCompanyModal = function() {
@@ -6717,6 +6619,10 @@ window.renderDocumentQueueTable = function() {
   });
   const groups = docQueueTab === 'ALL' ? allGroups : companyGroups.filter(g => g.bucket === docQueueTab);
 
+  // แบ่งหน้าเป็นรายบริษัท — งานที่ต้องทำก่อนอยู่หน้าแรกเสมอ · ตัวเลขบนแท็บและสรุปนับจากทุกหน้า
+  const pageInfo = window.CardFold.slice('doc-queue', groups, [filterVal, majorVal, yearVal, windowVal, keyword, hideNone, sortMode, docQueueTab].join('|'));
+  const pageGroups = pageInfo.items;
+  window.CardFold.pager('doc-queue', document.getElementById('doc-queue-pagination'), pageInfo, window.renderDocumentQueueTable, { unit: 'บริษัท', topEl: container });
   const summaryEl = document.getElementById('doc-queue-summary');
   if (groups.length === 0) {
     if (summaryEl) summaryEl.textContent = '';
@@ -6921,7 +6827,7 @@ window.renderDocumentQueueTable = function() {
   // หัวข้อคั่นกลุ่มงาน — เฉพาะตอนดู "ทั้งหมด" และเรียงตามงานที่ต้องทำก่อน
   const BUCKET_COLOR = { ACTION: '#B45309', BLOCKED: '#B91C1C', WAITING: '#64748B', DONE: '#166534', NONE: '#94A3B8' };
   const sectionHeadingHtml = (g, i: number) => {
-    if (docQueueTab !== 'ALL' || sortMode !== 'WORK' || (i > 0 && groups[i - 1].bucket === g.bucket)) return '';
+    if (docQueueTab !== 'ALL' || sortMode !== 'WORK' || (i > 0 && pageGroups[i - 1].bucket === g.bucket)) return '';
     const color = BUCKET_COLOR[g.bucket];
     const count = g.isNone ? '' : ` <span style="font-weight:600; color:#64748B;">${groups.filter(x => x.bucket === g.bucket).length} บริษัท</span>`;
     return `<h3 data-doc-section="${g.bucket}" style="display:flex; align-items:center; gap:7px; margin:${i > 0 ? '10px' : '0'} 0 0; font-size:13px; font-weight:800; color:${color};"><span aria-hidden="true" style="width:9px; height:9px; border-radius:50%; background:${color};"></span>${rules.BUCKET_LABEL[g.bucket]}${count}</h3>`;
@@ -6934,7 +6840,7 @@ window.renderDocumentQueueTable = function() {
     ? `<span style="background:${bg}; color:${color}; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap;">${label} ${count}</span>`
     : '';
 
-  container.innerHTML = groups.map((g, groupIndex) => {
+  container.innerHTML = pageGroups.map((g, groupIndex) => {
     const key = g.key;
     const waitedDays = g.bucket === 'ACTION' ? rules.daysWaiting(g.since) : 0;
     const isOpen = autoExpand || expandedDocGroups.has(docGroupId(key));
@@ -7079,7 +6985,7 @@ window.renderDocumentQueueTable = function() {
 
   const expandBtn = document.getElementById('doc-queue-expand-btn');
   if (expandBtn) {
-    const allOpen = groups.length > 0 && groups.every(g => autoExpand || expandedDocGroups.has(docGroupId(g.key)));
+    const allOpen = pageGroups.length > 0 && pageGroups.every(g => autoExpand || expandedDocGroups.has(docGroupId(g.key)));
     expandBtn.textContent = allOpen ? 'ย่อทั้งหมด' : 'ขยายทั้งหมด';
   }
 };
@@ -7301,24 +7207,26 @@ window.toggleDocumentLockOverride = async function(studentId) {
 function renderArchiveHistoryTable() {
   const tbody = document.getElementById('archive-history-tbody');
   if (!tbody) return;
-  const list = superAdminData.archivedApplications || [];
+  const list = [...(superAdminData.archivedApplications || [])].sort((a, b) => String(b.archivedAt || '').localeCompare(String(a.archivedAt || '')));
+  const pageInfo = window.CardFold.slice('doc-archive', list);
+  window.CardFold.pager('doc-archive', document.getElementById('archive-history-pagination'), pageInfo, renderArchiveHistoryTable);
   if (list.length === 0) {
     tbody.innerHTML = '<tr><td colspan="7" class="text-center py-6 text-gray-400">ยังไม่มีประวัติบริษัทเดิมที่ถูกปฏิเสธใน Archive</td></tr>';
     return;
   }
 
-  tbody.innerHTML = list.map(a => `
+  tbody.innerHTML = pageInfo.items.map(a => `
     <tr>
-      <td style="font-weight:700; color:#1E1B4B;">${a.studentCode}</td>
-      <td>${a.studentName}</td>
-      <td>${a.major}</td>
-      <td style="font-weight:700; color:#991B1B;">${a.companyName}</td>
+      <td style="font-weight:700; color:#1E1B4B;">${escapeHtmlText(a.studentCode)}</td>
+      <td>${escapeHtmlText(a.studentName)}</td>
+      <td>${escapeHtmlText(a.major)}</td>
+      <td style="font-weight:700; color:#991B1B;">${escapeHtmlText(a.companyName)}</td>
       <td>
-        <span style="background:#FEE2E2; color:#991B1B; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">
+        <span style="display:inline-block; background:#FEE2E2; color:#991B1B; padding:3px 10px; border-radius:12px; font-size:11px; font-weight:700; line-height:1.5;">
           ${a.reason === 'COMPANY_REJECTED' ? 'บริษัทปฏิเสธในใบตอบรับ' : a.reason === 'NO_RESPONSE' ? 'บริษัทไม่ตอบ' : a.reason === 'CANCELLED' ? 'นิสิตปิดคำขอ (เลือกยื่นบริษัทอื่น)' : 'ที่ปรึกษาไม่อนุมัติ Checklist'}
         </span>
       </td>
-      <td style="font-size:12px; color:#475569;">${a.note || '-'}</td>
+      <td style="font-size:12px; color:#475569;">${escapeHtmlText(a.note || '-')}</td>
       <td style="font-size:11.5px; color:#64748B;">${new Date(a.archivedAt).toLocaleDateString('th-TH')}</td>
     </tr>
   `).join('');

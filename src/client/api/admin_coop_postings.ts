@@ -11,71 +11,7 @@
   let coopMinGpax = 2;
   const selectedApps = new Set<number>();
 
-  // ---------------------------------------------------------------------
-  // ย่อ/ขยายการ์ด + แบ่งหน้า (แบบเดียวกับหน้าฐานข้อมูลบริษัท): ขยาย = หน้าละ 10 · ย่อ = หน้าละ 3
-  // เปลี่ยนคำค้น/ตัวกรอง = กลับหน้า 1
-  // ---------------------------------------------------------------------
-  type SectionKey = 'postings' | 'apps';
-  const PAGE_SIZE_EXPANDED = 10;
-  const PAGE_SIZE_COLLAPSED = 3;
-  const SECTION_LABEL: Record<SectionKey, string> = { postings: 'รายการประกาศ', apps: 'รายการใบสมัคร' };
-  const sections: Record<SectionKey, { expanded: boolean; page: number; filterKey: string }> = {
-    postings: { expanded: true, page: 1, filterKey: '' },
-    apps: { expanded: true, page: 1, filterKey: '' },
-  };
-
-  function pageSlice<T>(key: SectionKey, list: T[], filterKey: string): { items: T[]; start: number; size: number; totalPages: number } {
-    const sec = sections[key];
-    if (sec.filterKey !== filterKey) {
-      sec.filterKey = filterKey;
-      sec.page = 1;
-    }
-    const size = sec.expanded ? PAGE_SIZE_EXPANDED : PAGE_SIZE_COLLAPSED;
-    const totalPages = Math.max(1, Math.ceil(list.length / size));
-    sec.page = Math.max(1, Math.min(sec.page, totalPages));
-    const start = (sec.page - 1) * size;
-    return { items: list.slice(start, start + size), start, size, totalPages };
-  }
-
-  function renderPager(key: SectionKey, shownFrom: number, pageSize: number, totalPages: number, filtered: number, all: number) {
-    const el = $(`coop-${key}-pagination`);
-    if (!el) return;
-    if (!filtered) {
-      el.innerHTML = '';
-      return;
-    }
-    const sec = sections[key];
-    const btn = (dir: 'previous' | 'next', label: string, disabled: boolean) =>
-      `<button type="button" data-page-direction="${dir}" ${disabled ? 'disabled' : ''}
-        style="border:1px solid #CBD5E1; border-radius:6px; background:#FFFFFF; color:#334155; padding:5px 10px; cursor:${disabled ? 'not-allowed' : 'pointer'}; opacity:${disabled ? '.5' : '1'};">${label}</button>`;
-    el.innerHTML = `<span>แสดง ${shownFrom + 1}-${Math.min(shownFrom + pageSize, filtered)} จาก ${filtered} รายการ${filtered !== all ? ` (ทั้งหมด ${all})` : ''}</span>
-      ${filtered > pageSize ? btn('previous', 'ก่อนหน้า', sec.page <= 1) + btn('next', 'ถัดไป', sec.page >= totalPages) : ''}`;
-    (el as HTMLElement).querySelectorAll<HTMLButtonElement>('[data-page-direction]').forEach((b) => {
-      b.addEventListener('click', () => {
-        if (b.disabled) return;
-        sec.page += b.dataset.pageDirection === 'next' ? 1 : -1;
-        key === 'postings' ? w.renderCoopPostings() : w.renderCoopApplications();
-      });
-    });
-  }
-
-  w.toggleCoopSection = function (key: SectionKey, event?: Event) {
-    event?.stopPropagation();
-    const sec = sections[key];
-    if (!sec) return;
-    sec.expanded = !sec.expanded;
-    sec.page = 1;
-    const label = `${sec.expanded ? 'ย่อ' : 'ขยาย'}${SECTION_LABEL[key]}`;
-    const button = $(`coop-${key}-toggle`);
-    if (button) {
-      button.setAttribute('aria-expanded', String(sec.expanded));
-      button.setAttribute('aria-label', label);
-      button.title = label;
-    }
-    const icon = $(`coop-${key}-toggle-icon`);
-    if (icon) icon.style.transform = sec.expanded ? 'rotate(180deg)' : 'rotate(0deg)';
-    key === 'postings' ? w.renderCoopPostings() : w.renderCoopApplications();
-  };
+  // ย่อ/ขยายการ์ด + แบ่งหน้า: card_fold.ts (คีย์ coop-postings / coop-apps)
   let editingId: number | null = null;
   let masterCompanies: any[] | null = null;
 
@@ -276,8 +212,8 @@
       return hay.includes(q);
     });
 
-    const page = pageSlice('postings', list, `${q}|${status}`);
-    renderPager('postings', page.start, page.size, page.totalPages, list.length, postings.length);
+    const page = w.CardFold.slice('coop-postings', list, `${q}|${status}`);
+    w.CardFold.pager('coop-postings', $('coop-postings-pagination'), page, w.renderCoopPostings, { all: postings.length });
     if (postings.length === 0) {
       tbody.innerHTML = `<tr><td colspan="4" class="text-center py-6 text-gray-400">ยังไม่มีประกาศ — กด "เพิ่มประกาศ" หรือ "นำเข้าประกาศ (Excel)"</td></tr>`;
       return;
@@ -741,9 +677,9 @@
     if (!tbody) return;
     const list = filteredApps();
     const filterKey = ['coop-app-search', 'coop-app-status', 'coop-app-posting'].map((id) => String($(id)?.value ?? '')).join('|');
-    const page = pageSlice('apps', list, filterKey);
+    const page = w.CardFold.slice('coop-apps', list, filterKey);
     visibleApps = page.items;
-    renderPager('apps', page.start, page.size, page.totalPages, list.length, applications.length);
+    w.CardFold.pager('coop-apps', $('coop-apps-pagination'), page, w.renderCoopApplications, { all: applications.length });
     if (!applications.length) {
       tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-gray-400">ยังไม่มีนิสิตสมัครสหกิจ</td></tr>';
     } else if (!list.length) {

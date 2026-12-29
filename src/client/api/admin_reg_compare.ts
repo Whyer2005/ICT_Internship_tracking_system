@@ -94,11 +94,10 @@
     $('rgc-tbody').innerHTML = shown.length
       ? shown.map(rowHtml).join('')
       : `<tr><td colspan="6" class="text-center py-6 text-gray-400">${level === 'BAD' && !rows.some((r) => r.level === 'BAD') ? 'ไม่พบรายการที่มีปัญหา' : 'ไม่พบรายการตามตัวกรอง'}</td></tr>`;
-    $('rgc-pagination').innerHTML = pages > 1
-      ? `<span>หน้า ${page}/${pages} · ${list.length} คน</span>
-         <button type="button" class="btn btn-outline btn-sm" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>ก่อนหน้า</button>
-         <button type="button" class="btn btn-outline btn-sm" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>ถัดไป</button>`
-      : `<span>${list.length} คน</span>`;
+    (window as any).CardFold.pageButtons($('rgc-pagination'), `${list.length} คน`, page, pages, (n: number) => {
+      page = n;
+      render();
+    });
     const pick = list.filter(canNotify);
     const all = $('rgc-select-all');
     all.disabled = !pick.length;
@@ -205,12 +204,6 @@
       if (!b) return;
       level = b.dataset.level;
       page = 1;
-      render();
-    });
-    $('rgc-pagination').addEventListener('click', (e: any) => {
-      const b = e.target.closest('button[data-page]');
-      if (!b || b.disabled) return;
-      page = Number(b.dataset.page);
       render();
     });
     $('rgc-tbody').addEventListener('change', (e: any) => {
