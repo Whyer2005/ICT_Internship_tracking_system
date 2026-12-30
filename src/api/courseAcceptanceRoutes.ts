@@ -19,7 +19,8 @@ import {
 import { todayYmdBangkok } from "../utils/internshipWindowRules";
 import { audienceFromActiveRole, docWorkflowPayload, studentEventPayload } from "../utils/notificationRules";
 import { notifyAdvisorsOfStudents, notifyStaffUsers, notifyStudents } from "../utils/notifications";
-import { loadSuperAdminState, saveSuperAdminStateOrThrow } from "../utils/superAdminStore";
+import { loadSuperAdminState, saveSuperAdminState } from "../utils/superAdminStore";
+import type { SuperAdminState } from "../utils/superAdminStore";
 import { acceptanceUpload } from "./studentRoutes";
 
 export const courseAcceptanceRouter = express.Router();
@@ -43,7 +44,7 @@ const STUDENT_SELECT = {
 // เมนู "ผลตอบรับจากบริษัท": นิสิตในสาขาที่รอผล / บันทึกแล้วรอเจ้าหน้าที่ยืนยัน จัดกลุ่มตามบริษัท
 courseAcceptanceRouter.get("/", async (req: Request, res: Response) => {
   try {
-    const { docWorkflowMap } = loadSuperAdminState();
+    const { docWorkflowMap } = await loadSuperAdminState();
     const students = await prisma.student.findMany({ where: { isDropped: false, notInterning: false }, select: STUDENT_SELECT });
     const rows = students
       .filter((s) => inCourseAdminScope(req, s.major))
@@ -63,7 +64,7 @@ courseAcceptanceRouter.get("/:studentId", async (req: Request, res: Response) =>
     if (!inCourseAdminScope(req, student.major)) {
       return res.status(403).json({ success: false, message: "บันทึกได้เฉพาะนิสิตในสาขาของตัวเอง" });
     }
-    const { docWorkflowMap } = loadSuperAdminState();
+    const { docWorkflowMap } = await loadSuperAdminState();
     const wf = docWorkflowMap[String(student.id)];
     const reason = courseAcceptanceBlockReason(wf);
     const self = { companyName: wf?.companyName, province: student.placement?.province };
@@ -115,7 +116,7 @@ courseAcceptanceRouter.post(
       const outside = students.find((s) => !inCourseAdminScope(req, s.major));
       if (outside) return res.status(403).json({ success: false, message: `บันทึกได้เฉพาะนิสิตในสาขาของตัวเอง (${outside.studentCode})` });
 
-      const check = (map: ReturnType<typeof loadSuperAdminState>["docWorkflowMap"]): string => {
+      const check = (map: SuperAdminState["docWorkflowMap"]): string => {
         const first = students[0];
         for (const s of students) {
           const reason = courseAcceptanceBlockReason(map[String(s.id)]);
@@ -128,7 +129,7 @@ courseAcceptanceRouter.post(
         }
         return "";
       };
-      const before = check(loadSuperAdminState().docWorkflowMap);
+      const before = check((await loadSuperAdminState()).docWorkflowMap);
       if (before) return res.status(400).json({ success: false, message: before });
 
       const { buffer, originalname, mimetype } = req.file;
@@ -139,7 +140,7 @@ courseAcceptanceRouter.post(
       const ocr = channel === "FORM" ? await analyzeAcceptanceForm(buffer, fileName, mimetype, fileUrl) : undefined;
 
       // โหลดใหม่หลังอัปโหลด — เจ้าหน้าที่อาจยืนยันไปแล้วระหว่างนั้น
-      const state = loadSuperAdminState();
+      const state = await loadSuperAdminState();
       const after = check(state.docWorkflowMap);
       if (after) return res.status(409).json({ success: false, message: after });
       const by = req.staff?.name || req.session.user?.username || "อาจารย์ประจำวิชา";
@@ -152,7 +153,7 @@ courseAcceptanceRouter.post(
           ocr
         );
       }
-      saveSuperAdminStateOrThrow(state);
+      await saveSuperAdminState(state);
 
       const companyName = state.docWorkflowMap[String(students[0].id)].companyName || "สถานประกอบการ";
       const label = COURSE_ACCEPTANCE_RESULT_LABEL[result];

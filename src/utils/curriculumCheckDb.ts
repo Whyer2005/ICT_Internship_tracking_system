@@ -2,20 +2,21 @@
 // ใช้ร่วมกัน: studentRoutes (นิสิตบันทึก + ด่านล็อก CV/ชั่วโมง/Checklist) · coopRoutes (ด่านสมัครสหกิจ)
 // advisorRoutes (ป้ายแดง "ติดวิชา") · adminRoutes (หน้ารายละเอียดนิสิตของอาจารย์/เจ้าหน้าที่)
 import prisma from "../db";
-import { getStudentRoundState, SuperAdminState } from "./superAdminStore";
+import { getStudentRoundState, loadSuperAdminState } from "./superAdminStore";
+import type { SuperAdminState } from "./superAdminStore";
 import { isUp23Blocked, storedFailedCourses, UP23_REQUIRED_MESSAGE, up23BlockedMessage, up23ReviewLog, up23Status } from "./curriculumCheck";
 
 type StudentRef = { id: number; semester?: string | null; academicYear?: string | null; advisorId?: number | null };
 
 /** รอบออกฝึกปัจจุบันของนิสิต (studentRoundsMap.currentRound) — ไม่มีข้อมูล = รอบที่ 1 */
-export function currentRoundOf(student: StudentRef, state?: SuperAdminState): number {
+export function currentRoundOf(student: StudentRef, state: SuperAdminState): number {
   const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
   return getStudentRoundState(student.id, defaultTerm, state).currentRound || 1;
 }
 
 /** ผล UP23 ของรอบปัจจุบัน (null = ยังไม่ได้ตรวจในรอบนี้) */
 export async function findCurrentCurriculumCheck(student: StudentRef, state?: SuperAdminState) {
-  const round = currentRoundOf(student, state);
+  const round = currentRoundOf(student, state ?? (await loadSuperAdminState()));
   const check = await prisma.curriculumCheck.findUnique({
     where: { studentId_round: { studentId: student.id, round } },
   });
@@ -104,7 +105,7 @@ export function curriculumCheckStaffView(check: CheckRow | null) {
 }
 
 /** ผลรอบปัจจุบัน + ประวัติรอบก่อน (หน้ารายละเอียดนิสิตของอาจารย์/เจ้าหน้าที่ — ดูอย่างเดียว) */
-export async function curriculumCheckDetail(student: StudentRef, state?: SuperAdminState) {
+export async function curriculumCheckDetail(student: StudentRef, state: SuperAdminState) {
   const round = currentRoundOf(student, state);
   const rows = await prisma.curriculumCheck.findMany({
     where: { studentId: student.id },

@@ -13,7 +13,6 @@ import { parseStudentSpreadsheet, parseCheckInSpreadsheet } from "../utils/stude
 import {
   loadSuperAdminState,
   saveSuperAdminState,
-  saveSuperAdminStateOrThrow,
   calculateEventHours,
   EventSessionItem,
   EventCheckInItem,
@@ -21,6 +20,7 @@ import {
   MasterCompanyRecord,
   type LetterBatch,
   type StudentDocWorkflowRecord,
+  type SuperAdminState,
 } from "../utils/superAdminStore";
 import { ISSUE_ADMIN_NOTE_MAX, ISSUE_STATUS, isIssueStatus } from "../utils/issueReports";
 import {
@@ -711,7 +711,7 @@ router.get("/students", async (req: Request, res: Response) => {
     const allStudents = await applyWindowTermFilter(filterStudentsByScope(allStudentsRaw, req), req.query.windowTerm);
 
     // นิสิตที่เปิดให้แก้ข้อมูลส่วนตัว (ชื่อ-สกุล / GPAX) อยู่ — แสดงป้ายในตาราง
-    const superAdminState = loadSuperAdminState();
+    const superAdminState = await loadSuperAdminState();
     const profileEditUnlocks = superAdminState.profileEditUnlocks || {};
     // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
     const windowStarts = await prisma.internshipWindow.findMany({
@@ -1114,7 +1114,7 @@ router.get("/students/:studentId", async (req: Request, res: Response) => {
       ? checkPlacementMatchesChecklist(student.placement, student.companies || [])
       : false;
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const roundInfo = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`, state);
     const up23Detail = await curriculumCheckDetail(student, state);
     // ขั้นเอกสารหลัง Checklist (ออกหนังสือขอความอนุเคราะห์แล้ว → … → ส่งตัวแล้ว) — Lightbox ภาพรวมการฝึกงาน
@@ -1347,14 +1347,14 @@ const TRAINING_MAX_HOURS = 100;
  */
 async function notifyDispatchHoursReady(studentId: number): Promise<void> {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wf = state.docWorkflowMap[String(studentId)];
     if (!wf || wf.companyResponseStatus !== "ACCEPTED" || wf.dispatchLetterIssued || wf.hoursReadyNotifiedAt) return;
     const records = await prisma.trainingRecord.findMany({ where: { studentId }, select: { skillType: true, hours: true, status: true } });
     if (!isTrainingHoursComplete(sumTrainingHours(records))) return;
     const st = await prisma.student.findUnique({ where: { id: studentId }, select: { nameTh: true, studentCode: true } });
     wf.hoursReadyNotifiedAt = new Date().toISOString();
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     await notifyStaffUsers(
       {
         type: "TRAINING_HOURS_READY_FOR_DISPATCH",
@@ -1607,7 +1607,7 @@ router.post("/students/profile-edit-unlock", async (req: Request, res: Response)
       return res.status(403).json({ success: false, message: "ไม่มีสิทธิ์จัดการนิสิตที่เลือก" });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     if (!state.profileEditUnlocks) state.profileEditUnlocks = {};
     const by = req.session.user?.email || req.session.user?.username || "admin";
     const now = new Date().toISOString();
@@ -1615,7 +1615,7 @@ router.post("/students/profile-edit-unlock", async (req: Request, res: Response)
       if (unlock === false) delete state.profileEditUnlocks[String(s.id)];
       else state.profileEditUnlocks[String(s.id)] = { unlockedAt: now, unlockedBy: String(by) };
     }
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     if (unlock !== false) {
       await notifyStudents(allowed.map((s) => s.id), {
@@ -1877,7 +1877,7 @@ const NOT_INTERNING_STUDENT_INCLUDE = {
 
 /** โหลด docWorkflow + รอบออกฝึก ครั้งเดียวต่อคำขอ (ใช้กับนิสิตหลายคน) */
 async function loadDispatchContext() {
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   const windowStarts = await prisma.internshipWindow.findMany({
     select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
   });
@@ -2300,7 +2300,7 @@ router.get("/export", async (req: Request, res: Response) => {
       orderBy: { studentCode: "asc" },
     });
 
-    const exportWf = loadSuperAdminState().docWorkflowMap;
+    const exportWf = (await loadSuperAdminState()).docWorkflowMap;
     let exportData = (await applyWindowTermFilter(students, req.query.windowTerm)).map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
       const hoursSum = sumTrainingHours(s.trainingRecords);
@@ -2887,7 +2887,7 @@ router.get("/company-summary", async (req: Request, res: Response) => {
 
 router.get("/super-admin/overview", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
 
     // ดึงนิสิตทั้งหมดพร้อมข้อมูลที่เกี่ยวข้องจากฐานข้อมูลจริง
     const allStudents = await prisma.student.findMany({
@@ -2982,7 +2982,7 @@ router.get("/super-admin/overview", async (req: Request, res: Response) => {
     }
 
     if (stateModified) {
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
     }
 
     // สร้างรายการคิวงานเอกสารราชการ (Document Workflow Queue)
@@ -3262,7 +3262,7 @@ router.get("/acceptance-form/blank.pdf", async (req: Request, res: Response) => 
       ? await prisma.student.findUnique({ where: { id: studentId }, select: { major: true } })
       : null;
     const pdf = await getAcceptanceFormPdf(
-      acceptanceFormOptionsForMajor(loadSuperAdminState().academicConfig.courseInstructors, student?.major)
+      acceptanceFormOptionsForMajor((await loadSuperAdminState()).academicConfig.courseInstructors, student?.major)
     );
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("แบบตอบรับการฝึกงาน_มหาวิทยาลัยพะเยา.pdf")}`);
@@ -3275,7 +3275,7 @@ router.get("/acceptance-form/blank.pdf", async (req: Request, res: Response) => 
 
 router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const {
       currentAcademicYear,
       currentSemester,
@@ -3323,7 +3323,7 @@ router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (r
     }
     state.academicConfig.updatedAt = new Date().toISOString();
 
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({
       success: true,
       message: "บันทึกการตั้งค่าปีการศึกษาและค่าเริ่มต้นหนังสือราชการเรียบร้อยแล้ว",
@@ -3335,7 +3335,7 @@ router.post("/super-admin/academic-config", requireLetterSettingsStaff, async (r
   }
 });
 
-router.post("/super-admin/academic-config/signature", requireLetterSettingsStaff, parseAcademicSignatureUpload, (req: Request, res: Response) => {
+router.post("/super-admin/academic-config/signature", requireLetterSettingsStaff, parseAcademicSignatureUpload, async (req: Request, res: Response) => {
   try {
     if (!req.file) {
       res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์ลายเซ็น" });
@@ -3351,10 +3351,10 @@ router.post("/super-admin/academic-config/signature", requireLetterSettingsStaff
       return;
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     state.academicConfig.signatureDataUrl = `data:${detectedMimeType};base64,${buffer.toString("base64")}`;
     state.academicConfig.updatedAt = new Date().toISOString();
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: "อัปโหลดลายเซ็นเรียบร้อยแล้ว", signatureDataUrl: state.academicConfig.signatureDataUrl });
   } catch (err) {
     console.error("POST /api/admin/super-admin/academic-config/signature error:", err);
@@ -3362,12 +3362,12 @@ router.post("/super-admin/academic-config/signature", requireLetterSettingsStaff
   }
 });
 
-router.delete("/super-admin/academic-config/signature", requireLetterSettingsStaff, (_req: Request, res: Response) => {
+router.delete("/super-admin/academic-config/signature", requireLetterSettingsStaff, async (_req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     state.academicConfig.signatureDataUrl = "";
     state.academicConfig.updatedAt = new Date().toISOString();
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: "ลบลายเซ็นเรียบร้อยแล้ว" });
   } catch (err) {
     console.error("DELETE /api/admin/super-admin/academic-config/signature error:", err);
@@ -3379,7 +3379,7 @@ router.delete("/super-admin/academic-config/signature", requireLetterSettingsSta
 // 9.3 สร้างกิจกรรมอบรมภายในคณะ (รองรับหลายช่วงเวลา / หลายวัน และกำหนดชั่วโมงแต่ละช่วงเองได้)
 router.post("/super-admin/events", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const {
       title,
       skillType,
@@ -3478,7 +3478,7 @@ router.post("/super-admin/events", async (req: Request, res: Response) => {
     };
 
     state.trainingEvents.unshift(newEvent);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     const sessionSummary = parsedSessions.length > 1
       ? `จำนวน ${parsedSessions.length} ช่วงเวลา รวม ${finalCreditedHours} ชม.`
@@ -3498,10 +3498,10 @@ router.post("/super-admin/events", async (req: Request, res: Response) => {
 // 9.4 ลบกิจกรรมอบรม
 router.delete("/super-admin/events/:eventId", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { eventId } = req.params;
     state.trainingEvents = state.trainingEvents.filter((e) => e.id !== eventId);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: "ลบกิจกรรมอบรมเรียบร้อยแล้ว" });
   } catch (err) {
     console.error("DELETE /api/admin/super-admin/events error:", err);
@@ -3522,7 +3522,7 @@ router.post(
         });
       }
 
-      const state = loadSuperAdminState();
+      const state = await loadSuperAdminState();
       const { eventId } = req.params;
       const sessionId = req.body.sessionId || "ALL";
 
@@ -3652,7 +3652,7 @@ router.post(
 // 9.5 บันทึก Check-in นิสิตเข้ากิจกรรมด้วยรหัสนิสิต (รองรับการเลือกช่วงเวลา/วันที่ หรือทั้งกิจกรรม ตามแบบที่ 1)
 router.post("/super-admin/events/:eventId/checkin", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { eventId } = req.params;
     const { studentCodesInput, sessionId } = req.body;
 
@@ -3782,7 +3782,7 @@ router.post("/super-admin/events/:eventId/checkin", async (req: Request, res: Re
       addedCount++;
     }
 
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     res.json({
       success: true,
@@ -3802,7 +3802,7 @@ router.post("/super-admin/events/:eventId/checkin", async (req: Request, res: Re
 // [DELETE ALL / FILTERED Check-in] ลบนิสิตทั้งหมดในกิจกรรม หรือเฉพาะช่วง/สาขา/ชั้นปีที่กำหนด พร้อมหักชั่วโมงคืน
 router.delete("/super-admin/events/:eventId/checkin-all", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const eventId = String(req.params.eventId);
     const major = req.query.major ? String(req.query.major) : "ALL";
     const year = req.query.year ? String(req.query.year) : "ALL";
@@ -3863,7 +3863,7 @@ router.delete("/super-admin/events/:eventId/checkin-all", async (req: Request, r
     const targetItemSet = new Set(targetsToDelete);
     event.checkIns = event.checkIns.filter((c) => !targetItemSet.has(c));
 
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     const descParts: string[] = [];
     if (sessionId && sessionId !== "ALL") descParts.push(`ช่วง ${sessionId}`);
@@ -3886,7 +3886,7 @@ router.delete("/super-admin/events/:eventId/checkin-all", async (req: Request, r
 // [DELETE Check-in] ลบนิสิตออกจาก Check-in กิจกรรมอบรม และหักชั่วโมงคืนทันที
 router.delete("/super-admin/events/:eventId/checkin/:studentCode", async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const eventId = String(req.params.eventId);
     const studentCode = String(req.params.studentCode);
     const trainingRecordId = req.query.trainingRecordId ? Number(req.query.trainingRecordId) : undefined;
@@ -3950,7 +3950,7 @@ router.delete("/super-admin/events/:eventId/checkin/:studentCode", async (req: R
 
     // 2. ลบออกจากอาเรย์ checkIns ใน state
     event.checkIns.splice(checkInIdx, 1);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     res.json({
       success: true,
@@ -3966,7 +3966,7 @@ router.delete("/super-admin/events/:eventId/checkin/:studentCode", async (req: R
 // 9.6 เพิ่ม / แก้ไขข้อมูลบริษัทในฐานข้อมูลกลาง (Company Master Data)
 router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const {
       id,
       nameTh,
@@ -4045,7 +4045,7 @@ router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, 
         state.dismissedCompanyNames = state.dismissedCompanyNames.filter((n) => n !== newNorm);
       }
 
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
       return res.json({
         success: true,
         message: `อัปเดตข้อมูลสถานประกอบการ "${cleanNameTh}" ใน Master Data เรียบร้อยแล้ว`,
@@ -4075,7 +4075,7 @@ router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, 
     };
 
     state.companyMasterData.unshift(newCompany);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     res.json({
       success: true,
@@ -4090,9 +4090,9 @@ router.post("/super-admin/companies", requireCompanyStaff, async (req: Request, 
 
 // 9.6.0 ดาวน์โหลดไฟล์ตัวอย่างสำหรับนำเข้าสถานประกอบการ
 // 9.5.x เรื่องที่นิสิตแจ้งปัญหาการใช้งานระบบ (เมนู "อื่นๆ" → แจ้งปัญหา ของนิสิต)
-router.get("/super-admin/issue-reports", (_req: Request, res: Response) => {
+router.get("/super-admin/issue-reports", async (_req: Request, res: Response) => {
   try {
-    res.json({ success: true, reports: loadSuperAdminState().issueReports || [] });
+    res.json({ success: true, reports: (await loadSuperAdminState()).issueReports || [] });
   } catch (err) {
     console.error("GET /api/admin/super-admin/issue-reports error:", err);
     res.status(500).json({ success: false, message: "โหลดเรื่องที่แจ้งปัญหาไม่สำเร็จ" });
@@ -4106,7 +4106,7 @@ router.post("/super-admin/issue-reports/:id/status", async (req: Request, res: R
     if (!isIssueStatus(status)) {
       return res.status(400).json({ success: false, message: "สถานะไม่ถูกต้อง" });
     }
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const report = (state.issueReports || []).find((r) => r.id === req.params.id);
     if (!report) return res.status(404).json({ success: false, message: "ไม่พบเรื่องที่แจ้ง" });
     const prevStatus = report.status;
@@ -4117,7 +4117,7 @@ router.post("/super-admin/issue-reports/:id/status", async (req: Request, res: R
       report.adminNote = note || undefined;
     }
     report.updatedAt = new Date().toISOString();
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
     // แจ้งเฉพาะเมื่อสถานะหรือหมายเหตุเปลี่ยนจริง (กดบันทึกซ้ำไม่แจ้งซ้ำ)
     if (status !== "OPEN" && (status !== prevStatus || report.adminNote !== prevNote)) {
       await notifyStudents([report.studentId], {
@@ -4171,7 +4171,7 @@ router.post("/super-admin/companies/import-preview", requireCompanyStaff, upload
       });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const items = classifyCompanyImport(rows, state.companyMasterData);
     const countOf = (s: string) => items.filter((it) => it.status === s).length;
     res.json({
@@ -4211,7 +4211,7 @@ router.post("/super-admin/companies/import-confirm", requireCompanyStaff, upload
     }
 
     // ตรวจซ้ำกับ Master Data ล่าสุดอีกครั้ง (กันกดซ้ำ / มีคนเพิ่มระหว่างพรีวิว)
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const ready = classifyCompanyImport(rows, state.companyMasterData).filter((it) => it.status === "READY");
     if (ready.length === 0) {
       return res.status(400).json({ success: false, message: "ทุกรายการมีอยู่ใน Master Data แล้ว ไม่มีรายการใหม่ให้นำเข้า" });
@@ -4240,8 +4240,7 @@ router.post("/super-admin/companies/import-confirm", requireCompanyStaff, upload
       state.dismissedCompanyNames = state.dismissedCompanyNames.filter((n) => !added.has(n));
     }
     state.companyMasterData.unshift(...newCompanies);
-    // นำเข้าทีละมาก → ต้องรู้ถ้าบันทึกไม่สำเร็จ (saveSuperAdminState กลืน error แล้วจะตอบว่าสำเร็จทั้งที่ไม่ได้บันทึก)
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     const skipped = rows.length - ready.length;
     res.json({
@@ -4260,7 +4259,7 @@ router.post("/super-admin/companies/import-confirm", requireCompanyStaff, upload
 // 9.6.2 ลบสถานประกอบการออกจาก Master Data หรือรายการรออนุมัติ
 router.delete("/super-admin/companies/:id", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { id } = req.params;
 
     const target = state.companyMasterData.find((c) => c.id === id);
@@ -4278,7 +4277,7 @@ router.delete("/super-admin/companies/:id", requireCompanyStaff, async (req: Req
     }
 
     state.companyMasterData = state.companyMasterData.filter((c) => c.id !== id);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     return res.json({
       success: true,
@@ -4293,13 +4292,13 @@ router.delete("/super-admin/companies/:id", requireCompanyStaff, async (req: Req
 // 9.6.1 ย้อนกลับการยุบรวมชื่อบริษัท (CR-042) — เจ้าหน้าที่ย้อนได้ทุกรายการ จนกว่าจะออกหนังสือขอความอนุเคราะห์
 router.post("/super-admin/company-merges/:id/undo", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const log = (state.companyMergeLogs || []).find((l) => l.id === req.params.id);
     if (!log) return res.status(404).json({ success: false, message: "ไม่พบประวัติการยุบรวมนี้" });
     const blocked = undoBlockReason(log, state.docWorkflowMap, { role: "STAFF", staffId: req.staff?.id ?? null });
     if (blocked) return res.status(400).json({ success: false, message: blocked });
     await undoCompanyMerge(log, state, req.staff?.name || req.session.user?.username || "เจ้าหน้าที่");
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: `ย้อนกลับแล้ว — ชื่อบริษัทของนิสิตกลับเป็น "${log.fromName}" (รอตรวจอีกครั้ง)` });
   } catch (err) {
     console.error("POST /api/admin/super-admin/company-merges/:id/undo error:", err);
@@ -4310,7 +4309,7 @@ router.post("/super-admin/company-merges/:id/undo", requireCompanyStaff, async (
 // 9.7 พี่จอมกดยืนยัน (Confirm) บริษัทใหม่ที่นิสิตกรอกเข้าสู่ Master Data หรือยุบรวมชื่อซ้ำ (Merge Duplicate)
 router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { id } = req.params;
     const { standardizedNameTh, province, address, status, mergeIntoCompanyId } = req.body;
 
@@ -4354,7 +4353,7 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
         studentIds: affected.studentIds,
         removedPending: { ...target },
       });
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
 
       return res.json({
         success: true,
@@ -4376,7 +4375,7 @@ router.post("/super-admin/companies/:id/confirm", requireCompanyStaff, async (re
 
     if (branchRows) await renameCompanyRows(branchRows, finalName);
 
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({
       success: true,
       message: `ยืนยัน (Confirm) "${finalName}" เข้าสู่ฐานข้อมูลสถานประกอบการกลาง (Master Data) เรียบร้อยแล้ว`,
@@ -4436,7 +4435,7 @@ async function studentsNotAppendableTo<
 /** ข้อความที่แจ้งเจ้าหน้าที่เมื่อมีนิสิตที่ออกหนังสือให้ไม่ได้เพราะ UP23 (null = ออกได้ทุกคน) */
 async function up23LetterBlockError(
   students: Array<{ id: number; nameTh: string; studentCode: string; semester: string | null; academicYear: string | null }>,
-  state: ReturnType<typeof loadSuperAdminState>,
+  state: SuperAdminState,
   letterLabel: string
 ): Promise<string | null> {
   const blocks = await up23LetterBlocks(students, state);
@@ -4456,14 +4455,14 @@ async function loadAdvisoryRows(): Promise<AdvisoryRow[]> {
 }
 
 /** เลขที่นี้ถูกใช้ไปแล้วในปีเดียวกัน → ข้อความให้เจ้าหน้าที่ยืนยันก่อนใช้ซ้ำ (SCRUM-139) · ไม่ซ้ำ = "" */
-function duplicateLetterNoMessage(state: ReturnType<typeof loadSuperAdminState>, docNo: string, letterDate: string): string {
+function duplicateLetterNoMessage(state: SuperAdminState, docNo: string, letterDate: string): string {
   const same = findSameLetterNo(state, docNo, letterDate);
   return same ? `เลขที่ ${docNo} ใช้ไปแล้วกับหนังสือของ "${same.companyName || "-"}"${same.cancelledAt ? " (ฉบับที่ยกเลิก)" : ""}` : "";
 }
 
 router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { studentIds, docNo: rawDocNo, letterDate, companyName, appendToBatchId, allowDuplicateNo } = req.body;
     const docNo = String(rawDocNo ?? "").trim();
 
@@ -4624,7 +4623,7 @@ router.post("/super-admin/documents/issue-request-letter", requireDocumentStaff,
       issuedBy: req.session.user?.email || "",
     });
 
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     await notifyStudents(students.map((s) => s.id), (st) =>
       docWorkflowPayload(st.id, "REQUEST_LETTER_ISSUED", "ออกหนังสือขอความอนุเคราะห์แล้ว",
@@ -4660,7 +4659,7 @@ router.post("/super-admin/documents/cancel-request-letter", requireDocumentStaff
     if (!reason) return res.status(400).json({ success: false, message: "กรุณาระบุเหตุผลที่ยกเลิก" });
     if (reason.length > 500) return res.status(400).json({ success: false, message: "เหตุผลยาวเกิน 500 ตัวอักษร" });
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const block = cancelLetterBlockReason(state, batchId);
     if (block) return res.status(400).json({ success: false, message: block });
 
@@ -4668,7 +4667,7 @@ router.post("/super-admin/documents/cancel-request-letter", requireDocumentStaff
       by: req.session.user?.email || "",
       reason,
     });
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     await notifyStudents(studentIds, (st) =>
       docWorkflowPayload(st.id, "REQUEST_LETTER_CANCELLED", "หนังสือขอความอนุเคราะห์ถูกยกเลิก",
@@ -4689,7 +4688,7 @@ router.post("/super-admin/documents/cancel-request-letter", requireDocumentStaff
 // 9.9 บันทึกผลใบตอบรับจากสถานประกอบการ (รับเข้าฝึกงาน vs ปฏิเสธ -> เก็บเข้า Archive และปลดล็อกให้ยื่นบริษัทใหม่)
 router.post("/super-admin/documents/record-company-response", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { studentId, responseStatus, note, fileName } = req.body;
     // ไม่ส่ง/ส่ง studentId ผิดรูปแบบ -> 400 (เดิม Number(undefined) = NaN ทำให้ Prisma error เป็น 500)
     if (!Number.isInteger(Number(studentId)) || Number(studentId) <= 0) {
@@ -4830,7 +4829,7 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
         ? `เลือกบริษัทที่พักไว้ ${refocus.pausedCount} แห่งเพื่อยื่นจริง หรือยื่น Checklist บริษัทใหม่`
         : "กรุณายื่น Checklist บริษัทแห่งใหม่";
 
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
       await notifyStudents([student.id], docWorkflowPayload(student.id, "COMPANY_REJECTED", `${companyName} ปฏิเสธการรับเข้าฝึกงาน`,
         withNote(`ระบบเก็บเข้าประวัติแล้ว ${nextStep}`, note), "HIGH"));
       await notifyAdvisorsOfStudents([student.id], (st) =>
@@ -4866,7 +4865,7 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
       isLocked: true,
     };
 
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     await notifyStudents([student.id], docWorkflowPayload(student.id, "COMPANY_ACCEPTED", `${companyName} ตอบรับเข้าฝึกงานแล้ว`, "เจ้าหน้าที่ยืนยันผลแล้ว รอออกหนังสือส่งตัว"));
     res.json({
       success: true,
@@ -4882,7 +4881,7 @@ router.post("/super-admin/documents/record-company-response", requireDocumentSta
 router.post("/super-admin/documents/rescan-company-response", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
     const wfKey = String(Number(req.body?.studentId));
-    const wf = loadSuperAdminState().docWorkflowMap[wfKey];
+    const wf = (await loadSuperAdminState()).docWorkflowMap[wfKey];
     if (!wf?.companyResponseFileUrl) {
       return res.status(400).json({ success: false, message: "นิสิตยังไม่ได้อัปโหลดไฟล์แบบตอบรับ" });
     }
@@ -4894,10 +4893,10 @@ router.post("/super-admin/documents/rescan-company-response", requireDocumentSta
       wf.companyResponseFileUrl
     );
 
-    const latest = loadSuperAdminState();
+    const latest = await loadSuperAdminState();
     if (latest.docWorkflowMap[wfKey]) {
       latest.docWorkflowMap[wfKey].companyResponseOcr = ocr;
-      saveSuperAdminState(latest);
+      await saveSuperAdminState(latest);
     }
     res.json({ success: true, ocr, message: ocr.status === "DONE" ? "สแกนแบบตอบรับซ้ำเรียบร้อยแล้ว" : ocr.reasons[0] });
   } catch (err: any) {
@@ -4909,7 +4908,7 @@ router.post("/super-admin/documents/rescan-company-response", requireDocumentSta
 // 9.10 พี่จอมอนุมัติและออก "หนังสือส่งตัวนิสิตเข้าฝึกงาน" (Dispatch Letter)
 router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { studentIds, docNo: rawDocNo, letterDate, companyName, appendToBatchId, allowDuplicateNo } = req.body;
     const docNo = String(rawDocNo ?? "").trim();
 
@@ -5062,7 +5061,7 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
       });
     }
 
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     const dispatchIds = students.map((s) => s.id);
     const dispatchInfo = (id: number) => `เลขที่ ${finalDocNo} · ${state.docWorkflowMap[String(id)]?.companyName || "สถานประกอบการ"}`;
@@ -5090,7 +5089,7 @@ router.post("/super-admin/documents/issue-dispatch-letter", requireDocumentStaff
 // 9.11 ปลดล็อกการออกหนังสือซ้ำกรณีฉุกเฉิน (Executive / Super Admin Override)
 router.post("/super-admin/documents/toggle-lock", requireDocumentStaff, async (req: Request, res: Response) => {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { studentId } = req.body;
     const wfKey = String(studentId);
     const wf = state.docWorkflowMap[wfKey];
@@ -5099,7 +5098,7 @@ router.post("/super-admin/documents/toggle-lock", requireDocumentStaff, async (r
     }
     wf.isLocked = !wf.isLocked;
     wf.unlockedByAdmin = !wf.isLocked;
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     if (!wf.isLocked) {
       await notifyStudents([Number(studentId)], docWorkflowPayload(Number(studentId), "DOC_WORKFLOW_UNLOCKED",
         "เจ้าหน้าที่ปลดล็อกเอกสารฝึกงานของคุณ", "แก้ไขข้อมูลบริษัทหรือขอออกหนังสือใหม่ได้ (กรณีพิเศษ)"));

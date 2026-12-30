@@ -54,7 +54,7 @@ export async function getStudentStepDeadlines(studentId: number): Promise<Studen
   const w = await resolveDeadlineWindow(student);
   if (!w) return none;
 
-  const docWorkflow = loadSuperAdminState().docWorkflowMap?.[String(student.id)] || null;
+  const docWorkflow = (await loadSuperAdminState()).docWorkflowMap?.[String(student.id)] || null;
   const steps = computeStepDeadlines(w, {
     companies: student.companies,
     docWorkflow,

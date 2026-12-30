@@ -1,6 +1,6 @@
 // @ts-nocheck
 // report_issue.js — หน้า "แจ้งปัญหา" ของนิสิต (เมนู อื่นๆ → แจ้งปัญหา)
-// API: GET/POST /api/student/issue-reports (เก็บใน super_admin_state.json ฝั่ง server)
+// API: GET/POST /api/student/issue-reports (เก็บในตาราง AppState)
 // ห่อด้วย IIFE: ไม่ประกาศตัวแปรระดับบนสุด → โหลดสคริปต์ซ้ำได้โดยไม่ error
 (function () {
   const MAX_FILES = 3;

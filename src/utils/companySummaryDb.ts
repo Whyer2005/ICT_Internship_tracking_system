@@ -45,7 +45,7 @@ export async function loadCompanySummary(
       select: { id: true, majorCode: true, term: true, internStartDate: true, cohort: { select: { code: true } } },
     }),
   ]);
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   const termOf = new Map(windows.map((w) => [w.id, w.term]));
 
   const inputs: CompanySummaryInput[] = [];

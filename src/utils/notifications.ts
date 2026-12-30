@@ -377,7 +377,7 @@ async function silentCompanyOfStudent(studentId: number) {
     import("./multiCompany"),
     import("./internshipWindowRules"),
   ]);
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   const wf = state.docWorkflowMap[String(studentId)];
   if (!wf?.requestLetterIssued || wf.dispatchLetterIssued) return null;
   const companies = await prisma.company.findMany({ where: { studentId }, include: { submission: { select: { status: true, interviewAt: true } } } });

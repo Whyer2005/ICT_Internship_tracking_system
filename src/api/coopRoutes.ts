@@ -182,9 +182,9 @@ adminCoopRouter.get("/super-admin/coop-postings", async (_req: Request, res: Res
 });
 
 // รายชื่อบริษัทจากฐานข้อมูลบริษัทกลาง (ไม่รวม Blacklist) สำหรับพิมพ์เลือก + เติมที่อยู่/HR อัตโนมัติในฟอร์มประกาศ
-adminCoopRouter.get("/super-admin/coop-postings/company-suggestions", requireStaffOnly, (_req: Request, res: Response) => {
+adminCoopRouter.get("/super-admin/coop-postings/company-suggestions", requireStaffOnly, async (_req: Request, res: Response) => {
   try {
-    const companies = loadSuperAdminState()
+    const companies = (await loadSuperAdminState())
       .companyMasterData.filter((c) => c.status !== "BLACKLIST")
       .map((c) => ({
         id: c.id,
@@ -658,14 +658,14 @@ async function getStudentCoopContext(userId: number) {
   if (!student) return null;
 
   const elig = await getStudentWindowEligibility(student);
-  const roundState = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`);
+  const roundState = getStudentRoundState(student.id, `${student.semester || "2"}/${student.academicYear || "2568"}`, await loadSuperAdminState());
   const openWindows = excludeUsedWindows(elig.openWindows, roundState);
 
   const active = student.coopApplications.find((a) => isActiveCoopApplication(a.status)) || null;
   const history = student.coopApplications.filter((a) => !isActiveCoopApplication(a.status));
   // เลือกได้ทางเดียว: ล็อกสหกิจเมื่อ "ยื่นจริง" ฝั่งฝึกงานแล้ว = กดเลือกบริษัทที่ยื่นจริง หรือออกหนังสือขอความอนุเคราะห์แล้ว
   // (เดิมนับจำนวน Checklist: 1 ใบ = ล็อก / 2 ใบ = ไม่ล็อก — แก้ตาม SCRUM-173 ผู้ใช้ 22 ธ.ค. 2569)
-  const coopState = loadSuperAdminState();
+  const coopState = await loadSuperAdminState();
   const chosenInternshipId = chosenCompanyId(coopState.companyChoiceByStudent, student.id, student.companies);
   const internshipCompany = chosenInternshipId
     ? focusInternshipCompany(student.companies, chosenInternshipId)

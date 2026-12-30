@@ -66,7 +66,6 @@ import { acceptanceFormOptionsForMajor, getAcceptanceFormPdf } from "../utils/ac
 import {
   loadSuperAdminState,
   saveSuperAdminState,
-  saveSuperAdminStateOrThrow,
   getStudentRoundState,
   saveStudentRoundState,
   StudentRoundState,
@@ -168,7 +167,7 @@ const upload = multer({
 });
 
 // ==========================================
-// แจ้งปัญหาการใช้งานระบบ (เมนู "อื่นๆ" → แจ้งปัญหา) — เก็บใน super_admin_state.json
+// แจ้งปัญหาการใช้งานระบบ (เมนู "อื่นๆ" → แจ้งปัญหา) — เก็บในตาราง AppState
 // ==========================================
 const issueUpload = multer({
   storage,
@@ -187,7 +186,7 @@ router.get("/issue-reports", async (req: Request, res: Response) => {
     const options = { categories: ISSUE_CATEGORIES, pages: ISSUE_PAGES };
     const student = await prisma.student.findUnique({ where: { userId: req.session.user!.id }, select: { id: true } });
     if (!student) return res.json({ success: true, reports: [], options });
-    const reports = (loadSuperAdminState().issueReports || [])
+    const reports = ((await loadSuperAdminState()).issueReports || [])
       .filter((r) => r.studentId === student.id)
       .map(({ studentId, email, ...rest }) => rest);
     res.json({ success: true, reports, options });
@@ -229,7 +228,7 @@ router.post("/issue-reports", (req: Request, res: Response) => {
       }
 
       // อัปโหลดเสร็จแล้วค่อยโหลด state ล่าสุด → ลดโอกาสทับการบันทึกของคนอื่นระหว่างรออัปโหลด
-      const state = loadSuperAdminState();
+      const state = await loadSuperAdminState();
       const list = state.issueReports || [];
       const now = new Date().toISOString();
       const report: IssueReport = {
@@ -245,7 +244,7 @@ router.post("/issue-reports", (req: Request, res: Response) => {
         updatedAt: now,
       };
       state.issueReports = [report, ...list];
-      saveSuperAdminStateOrThrow(state);
+      await saveSuperAdminState(state);
 
       await notifyStaffUsers({
         type: "ISSUE_REPORT_NEW",
@@ -289,24 +288,24 @@ async function getStudentByUserId(userId: number) {
 
 type StudentWithRelations = NonNullable<Awaited<ReturnType<typeof getStudentByUserId>>>;
 
-function getRoundStateFor(student: StudentWithRelations) {
+async function getRoundStateFor(student: StudentWithRelations, state?: SuperAdminState) {
   const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
-  return getStudentRoundState(student.id, defaultTerm);
+  return getStudentRoundState(student.id, defaultTerm, state ?? (await loadSuperAdminState()));
 }
 
 /** ล็อก CV / ชั่วโมงอบรมระหว่างกำลังฝึกงาน (ออกหนังสือส่งตัวแล้ว -> จบรอบ) */
 async function getStudentInternshipLock(student: StudentWithRelations) {
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   // ใช้เงื่อนไขเดียวกับคิวออกหนังสือ: ไม่มี workflow -> ถือว่าส่งตัวแล้วเมื่อสถานที่ฝึกได้รับอนุมัติ
   const wf = state.docWorkflowMap?.[String(student.id)];
   const dispatched = wf ? Boolean(wf.dispatchLetterIssued) : student.placement?.status === "APPROVED";
-  return getInternshipLock(student, dispatched, getRoundStateFor(student).currentTerm);
+  return getInternshipLock(student, dispatched, (await getRoundStateFor(student, state)).currentTerm);
 }
 
 /** รอบที่ยื่น Checklist ได้ + ข้อความเมื่อยื่นไม่ได้ · เจ้าหน้าที่กรอกแทน = ทุกรอบที่ยังไม่จบ แม้เลยวันปิด (SCRUM-189) */
 async function submittableWindows(req: Request, student: StudentWithRelations) {
   const raw = await getStudentWindowEligibility(student);
-  const roundState = getRoundStateFor(student);
+  const roundState = await getRoundStateFor(student);
   const openWindows = excludeUsedWindows(onBehalfOf(req) ? staffFillWindows(raw.windows) : raw.openWindows, roundState);
   const closedMessage = openWindows.length
     ? ""
@@ -321,7 +320,7 @@ async function submittableWindows(req: Request, student: StudentWithRelations) {
 
 /** รอบออกฝึกที่เลือกได้สำหรับ "รอบที่ 2" = รอบที่เปิดอยู่และอยู่หลังรอบปัจจุบัน */
 async function getRound2Options(student: StudentWithRelations) {
-  const roundState = getRoundStateFor(student);
+  const roundState = await getRoundStateFor(student);
   const eligibility = await getStudentWindowEligibility(student);
   const used = usedWindowKeys(roundState, true);
   const current = student.internshipWindowId
@@ -408,9 +407,9 @@ router.get("/profile", async (req: Request, res: Response) => {
       student: student ? { ...student, advisor: student.advisors.length ? { name: advisorNames(student), department: student.advisors[0].staff.department } : null } : null,
       advisors: (student?.advisors || []).map((a) => ({ name: a.staff.name, department: a.staff.department || "", email: a.staff.user.email })),
       // admin เปิดให้แก้ ชื่อ-สกุล / GPAX (ล็อกกลับหลังนิสิตบันทึกยืนยัน 1 ครั้ง)
-      profileEditUnlocked: Boolean(student && loadSuperAdminState().profileEditUnlocks?.[String(student.id)]),
+      profileEditUnlocked: Boolean(student && (await loadSuperAdminState()).profileEditUnlocks?.[String(student.id)]),
       // "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — นับการแก้ข้อมูลที่ล็อกที่บันทึกจริง
-      profileEdit: profileEditSummary(student ? loadSuperAdminState().profileEditHistory?.[String(student.id)] : null),
+      profileEdit: profileEditSummary(student ? (await loadSuperAdminState()).profileEditHistory?.[String(student.id)] : null),
       // ข้อมูลสำคัญ (รหัส / ชื่อไทย / ชั้นปี) ยังไม่ครบ → นิสิตกรอก/แก้เองได้ (src/utils/profileLock.ts)
       profileKeyEditable: isProfileKeyEditable(student),
       profileMissingFields: missingProfileKeyFields(student).map((f) => PROFILE_KEY_FIELD_LABEL[f]),
@@ -554,7 +553,7 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
 
       // admin เปิดให้แก้ข้อมูลที่ล็อกตาม REG (ชื่อ-สกุลไทย/อังกฤษ / GPAX) ได้ 1 ครั้ง → บันทึกครั้งนี้ใช้สิทธิ์และล็อกกลับ
       const unlockKey = String(existingStudent.id);
-      const editUnlocked = Boolean(loadSuperAdminState().profileEditUnlocks?.[unlockKey]);
+      const editUnlocked = Boolean((await loadSuperAdminState()).profileEditUnlocks?.[unlockKey]);
       if (editUnlocked) {
         const cleanNameTh = String(nameTh ?? "").replace(/\s+/g, " ").trim();
         if (!cleanNameTh || cleanNameTh.length > 200) {
@@ -582,7 +581,7 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
       });
 
       if (editUnlocked) {
-        const state = loadSuperAdminState();
+        const state = await loadSuperAdminState();
         const unlockInfo = state.profileEditUnlocks?.[unlockKey];
         if (state.profileEditUnlocks) delete state.profileEditUnlocks[unlockKey];
         // ประวัติ "แก้ไขแล้ว x ครั้ง" (SCRUM-166) — เก็บเฉพาะเมื่อมีอะไรเปลี่ยนจริง
@@ -593,7 +592,7 @@ router.post("/profile", upload.single("profileImage"), async (req: Request, res:
           unlockedBy: unlockInfo?.unlockedBy,
           changes: profileEditChanges(existingStudent, student),
         });
-        saveSuperAdminState(state);
+        await saveSuperAdminState(state);
 
         const nameChanged = existingStudent.nameTh !== student.nameTh || existingStudent.nameEn !== student.nameEn;
         await notifyStaffUsers({
@@ -1191,7 +1190,7 @@ router.get("/acceptance-form/blank.pdf", async (req: Request, res: Response) => 
   try {
     const student = await prisma.student.findUnique({ where: { userId: req.session.user!.id }, select: { major: true } });
     const pdf = await getAcceptanceFormPdf(
-      acceptanceFormOptionsForMajor(loadSuperAdminState().academicConfig.courseInstructors, student?.major)
+      acceptanceFormOptionsForMajor((await loadSuperAdminState()).academicConfig.courseInstructors, student?.major)
     );
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent("แบบตอบรับนิสิตฝึกงาน.pdf")}`);
@@ -1209,7 +1208,7 @@ router.get("/acceptance-form", async (req: Request, res: Response) => {
       include: { placement: true, advisors: ADVISOR_LINKS, companies: { include: { submission: { select: { status: true, interviewAt: true } } } }, internshipWindow: { select: { term: true, acceptanceDeadline: true } }, trainingRecords: { select: { skillType: true, hours: true, status: true } } },
     });
     if (!student) return res.json({ success: true, acceptance: toStudentAcceptanceView(null) });
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wf = state.docWorkflowMap[String(student.id)];
 
     // รายชื่อในหนังสือมาจาก "ฉบับหนังสือ" (snapshot ณ วันที่ออก) — ถ้าเป็นข้อมูลเก่าที่ยังไม่มีฉบับ ใช้วิธีเดิม
@@ -1355,7 +1354,7 @@ export async function submitStudentAcceptance(req: Request, res: Response) {
       return res.status(400).json({ success: false, message: "กรุณาเลือกไฟล์แบบตอบรับ (PDF หรือรูปภาพ)" });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wfKey = String(student.id);
     const wf = state.docWorkflowMap[wfKey];
     if (!wf || !wf.requestLetterIssued) {
@@ -1395,7 +1394,7 @@ export async function submitStudentAcceptance(req: Request, res: Response) {
     const ocr = await analyzeAcceptanceForm(buffer, cleanFileName, mimetype, fileUrl);
 
     // โหลด state ใหม่อีกครั้งหลังรอ OCR เพื่อไม่ทับการเปลี่ยนแปลงที่เกิดระหว่างนั้น
-    const latest = loadSuperAdminState();
+    const latest = await loadSuperAdminState();
     const current = latest.docWorkflowMap[wfKey] || wf;
     latest.docWorkflowMap[wfKey] = {
       ...current,
@@ -1410,7 +1409,7 @@ export async function submitStudentAcceptance(req: Request, res: Response) {
       advisorAcceptanceNote: "",
       advisorAcceptanceReviewedAt: "",
     };
-    saveSuperAdminState(latest);
+    await saveSuperAdminState(latest);
 
     const wasReturned = current.advisorAcceptanceStatus === "RETURNED"; // ฉบับแก้หลังอาจารย์ส่งกลับ (BR-41.1)
     await notifyAdvisorsOfStudents([student.id], (s) =>
@@ -1468,7 +1467,7 @@ router.get("/checklist-template", getStudentChecklistTemplate);
 
 export async function getStudentCompanies(req: Request, res: Response) {
   try {
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const masterCompanies = state.companyMasterData.filter((c) => c.status !== "BLACKLIST");
 
     const student = await getStudentByUserId(actingUserId(req));
@@ -1611,9 +1610,9 @@ router.get("/companies", getStudentCompanies);
 
 // ย้าย Checklist บริษัทที่อาจารย์ที่ปรึกษาไม่อนุมัติ (REJECTED) เข้า Archive แบบเก็บข้อมูลครบ
 // (ตำแหน่ง/ที่อยู่/ผู้ติดต่อ/คำตอบ Checklist) แล้วลบออกจากรายการปัจจุบัน เพื่อเริ่ม Checklist บริษัทใหม่
-// หมายเหตุ: เรียก saveSuperAdminState(state) เองหลังเรียกฟังก์ชันนี้
+// หมายเหตุ: เรียก await saveSuperAdminState(state) เองหลังเรียกฟังก์ชันนี้
 async function archiveRejectedChecklistCompany(
-  state: ReturnType<typeof loadSuperAdminState>,
+  state: SuperAdminState,
   student: StudentWithRelations,
   companyId: number
 ) {
@@ -1670,7 +1669,7 @@ async function resolveCoopChecklistEdit(
 }
 
 // บริษัทที่อยู่ในประกาศสหกิจ ยื่นเป็นฝึกงานไม่ได้ (BR-74.1) — คืนข้อความเหตุผล หรือ null = ยื่นได้
-async function internshipCoopLockReason(state: ReturnType<typeof loadSuperAdminState>, companyName: string): Promise<string | null> {
+async function internshipCoopLockReason(state: SuperAdminState, companyName: string): Promise<string | null> {
   const postings = await prisma.coopPosting.findMany({
     select: { companyName: true, companyNameEn: true, isClosed: true, applyUntil: true },
   });
@@ -1682,7 +1681,7 @@ async function internshipCoopLockReason(state: ReturnType<typeof loadSuperAdminS
 // ADVISOR_REJECTED = อาจารย์ที่ปรึกษาไม่อนุมัติ (ต้องเป็น REJECTED) · CANCELLED = นิสิตเลือกยื่นจริงบริษัทอื่น
 // NO_RESPONSE = บริษัทเงียบเกิน 2 สัปดาห์ (เก็บเลขที่หนังสือฉบับเดิมไว้ด้วย · SCRUM-138)
 async function archiveChecklistCompany(
-  state: ReturnType<typeof loadSuperAdminState>,
+  state: SuperAdminState,
   student: StudentWithRelations,
   companyId: number,
   reason: "ADVISOR_REJECTED" | "CANCELLED" | "NO_RESPONSE",
@@ -1779,7 +1778,7 @@ async function archiveChecklistCompany(
 
 // เหตุผลที่ยื่น Checklist บริษัทเพิ่มไม่ได้ (null = ยื่นเพิ่มได้)
 function addCompanyBlockReason(
-  state: ReturnType<typeof loadSuperAdminState>,
+  state: SuperAdminState,
   student: { id: number },
   companies: Array<{ id: number; name: string; checklistStatus: string }>
 ): string | null {
@@ -1794,7 +1793,7 @@ function addCompanyBlockReason(
 
 // คิวงานเอกสารราชการของนิสิต เริ่มใหม่สำหรับบริษัทนี้ (ยังไม่ออกหนังสือ)
 function resetDocWorkflowFor(
-  state: ReturnType<typeof loadSuperAdminState>,
+  state: SuperAdminState,
   student: { id: number; studentCode: string },
   companyName: string
 ) {
@@ -1851,7 +1850,7 @@ router.post("/companies/:id/archive", async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, message: "บัญชีอยู่ในสถานะดรอป ไม่สามารถยื่นบริษัทใหม่ได้" });
     }
     const companyId = parseInt(req.params.id as string, 10);
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const archived = await archiveRejectedChecklistCompany(state, student, companyId);
     if (!archived) {
       return res.status(400).json({
@@ -1859,7 +1858,7 @@ router.post("/companies/:id/archive", async (req: Request, res: Response) => {
         message: "เก็บเข้าประวัติได้เฉพาะ Checklist ที่อาจารย์ที่ปรึกษาไม่อนุมัติเท่านั้น",
       });
     }
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: "เก็บบริษัทเดิมเข้าประวัติแล้ว กรุณากรอก Checklist บริษัทแห่งใหม่" });
   } catch (err: any) {
     console.error("POST /api/student/companies/:id/archive error:", err);
@@ -1914,7 +1913,7 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
       });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wfKey = String(student.id);
     if (state.docWorkflowMap[wfKey]?.requestLetterIssued) {
       return res.status(400).json({
@@ -1965,7 +1964,7 @@ router.post("/companies/:id/choose", async (req: Request, res: Response) => {
 
     state.companyChoiceByStudent = state.companyChoiceByStudent || {};
     state.companyChoiceByStudent[wfKey] = { companyId: chosen.id, chosenAt: new Date().toISOString() };
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     if (others.length > 0) {
       await notifyAdvisorsOfStudents([student.id], (s) => ({
@@ -2008,7 +2007,7 @@ router.post("/silent-company", async (req: Request, res: Response) => {
     const base = await getStudentByUserId(req.session.user!.id);
     if (!base) return res.status(404).json({ success: false, message: "ไม่พบข้อมูลนิสิต" });
     if (base.isDropped) return res.status(403).json({ success: false, message: "คุณถูกดรอป/ถอนออกจากรอบการฝึกงานแล้ว" });
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wf = state.docWorkflowMap[String(base.id)];
     const company = focusInternshipCompany(base.companies, chosenCompanyId(state.companyChoiceByStudent, base.id, base.companies));
     const silent = silentCompanyOf(company, wf, todayYmdBangkok());
@@ -2017,7 +2016,7 @@ router.post("/silent-company", async (req: Request, res: Response) => {
 
     if (action === "WAIT") {
       wf.silentWaitAt = new Date().toISOString();
-      saveSuperAdminStateOrThrow(state);
+      await saveSuperAdminState(state);
       return res.json({ success: true, message: `บันทึกว่ารอ "${company.name}" ต่อแล้ว เปลี่ยนใจหาที่ใหม่ได้ทุกเมื่อ` });
     }
 
@@ -2025,7 +2024,7 @@ router.post("/silent-company", async (req: Request, res: Response) => {
     await archiveChecklistCompany(state, base, company.id, "NO_RESPONSE");
     resetDocWorkflowFor(state, base, NO_COMPANY_YET);
     await refocusAfterInternshipCompanyRemoved(state, base, base.placement?.id);
-    saveSuperAdminStateOrThrow(state);
+    await saveSuperAdminState(state);
 
     const detail = `${company.name} ไม่ตอบ ${silent.days} วันหลังได้หนังสือ (${wf.requestLetterDocNo || "-"})`;
     await notifyAdvisorsOfStudents([base.id], (s) =>
@@ -2075,7 +2074,7 @@ export async function createStudentCompany(req: Request, res: Response) {
 
     // Checklist ฝึกงาน/สหกิจมีพร้อมกันได้ — "เลือกได้ทางเดียว" ล็อกตอนยื่นจริง (เลือกบริษัทฝึกงาน / ส่งใบสมัครสหกิจ · SCRUM-173)
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     // ตรวจรอบออกฝึก (รุ่น + สาขา): ต้องมีรอบที่ปลดล็อกและอยู่ในช่วงเปิดยื่น (หรือเปิดต่อพิเศษ)
     const eligibility = await submittableWindows(req, student);
     if (eligibility.openWindows.length === 0) {
@@ -2258,7 +2257,7 @@ export async function createStudentCompany(req: Request, res: Response) {
 
     // รีเซ็ตคิวงานเอกสารให้พร้อมสำหรับบริษัทใหม่
     if (touchPlacement) resetDocWorkflowFor(state, student, finalCompName);
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     // สร้างบริษัทใหม่
     // ผูกแบบฟอร์มตามสาขาของนิสิต ณ วันที่ยื่น (แก้แบบฟอร์มภายหลังไม่กระทบ Checklist ที่ยื่นแล้ว)
@@ -2280,7 +2279,7 @@ export async function createStudentCompany(req: Request, res: Response) {
     });
 
     // ข้อมูลบริษัท/ผู้ติดต่อของบริษัทนี้ (แยกต่อบริษัท) + ผูก Placement กับบริษัทล่าสุดที่ยื่น
-    const infoState = loadSuperAdminState();
+    const infoState = await loadSuperAdminState();
     infoState.companyInfoById = infoState.companyInfoById || {};
     infoState.companyInfoById[String(company.id)] = {
       position: finalPosition,
@@ -2293,7 +2292,7 @@ export async function createStudentCompany(req: Request, res: Response) {
       companyEmail: finalEmail,
       ...cleanCoords(latitude, longitude),
     };
-    saveSuperAdminState(infoState);
+    await saveSuperAdminState(infoState);
     if (touchPlacement) {
       await prisma.internshipPlacement.update({
         where: { studentId: student.id },
@@ -2394,7 +2393,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
 
     if (company.checklistStatus === "APPROVED") {
       // อาจารย์ที่ปรึกษากดอนุญาตให้แก้ไข → แก้ได้เฉพาะข้อมูลบริษัท/ผู้ติดต่อ (ไม่แก้ชื่อบริษัท/คำตอบ Checklist)
-      const editState = loadSuperAdminState();
+      const editState = await loadSuperAdminState();
       const unlockKey = String(company.id);
       if (!editState.companyInfoEditUnlocks?.[unlockKey]) {
         return res.status(400).json({
@@ -2444,7 +2443,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       }
       delete editState.companyInfoEditUnlocks![unlockKey];
       if (!isCoopChecklist(company)) await settlePendingBranch(editState, company.name, prevInfo?.province, infoData.province, infoData.companyAddress);
-      saveSuperAdminState(editState);
+      await saveSuperAdminState(editState);
 
       const unchanged = await prisma.company.findUnique({
         where: { id: companyId },
@@ -2460,7 +2459,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
     // Checklist สหกิจ: ตำแหน่งตามประกาศ + เปลี่ยนจังหวัด (ประกาศของบริษัทเดียวกัน) ได้ก่อนอนุมัติ
     let coopSwitched = false;
     if (isCoopChecklist(company)) {
-      const prevInfo = companyInfoFor(loadSuperAdminState().companyInfoById, company, student.placement);
+      const prevInfo = companyInfoFor((await loadSuperAdminState()).companyInfoById, company, student.placement);
       const coopEdit = await resolveCoopChecklistEdit(company, student.companies || [], req.body, prevInfo?.position || "", true);
       if (coopEdit.error) return res.status(400).json({ success: false, message: coopEdit.error });
       if (coopEdit.position) req.body.position = coopEdit.position;
@@ -2478,7 +2477,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
     if (name && name.trim() && !isCoopChecklist(company)) {
       // เปลี่ยนชื่อเป็นบริษัทในประกาศสหกิจไม่ได้ (BR-74.1) · ชื่อเดิมที่ยื่นไว้ก่อนมีประกาศ ยังแก้ข้อมูลอื่นได้
       if (coopLockKey(name) !== coopLockKey(company.name)) {
-        const coopLock = await internshipCoopLockReason(loadSuperAdminState(), name);
+        const coopLock = await internshipCoopLockReason(await loadSuperAdminState(), name);
         if (coopLock) {
           return res.status(400).json({ success: false, coopLocked: true, message: coopLock });
         }
@@ -2494,7 +2493,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
     const placementForThis = !isCoopChecklist(company) && (!student.placement || placementIsFor(student.placement, company));
     let provinceBefore = "";
     if (position || companyAddress || contactPersonName || province || companyPhone1) {
-      const infoState = loadSuperAdminState();
+      const infoState = await loadSuperAdminState();
       const prev = companyInfoFor(infoState.companyInfoById, company, student.placement);
       const sent = cleanCompanyInfo(req.body);
       // ช่องที่ส่งมาว่าง = คงค่าเดิม · ยกเว้นเปลี่ยนจังหวัดสหกิจ (ข้อมูลเดิมเป็นของอีกสาขา)
@@ -2515,7 +2514,7 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
       };
       // แก้จังหวัดแล้ว → เลิกคำขอ "จังหวัดผิด" ของที่ปรึกษา (SCRUM-193)
       if (infoState.companyInfoEditUnlocks?.[String(company.id)]?.wrongProvince) delete infoState.companyInfoEditUnlocks[String(company.id)];
-      saveSuperAdminState(infoState);
+      await saveSuperAdminState(infoState);
       provinceBefore = prev?.province || "";
     }
 
@@ -2562,8 +2561,8 @@ router.put("/companies/:id", async (req: Request, res: Response) => {
 
     // แก้จังหวัด → จัดรายการรอตรวจของจังหวัดเดิม ไม่ให้ค้าง (หลังบันทึก Placement แล้ว)
     if (!isCoopChecklist(company) && provinceBefore && province) {
-      const branchState = loadSuperAdminState();
-      if (await settlePendingBranch(branchState, name?.trim() || company.name, provinceBefore, province, companyAddress)) saveSuperAdminState(branchState);
+      const branchState = await loadSuperAdminState();
+      if (await settlePendingBranch(branchState, name?.trim() || company.name, provinceBefore, province, companyAddress)) await saveSuperAdminState(branchState);
     }
 
     // อัปเดตคำตอบ checklist
@@ -2631,7 +2630,7 @@ router.get("/submissions", async (req: Request, res: Response) => {
     }
 
     // ยื่น Checklist ฝึกงานหลายบริษัทและยังไม่เลือกบริษัทที่ยื่นจริง → ยังไม่เข้าขั้นสถานะการยื่น
-    const chosenId = chosenCompanyId(loadSuperAdminState().companyChoiceByStudent, student.id, student.companies);
+    const chosenId = chosenCompanyId((await loadSuperAdminState()).companyChoiceByStudent, student.id, student.companies);
     if (needsCompanyChoice(student.companies, chosenId)) {
       return res.json({ success: true, approvedCompanies: [], awaitingCompanyChoice: true });
     }
@@ -2646,7 +2645,7 @@ router.get("/submissions", async (req: Request, res: Response) => {
       : [];
 
     // interview = สถานะสัมภาษณ์ 4 แบบ คำนวณจากหนังสือ + วันนัด + ผล (SCRUM-195)
-    const wf = loadSuperAdminState().docWorkflowMap[String(student.id)];
+    const wf = (await loadSuperAdminState()).docWorkflowMap[String(student.id)];
     res.json({ success: true, approvedCompanies: withInterview(approvedCompanies, wf) });
   } catch (err) {
     console.error("GET /api/student/submissions error:", err);
@@ -2671,7 +2670,7 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "ไม่พบบริษัทนี้" });
     }
 
-    const chosenForSubmission = chosenCompanyId(loadSuperAdminState().companyChoiceByStudent, student.id, student.companies);
+    const chosenForSubmission = chosenCompanyId((await loadSuperAdminState()).companyChoiceByStudent, student.id, student.companies);
     if (needsCompanyChoice(student.companies, chosenForSubmission)) {
       return res.status(400).json({
         success: false,
@@ -2710,7 +2709,7 @@ router.put("/submissions/:companyId", async (req: Request, res: Response) => {
       update: change.data,
       create: { companyId, ...change.data },
     });
-    const wf = loadSuperAdminState().docWorkflowMap[String(student.id)];
+    const wf = (await loadSuperAdminState()).docWorkflowMap[String(student.id)];
     const interview = interviewViewOf(submission, interviewContextFor(company.name, wf));
 
     res.json({ success: true, message: "อัปเดตสถานะการยื่นสำเร็จ", submission, interview });
@@ -2914,9 +2913,9 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
       ? checkPlacementMatchesChecklist(student.placement, student.companies || [])
       : false;
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
-    const roundState = getStudentRoundState(student.id, defaultTerm);
+    const roundState = getStudentRoundState(student.id, defaultTerm, await loadSuperAdminState());
 
     const isPlacementApproved = Boolean(student.placement && student.placement.status === "APPROVED");
     const docWf = state.docWorkflowMap?.[String(student.id)];
@@ -3054,9 +3053,9 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: "กรุณาเลือกว่าจะฝึกที่เดิมหรือเปลี่ยนสถานที่ใหม่" });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
-    const roundState = getStudentRoundState(student.id, defaultTerm);
+    const roundState = getStudentRoundState(student.id, defaultTerm, await loadSuperAdminState());
 
     const docWf = state.docWorkflowMap?.[String(student.id)];
     // บริษัทฝึกงานที่ดำเนินการอยู่ (เลือกยื่นจริง / แห่งเดียว) — ไม่ใช่บริษัทที่พักไว้หรือ Checklist สหกิจ
@@ -3184,7 +3183,7 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
         dispatchLetterIssued: false,
         isLocked: false,
       };
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
     } else {
       // NEW_COMPANY (เปลี่ยนสถานที่ฝึกใหม่)
       roundState.isSameCompanyAsRound1 = false;
@@ -3239,10 +3238,10 @@ router.post("/round/complete-round-1", async (req: Request, res: Response) => {
         dispatchLetterIssued: false,
         isLocked: false,
       };
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
     }
 
-    saveStudentRoundState(student.id, roundState);
+    await saveStudentRoundState(student.id, roundState);
 
     res.json({
       success: true,
@@ -3271,7 +3270,7 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
 
     const { mode } = req.body;
     const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
-    const roundState = getStudentRoundState(student.id, defaultTerm);
+    const roundState = getStudentRoundState(student.id, defaultTerm, await loadSuperAdminState());
 
     // ล้างผลตรวจสอบโครงสร้างหลักสูตร (UP23) ของรอบปัจจุบัน — ทดสอบหน้า UP23 ซ้ำได้ (SCRUM-159)
     if (mode === "RESET_UP23") {
@@ -3302,7 +3301,7 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
       roundState.isSameCompanyAsRound1 = false;
       roundState.round1CompletedAt = undefined;
       roundState.historyRounds = [];
-      saveStudentRoundState(student.id, roundState);
+      await saveStudentRoundState(student.id, roundState);
 
       // รอบ 1 เป็นสหกิจ → คืนใบสมัครที่ระบบตั้งเป็น "จบรอบแล้ว" กลับเป็นสถานะเดิม (ไม่กู้ข้อมูลฝึกงานตัวอย่าง)
       const wasCoop = hist?.programType === "COOP";
@@ -3393,12 +3392,12 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
         },
       });
 
-      const state = loadSuperAdminState();
+      const state = await loadSuperAdminState();
       if (!state.docWorkflowMap) state.docWorkflowMap = {};
       if (wasCoop) {
         // สหกิจ: เอกสารอยู่ในใบสมัครสหกิจ — คิวหนังสือฝึกงานกลับเป็นยังไม่เริ่ม
         delete state.docWorkflowMap[String(student.id)];
-        saveSuperAdminState(state);
+        await saveSuperAdminState(state);
         return res.json({ success: true, message: `รีเซ็ตกลับรอบที่ 1 (${round1Term}) และคืนใบสมัครสหกิจเรียบร้อยแล้ว`, roundState });
       }
       state.docWorkflowMap[String(student.id)] = {
@@ -3417,14 +3416,14 @@ router.post("/round/dev-toggle-round", async (req: Request, res: Response) => {
         isLocked: false,
         unlockedByAdmin: true,
       };
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
 
       return res.json({ success: true, message: `รีเซ็ตสถานะและกู้คืนข้อมูลบริษัทกลับสู่รอบที่ 1 (${round1Term}) เรียบร้อยแล้ว`, roundState });
     }
 
     if (mode === "SIMULATE_COMPLETE") {
       roundState.isRound1Completed = true;
-      saveStudentRoundState(student.id, roundState);
+      await saveStudentRoundState(student.id, roundState);
       return res.json({ success: true, message: "จำลองการจบรอบที่ 1 เรียบร้อยแล้ว (พร้อมเลือกขึ้นรอบ 2)", roundState });
     }
 

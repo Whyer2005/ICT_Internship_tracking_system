@@ -134,8 +134,8 @@ flowchart LR
 | D2 | CV / คอมเมนต์ CV / ชั่วโมงอบรม | `StudentCV`, `CvComment`, `TrainingRecord` |
 | D3 | รุ่น / รอบออกฝึก | `InternshipCohort`, `InternshipWindow` |
 | D4 | Checklist / แบบฟอร์มรายสาขา / บริษัท | `ChecklistVersion`, `ChecklistSection`, `ChecklistItem`, `Company`, `CompanyChecklistAnswer`, `CompanySubmission`, `InternshipPlacement` |
-| D5 | สถานะเอกสารราชการ | ปัจจุบันเก็บในไฟล์ JSON (มีแผนย้ายเข้า PostgreSQL) |
-| D6 | ประวัติรอบ / ใบสมัครที่ถูกปฏิเสธ | ปัจจุบันเก็บในไฟล์ JSON (มีแผนย้ายเข้า PostgreSQL) |
+| D5 | สถานะเอกสารราชการ | `AppState` (หมวด `docWorkflowMap`, `letterBatches`) |
+| D6 | ประวัติรอบ / ใบสมัครที่ถูกปฏิเสธ | `AppState` (หมวด `studentRoundsMap`, `archivedApplications`) |
 | D7 | ประกาศ / ใบสมัครสหกิจ | `CoopPosting`, `CoopPosition`, `CoopApplication` |
 | D8 | การแจ้งเตือน | `Notification` |
 

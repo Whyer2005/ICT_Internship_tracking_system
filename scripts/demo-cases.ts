@@ -7,7 +7,7 @@
  * - แตะเฉพาะนิสิตใน DEMO_STUDENT_CODES และบริษัทที่ชื่อขึ้นต้นด้วย COMPANY_PREFIX
  * - เดินผ่าน API จริง (ยื่น Checklist → อนุมัติ → ออกหนังสือ ...) ข้อมูลจึงตรงกับที่ผู้ใช้กดเอง
  * - ไม่ส่งอีเมล · แจ้งเตือนในระบบส่งถึงเฉพาะอาจารย์ที่ปรึกษา 2 คนที่ใช้สาธิต และนิสิตจำลอง
- * - สถานะหนังสืออยู่ใน data/super_admin_state.json ของเครื่องที่รัน (เครื่องอื่นไม่เห็นขั้นหนังสือ)
+ * - สถานะหนังสืออยู่ในตาราง AppState ของฐานข้อมูลที่ใช้ร่วมกัน (ทุกเครื่องเห็นเหมือนกัน)
  */
 import express from "express";
 import { readFileSync } from "fs";
@@ -20,7 +20,7 @@ import studentRouter from "../src/api/studentRoutes";
 import { analyzeAcceptanceForm } from "../src/utils/acceptanceOcr";
 import { cloudinary } from "../src/utils/cloudinary";
 import { DEMO_STUDENT_CODES } from "../src/utils/demoAccounts";
-import { loadSuperAdminState, saveSuperAdminStateOrThrow } from "../src/utils/superAdminStore";
+import { loadSuperAdminState, saveSuperAdminState } from "../src/utils/superAdminStore";
 
 /** Staff.id ที่ใช้สาธิต: ที่ปรึกษาอย่างเดียว / ที่ปรึกษา + อาจารย์ประจำวิชา */
 const ADVISOR_ONLY = 3;
@@ -112,7 +112,7 @@ async function clear() {
   const codes = new Set(students.map((s) => s.studentCode));
   const companyIds = students.flatMap((s) => s.companies.map((c) => c.id));
 
-  const state = loadSuperAdminState() as any;
+  const state = await loadSuperAdminState() as any;
   for (const key of ["docWorkflowMap", "studentRoundsMap", "companyChoiceByStudent", "profileEditUnlocks", "profileEditHistory"]) {
     for (const id of ids) if (state[key]) delete state[key][String(id)];
   }
@@ -157,7 +157,7 @@ async function clear() {
       data: { advisorId: null, supervisorId: null, internshipWindowId: null, stage: "PENDING_DOCUMENTS", internshipType: "NEW", notInterning: false, notInterningReason: null, notInterningAt: null, notInterningBy: null },
     }),
   ]);
-  saveSuperAdminStateOrThrow(state);
+  await saveSuperAdminState(state);
   console.log(`ล้างข้อมูลสาธิตแล้ว (${ids.length} บัญชี · ${companyIds.length} บริษัท)`);
 }
 
@@ -207,7 +207,7 @@ async function seed() {
   const ocr = await analyzeAcceptanceForm(readFileSync(acceptance.file), "แบบตอบรับ_ตัวอย่าง.pdf", "application/pdf", acceptance.url);
 
   // บริษัทจำลองในฐานข้อมูลบริษัทกลาง
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   Object.entries(COMPANIES).filter(([, c]) => c.inMaster).forEach(([name, c], i) => {
     state.companyMasterData.push({
       id: `COMP-DEMO-${i + 1}`, nameTh: COMPANY_PREFIX + name, nameEn: "-", province: c.province, address: `${ADDRESS_PREFIX}จ.${c.province}`,
@@ -215,7 +215,7 @@ async function seed() {
       status: "VERIFIED", createdAt: daysAgo(30).toISOString(), verifiedAt: daysAgo(30).toISOString(), verifiedByRole: "STAFF", verifiedByName: "ข้อมูลตัวอย่าง",
     });
   });
-  saveSuperAdminStateOrThrow(state);
+  await saveSuperAdminState(state);
 
   // 1) ข้อมูลเตรียมความพร้อม: ที่ปรึกษา · CV · ชั่วโมงอบรม · UP23
   await Promise.all(CASES.map(async (c) => {
@@ -292,7 +292,7 @@ async function seed() {
 
     // แบบตอบรับที่นิสิตอัปโหลด (บันทึกตรงแบบเดียวกับ POST /api/student/acceptance-form แต่ใช้ไฟล์ตัวอย่างร่วมกัน)
     const uploaded = CASES.filter((c) => c.company && reached(c.stage, "ACCEPT_ADVISOR"));
-    const s1 = loadSuperAdminState();
+    const s1 = await loadSuperAdminState();
     for (const c of uploaded) {
       const key = String(byCode.get(c.code)!.id);
       s1.docWorkflowMap[key] = {
@@ -301,7 +301,7 @@ async function seed() {
         advisorAcceptanceStatus: "PENDING", advisorAcceptanceNote: "", advisorAcceptanceReviewedAt: "",
       };
     }
-    saveSuperAdminStateOrThrow(s1);
+    await saveSuperAdminState(s1);
 
     for (const c of uploaded.filter((x) => reached(x.stage, "ACCEPT_STAFF"))) {
       const studentId = byCode.get(c.code)!.id;
@@ -311,7 +311,7 @@ async function seed() {
     }
 
     // 3) ย้อนวันที่ให้ดูเหมือนรอมาคนละช่วง + ไม่ใส่ชื่อเจ้าหน้าที่จริงในเอกสารสาธิต
-    const s2 = loadSuperAdminState() as any;
+    const s2 = await loadSuperAdminState() as any;
     for (const [i, c] of CASES.entries()) {
       if (!c.company) continue;
       const wf = s2.docWorkflowMap[String(byCode.get(c.code)!.id)];
@@ -326,7 +326,7 @@ async function seed() {
     }
     const demoIds = new Set(students.map((s) => s.id));
     for (const b of Object.values<any>(s2.letterBatches)) if ((b.students || []).some((x: any) => demoIds.has(x.studentId))) b.issuedBy = "ข้อมูลตัวอย่าง";
-    saveSuperAdminStateOrThrow(s2);
+    await saveSuperAdminState(s2);
   } finally {
     close();
   }

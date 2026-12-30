@@ -53,7 +53,7 @@ const studentBlock = (s: any): string => (s.isDropped ? "นิสิตอย�
 staffFillRouter.get("/", async (_req: Request, res: Response) => {
   try {
     const s = res.locals.student;
-    const wf = loadSuperAdminState().docWorkflowMap[String(s.id)];
+    const wf = (await loadSuperAdminState()).docWorkflowMap[String(s.id)];
     const windows = staffFillWindows((await getStudentWindowEligibility(s)).windows);
     const block = studentBlock(s);
     const up23 = await up23ChecklistGate(s); // กติกาเดียวกับนิสิต — บอกตั้งแต่ตรงนี้ ไม่ต้องกรอกจนจบแล้วค่อยรู้

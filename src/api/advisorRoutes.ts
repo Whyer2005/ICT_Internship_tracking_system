@@ -227,7 +227,7 @@ router.get("/dashboard-summary", async (req: Request, res: Response) => {
     let pendingAcceptanceCount = 0;
     let cvWaitingCount = 0;
     let up23WaitingCount = 0; // ติดวิชา (UP23) รอพิจารณา — เฉพาะโหมดอาจารย์ที่ปรึกษา
-    const summaryState = loadSuperAdminState();
+    const summaryState = await loadSuperAdminState();
 
     students.forEach((s) => {
       const cStatus = getStudentChecklistStatus(s);
@@ -317,7 +317,7 @@ router.get("/students", async (req: Request, res: Response) => {
       orderBy: { studentCode: "desc" },
     });
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     // วันเริ่มฝึกของรอบออกฝึก — ใช้ตัดสินสถานะ "ส่งตัวแล้ว" (src/utils/dispatchStage.ts)
     const windowStarts = await prisma.internshipWindow.findMany({
       select: { id: true, majorCode: true, term: true, internStartDate: true, internEndDate: true, isCompleted: true, cohort: { select: { code: true } } },
@@ -654,8 +654,8 @@ router.get("/company-summary", async (req: Request, res: Response) => {
  * แยกนิสิตที่เปลี่ยนผล Checklist ไม่ได้ เพราะออกหนังสือขอความอนุเคราะห์แล้ว (BR-45.1)
  * — ไม่งั้นอาจารย์ตั้ง "ไม่ผ่าน" แล้วนิสิตยื่นบริษัทใหม่เองได้ ทั้งที่หนังสือฉบับเดิมยังใช้อยู่
  */
-function splitByLetterLock(ids: number[], status: string): { allowed: number[]; locked: number[] } {
-  const docMap = loadSuperAdminState().docWorkflowMap;
+async function splitByLetterLock(ids: number[], status: string): Promise<{ allowed: number[]; locked: number[] }> {
+  const docMap = (await loadSuperAdminState()).docWorkflowMap;
   const locked = ids.filter((id) => checklistChangeBlockReason(docMap[String(id)], status));
   return { allowed: ids.filter((id) => !locked.includes(id)), locked };
 }
@@ -690,7 +690,7 @@ router.put("/batch-checklist-status", async (req: Request, res: Response) => {
     if (ownIds.length === 0) {
       return res.status(403).json({ success: false, message: "ไม่มีนิสิตในความดูแลที่ตรงกับที่เลือก" });
     }
-    const { allowed: validIds, locked } = splitByLetterLock(ownIds, status);
+    const { allowed: validIds, locked } = await splitByLetterLock(ownIds, status);
     if (validIds.length === 0) {
       return res.status(400).json({ success: false, message: LETTER_LOCK_ALL_MESSAGE });
     }
@@ -757,7 +757,7 @@ router.put("/batch-status", async (req: Request, res: Response) => {
     }
 
     if (statusType === "checklist") {
-      const split = splitByLetterLock(validIds, status);
+      const split = await splitByLetterLock(validIds, status);
       if (split.allowed.length === 0) {
         return res.status(400).json({ success: false, message: LETTER_LOCK_ALL_MESSAGE });
       }
@@ -929,7 +929,7 @@ router.get("/students/:studentId/checklist", async (req: Request, res: Response)
       ? checkPlacementMatchesChecklist(student.placement, student.companies || [])
       : false;
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wfKey = String(student.id);
     const acceptanceWorkflow = state.docWorkflowMap[wfKey] || null;
     const studentArchives = state.archivedApplications.filter(
@@ -1017,7 +1017,7 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
     }
 
     // ออกหนังสือขอความอนุเคราะห์แล้ว → เปลี่ยนผลไม่ได้ (BR-45.1)
-    const letterLock = checklistChangeBlockReason(loadSuperAdminState().docWorkflowMap[String(company.studentId)], status);
+    const letterLock = checklistChangeBlockReason((await loadSuperAdminState()).docWorkflowMap[String(company.studentId)], status);
     if (letterLock) return res.status(400).json({ success: false, message: letterLock });
 
     // ที่ปรึกษาอีกคนตรวจไว้แล้ว (SCRUM-149): ผลเดียวกัน = ไม่ต้องบันทึกซ้ำ · เปลี่ยนผล = ถามก่อน
@@ -1044,10 +1044,10 @@ router.put("/companies/:companyId/checklist-review", async (req: Request, res: R
 
     // เปลี่ยนผลตรวจแล้ว → ยกเลิกการอนุญาตแก้ไขข้อมูลบริษัทที่ค้างอยู่ (ถ้ามี)
     if (status !== "APPROVED") {
-      const reviewState = loadSuperAdminState();
+      const reviewState = await loadSuperAdminState();
       if (reviewState.companyInfoEditUnlocks?.[String(companyId)]) {
         delete reviewState.companyInfoEditUnlocks[String(companyId)];
-        saveSuperAdminState(reviewState);
+        await saveSuperAdminState(reviewState);
       }
     }
 
@@ -1101,7 +1101,7 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
       });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     state.companyInfoEditUnlocks = state.companyInfoEditUnlocks || {};
     const key = String(company.id);
     if (allow) {
@@ -1114,7 +1114,7 @@ router.put("/companies/:companyId/allow-info-edit", async (req: Request, res: Re
     } else {
       delete state.companyInfoEditUnlocks[key];
     }
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     if (allow) {
       await notifyStudents([company.studentId], {
@@ -1151,7 +1151,7 @@ router.get("/up23-checks", async (req: Request, res: Response) => {
     if (!isAdvisorActiveRole(req)) {
       return res.status(403).json({ success: false, message: "เฉพาะอาจารย์ที่ปรึกษา (ไม่ใช่โหมดอาจารย์นิเทศก์) เท่านั้นที่พิจารณา UP23 ได้" });
     }
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const students = await prisma.student.findMany({
       where: { ...advisedBy(req.staff!.id), isDropped: false },
       select: {
@@ -1361,7 +1361,7 @@ router.get("/company-review", async (req: Request, res: Response) => {
   try {
     if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
     const advisorStaffId = req.staff!.id;
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { items } = await loadOwnCompanyReview(advisorStaffId, state);
     const actor = { role: "ADVISOR" as const, staffId: advisorStaffId };
     const logs = (state.companyMergeLogs || [])
@@ -1400,7 +1400,7 @@ router.post("/company-review/confirm", async (req: Request, res: Response) => {
     if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
     const advisorStaffId = req.staff!.id;
     const key = String(req.body?.key || "");
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { items, students } = await loadOwnCompanyReview(advisorStaffId, state);
     const item = items.find((i) => i.key === key);
     if (!item) {
@@ -1468,7 +1468,7 @@ router.post("/company-review/confirm", async (req: Request, res: Response) => {
     for (const id of item.students.flatMap((r) => r.companyIds)) {
       if (state.companyInfoEditUnlocks?.[String(id)]?.wrongProvince) delete state.companyInfoEditUnlocks[String(id)];
     }
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     const skipped = item.students.length - rows.studentIds.length;
     res.json({
@@ -1489,7 +1489,7 @@ router.post("/company-review/wrong-province", async (req: Request, res: Response
   try {
     if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
     const key = String(req.body?.key || "");
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { items } = await loadOwnCompanyReview(req.staff!.id, state);
     const item = items.find((i) => i.key === key);
     if (!item) {
@@ -1515,7 +1515,7 @@ router.post("/company-review/wrong-province", async (req: Request, res: Response
         };
       }
     }
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     await notifyStudents(rows.map((r) => r.studentId), {
       type: "COMPANY_PROVINCE_FIX_REQUESTED",
       category: "account",
@@ -1539,7 +1539,7 @@ router.post("/company-review/merge", async (req: Request, res: Response) => {
     const advisorStaffId = req.staff!.id;
     const key = String(req.body?.key || "");
     const targetId = String(req.body?.targetCompanyId || "");
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const { items } = await loadOwnCompanyReview(advisorStaffId, state);
     const item = items.find((i) => i.key === key);
     if (!item) {
@@ -1586,7 +1586,7 @@ router.post("/company-review/merge", async (req: Request, res: Response) => {
       studentIds: rows.studentIds,
       removedPending,
     });
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
 
     const skipped = item.students.length - rows.studentIds.length;
     res.json({
@@ -1606,14 +1606,14 @@ router.post("/company-review/merge", async (req: Request, res: Response) => {
 router.post("/company-merges/:id/undo", async (req: Request, res: Response) => {
   try {
     if (!isAdvisorActiveRole(req)) return res.status(403).json({ success: false, message: COMPANY_REVIEW_FORBIDDEN });
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const log = (state.companyMergeLogs || []).find((l) => l.id === req.params.id);
     if (!log) return res.status(404).json({ success: false, message: "ไม่พบประวัติการยุบรวมนี้" });
     const blocked = undoBlockReason(log, state.docWorkflowMap, { role: "ADVISOR", staffId: req.staff!.id });
     if (blocked) return res.status(400).json({ success: false, message: blocked });
 
     await undoCompanyMerge(log, state, req.staff?.name || "อาจารย์ที่ปรึกษา");
-    saveSuperAdminState(state);
+    await saveSuperAdminState(state);
     res.json({ success: true, message: `ย้อนกลับแล้ว — ชื่อบริษัทของนิสิตกลับเป็น "${log.fromName}" (รอตรวจอีกครั้ง)` });
   } catch (err) {
     console.error("POST /api/advisor/company-merges/:id/undo error:", err);
@@ -1646,7 +1646,7 @@ router.get("/review-queues", async (req: Request, res: Response) => {
     const advisorStaffId = req.staff!.id;
     const myUserId = req.session.user!.id;
     const now = new Date();
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const students = await prisma.student.findMany({
       where: { ...advisedBy(advisorStaffId), isDropped: false },
       select: {
@@ -1803,7 +1803,7 @@ router.get("/export", async (req: Request, res: Response) => {
       orderBy: { studentCode: "asc" },
     });
 
-    const exportWf = loadSuperAdminState().docWorkflowMap;
+    const exportWf = (await loadSuperAdminState()).docWorkflowMap;
     let exportData = students.map((s) => {
       // 5. ชั่วโมงอบรม Soft Skill & Hard Skill ที่ Approved
       const hoursSum = sumTrainingHours(s.trainingRecords);
@@ -2096,7 +2096,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
       });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const wfKey = String(student.id);
     const wf = state.docWorkflowMap[wfKey];
     if (!wf || !wf.companyResponseFileUrl) {
@@ -2128,7 +2128,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
         return res.status(400).json({ success: false, message: e?.message || "ส่งกลับให้แก้ไม่สำเร็จ" });
       }
       state.docWorkflowMap[wfKey] = next;
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
       await notifyStudents([student.id], docWorkflowPayload(student.id, "ACCEPTANCE_RETURNED", "อาจารย์ที่ปรึกษาส่งแบบตอบรับกลับให้แก้",
         withNote(`${wf.companyName || "สถานประกอบการ"} · กรุณาอัปโหลดแบบตอบรับฉบับที่ถูกต้องอีกครั้ง`, next.advisorAcceptanceNote), "HIGH"));
       return res.json({
@@ -2146,7 +2146,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
         advisorAcceptanceReviewedAt: new Date().toISOString(),
         advisorAcceptanceReviewedBy: req.staff?.name || req.session.user?.username || "",
       };
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
       await notifyStudents([student.id], docWorkflowPayload(student.id, "ACCEPTANCE_ADVISOR_APPROVED", "อาจารย์ที่ปรึกษาอนุมัติแบบตอบรับแล้ว",
         withNote(`${wf.companyName || "สถานประกอบการ"} · รอเจ้าหน้าที่คณะยืนยันและออกหนังสือส่งตัว`, note)));
       await notifyStaffUsers({
@@ -2251,7 +2251,7 @@ router.post("/documents/review-acceptance", async (req: Request, res: Response) 
       // เหลือบริษัทฝึกงานที่พักไว้แห่งเดียว → ย้ายไปดำเนินการบริษัทนั้นต่อ · หลายแห่ง → รอนิสิตเลือกยื่นจริง (SCRUM-161)
       const refocus = await refocusAfterInternshipCompanyRemoved(state, student, student.placement?.id);
 
-      saveSuperAdminState(state);
+      await saveSuperAdminState(state);
       const nextStep = refocus.next
         ? `ระบบย้ายไปดำเนินการ "${refocus.next}" (บริษัทที่พักไว้) ต่อ`
         : refocus.pausedCount > 1

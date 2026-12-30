@@ -679,6 +679,20 @@ model LetterRound {
   @@unique([term, type, roundNo])
 }
 
+// ข้อมูลงานเอกสารที่เคยเก็บใน data/super_admin_state.json (SCRUM-199) — 1 แถวต่อ 1 รายการ (นิสิต 1 คน / หนังสือ 1 ฉบับ / บริษัท 1 แห่ง)
+// อ่านและเขียนผ่าน src/utils/superAdminStore.ts เท่านั้น ห้ามแก้หรือลบแถวตรง ๆ (แต่ละเซิร์ฟเวอร์ดูแถวที่เปลี่ยนจาก rev)
+model AppState {
+  section   String   // หมวด เช่น docWorkflowMap, letterBatches (STATE_SECTIONS ใน src/utils/stateRecords.ts) · _meta = ตัวนับ rev
+  key       String   // รหัสรายการในหมวด เช่น studentId, batchId
+  data      Json?    // null = ถูกลบแล้ว
+  sort      Float    @default(0) // ลำดับในหมวด
+  rev       Int      // เลขการบันทึกล่าสุดที่แตะแถวนี้ (เพิ่มขึ้นเรื่อย ๆ ทั้งตาราง)
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@id([section, key])
+  @@index([rev])
+}
+
 // ประวัติเจ้าหน้าที่กรอกแทนนิสิตที่เลยกำหนด (SCRUM-189 · CR-077 · BR-22.1) — บันทึกอย่างเดียว ไม่แก้ ไม่ลบ
 model StaffFillLog {
   id            Int      @id @default(autoincrement())

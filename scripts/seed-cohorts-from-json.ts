@@ -5,7 +5,7 @@
 //   npx tsx scripts/seed-cohorts-from-json.ts --apply    (บันทึกจริง)
 //   npx tsx scripts/seed-cohorts-from-json.ts --cohort=67 --apply
 import prisma from "../src/db";
-import { loadSuperAdminState } from "../src/utils/superAdminStore";
+import { readFileSync } from "fs";
 import { isValidTerm, parseYmd, todayYmdBangkok } from "../src/utils/internshipWindowRules";
 
 async function main() {
@@ -13,8 +13,8 @@ async function main() {
   const cohortArg = process.argv.find((a) => a.startsWith("--cohort="));
   const cohortCode = cohortArg ? cohortArg.split("=")[1] : "67";
 
-  const state = loadSuperAdminState();
-  const rules = state.majorUnlockRules || [];
+  // ใช้ครั้งเดียวตอนย้ายเป็นรุ่น 67 (ทำแล้ว) — อ่านจากไฟล์เดิมโดยตรง ระบบไม่ใช้ไฟล์นี้แล้ว (SCRUM-199)
+  const rules: Array<Record<string, any>> = JSON.parse(readFileSync("data/super_admin_state.json", "utf8")).majorUnlockRules || [];
 
   const existing = await prisma.internshipCohort.findUnique({
     where: { code: cohortCode },

@@ -41,7 +41,7 @@ async function report(userId: number, student: boolean) {
   // วันออกหนังสือ = รอบส่งหนังสือของเทอม (SCRUM-140)
   const letterRounds = await loadTermRounds(windows.map(w => w.term));
   const letterRange = (term = "") => requestRangeFor(letterRounds.get(term), today);
-  const workflows = loadSuperAdminState().docWorkflowMap;
+  const workflows = (await loadSuperAdminState()).docWorkflowMap;
   const groups = new Map<string, ReturnType<typeof group>>();
   const byId = new Map(windows.map(w => [w.id, w]));
   const me = student ? students.find(s => s.userId === userId) : undefined;

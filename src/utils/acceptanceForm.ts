@@ -7,14 +7,12 @@
 //    กึ่งกลางแนวเดียวกับหัวฟอร์ม 2 บรรทัดบน (ตัวอักษร/ตำแหน่งตรงต้นแบบ)
 //  - บรรทัดท้ายกรอบ "หรือ ส่งเอกสารมาที่ Email : <อีเมล>": พิมพ์อีเมลด้วย TH Niramit AS 15.96pt บนเส้นฐานเดียวกับ "Email :"
 //  - ฟอนต์: public/fonts/THNiramitAS.ttf, THNiramitAS-Bold.ttf (ฟอนต์แห่งชาติ SIPA — ใช้/แจกจ่ายได้ฟรี)
-//  - ไฟล์ที่สร้างแล้วเก็บไว้ที่ data/acceptance_forms/ (1 ไฟล์ต่อ สาขา + อีเมล) → ดาวน์โหลดซ้ำได้ไฟล์เดิมทุกไบต์
-//    OCR ใช้ไฟล์ชุดนี้เทียบว่านิสิตอัปโหลด "แบบฟอร์มเปล่า" หรือไม่ (isGeneratedBlankForm)
-import crypto from "crypto";
+//  - สร้างใหม่ได้ไฟล์เดิมทุกไบต์ (สาขา + อีเมลเดียวกัน) → OCR ใช้เทียบว่านิสิตอัปโหลด "แบบฟอร์มเปล่า" หรือไม่ (isGeneratedBlankForm)
 import fs from "fs";
 import path from "path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PDFFont, PDFPage, rgb } from "pdf-lib";
-import { findMajor } from "./majors";
+import { findMajor, ICT_MAJORS } from "./majors";
 import type { CourseInstructorContact } from "./superAdminStore";
 
 /** อีเมลที่ต้นแบบใช้อยู่ (กล่องข้อความทับในไฟล์ต้นแบบ) — ใช้เมื่อสาขายังไม่ได้ตั้งอีเมลอาจารย์รายวิชา */
@@ -25,7 +23,8 @@ const TEMPLATE_MAJOR_NAME = "วิศวกรรมซอฟต์แวร์
 const TEMPLATE_PATH = path.join(process.cwd(), "public", "documents", "acceptance_form_base.pdf");
 const FONT_PATH = path.join(process.cwd(), "public", "fonts", "THNiramitAS.ttf");
 const FONT_BOLD_PATH = path.join(process.cwd(), "public", "fonts", "THNiramitAS-Bold.ttf");
-const CACHE_DIR = path.join(process.cwd(), "data", "acceptance_forms");
+/** ไฟล์ที่สร้างแล้ว (key = สาขา + อีเมล) — ไม่เขียนลงดิสก์ เพราะเว็บจริง (Vercel) เขียนไฟล์ไม่ได้ (SCRUM-199) */
+const rendered = new Map<string, Promise<Buffer>>();
 
 // พิกัดจากต้นแบบ (pt, จุดเริ่มที่มุมซ้ายล่าง) — วัดด้วย PyMuPDF
 // หัวฟอร์มบรรทัดที่ 3 (สาขาวิชา...)
@@ -64,11 +63,6 @@ export function acceptanceFormOptionsForMajor(
   return { majorName: m?.name || "", email: m ? courseInstructors?.[m.code]?.email || "" : "" };
 }
 
-function cachePath(o: Required<AcceptanceFormOptions>): string {
-  const key = crypto.createHash("sha1").update(`${o.majorName}|${o.email.toLowerCase()}`).digest("hex").slice(0, 16);
-  return path.join(CACHE_DIR, `acceptance_${key}.pdf`);
-}
-
 /** พิมพ์ข้อความ (ย่อขนาดเมื่อกว้างเกิน maxWidth) */
 function fitSize(font: PDFFont, text: string, size: number, maxWidth: number): number {
   const w = font.widthOfTextAtSize(text, size);
@@ -89,7 +83,7 @@ function drawEmail(page: PDFPage, font: PDFFont, email: string) {
 }
 
 async function renderAcceptanceForm(o: Required<AcceptanceFormOptions>): Promise<Buffer> {
-  const doc = await PDFDocument.load(fs.readFileSync(TEMPLATE_PATH));
+  const doc = await PDFDocument.load(fs.readFileSync(TEMPLATE_PATH), { updateMetadata: false }); // ไม่ใส่เวลาที่สร้าง ไฟล์จะได้เหมือนเดิมทุกไบต์
   doc.registerFontkit(fontkit);
   const page = doc.getPage(0);
   const bold = await doc.embedFont(fs.readFileSync(FONT_BOLD_PATH), { subset: true });
@@ -99,29 +93,27 @@ async function renderAcceptanceForm(o: Required<AcceptanceFormOptions>): Promise
   return Buffer.from(await doc.save());
 }
 
-/** PDF แบบตอบรับเปล่าที่ใส่สาขา/อีเมลแล้ว (สร้างครั้งแรกแล้วเก็บไว้ ครั้งต่อไปอ่านไฟล์เดิม) */
-export async function getAcceptanceFormPdf(opts: AcceptanceFormOptions = {}): Promise<Buffer> {
+/** PDF แบบตอบรับเปล่าที่ใส่สาขา/อีเมลแล้ว (จำไว้ในหน่วยความจำ — สาขา + อีเมลเดียวกันได้ไฟล์เดิมทุกไบต์เสมอ) */
+export function getAcceptanceFormPdf(opts: AcceptanceFormOptions = {}): Promise<Buffer> {
   const o = normalize(opts);
-  const file = cachePath(o);
-  // สร้างใหม่ถ้าต้นแบบ/ฟอนต์ถูกแก้หลังจากสร้างไฟล์เก็บไว้
-  const srcTime = Math.max(...[TEMPLATE_PATH, FONT_PATH, FONT_BOLD_PATH].map((p) => fs.statSync(p).mtimeMs));
-  if (fs.existsSync(file) && fs.statSync(file).mtimeMs >= srcTime) return fs.readFileSync(file);
-  const pdf = await renderAcceptanceForm(o);
-  fs.mkdirSync(CACHE_DIR, { recursive: true });
-  fs.writeFileSync(file, pdf);
+  const key = `${o.majorName}|${o.email.toLowerCase()}`;
+  let pdf = rendered.get(key);
+  if (!pdf) {
+    pdf = renderAcceptanceForm(o);
+    rendered.set(key, pdf);
+    pdf.catch(() => rendered.delete(key));
+  }
   return pdf;
 }
 
-/** ไฟล์ที่นิสิตอัปโหลดตรงกับแบบตอบรับเปล่าที่ระบบสร้างให้ทุกไบต์ (บริษัทยังไม่ได้กรอก) */
-export function isGeneratedBlankForm(fileBuffer: Buffer): boolean {
-  try {
-    if (!fs.existsSync(CACHE_DIR)) return false;
-    return fs.readdirSync(CACHE_DIR).some((name) => {
-      if (!name.endsWith(".pdf")) return false;
-      const p = path.join(CACHE_DIR, name);
-      return fs.statSync(p).size === fileBuffer.length && fs.readFileSync(p).equals(fileBuffer);
-    });
-  } catch {
-    return false;
+/** ไฟล์ที่นิสิตอัปโหลดตรงกับแบบตอบรับเปล่าที่ระบบสร้างให้ทุกไบต์ (บริษัทยังไม่ได้กรอก) — เทียบกับของทุกสาขาตามอีเมลที่ตั้งไว้ */
+export async function isGeneratedBlankForm(
+  fileBuffer: Buffer,
+  courseInstructors: Record<string, CourseInstructorContact> | undefined
+): Promise<boolean> {
+  if (!fileBuffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) return false;
+  for (const major of ["", ...ICT_MAJORS.map((m) => m.code)]) {
+    if ((await getAcceptanceFormPdf(acceptanceFormOptionsForMajor(courseInstructors, major))).equals(fileBuffer)) return true;
   }
+  return false;
 }

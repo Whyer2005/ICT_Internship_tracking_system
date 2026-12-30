@@ -38,7 +38,7 @@ async function readTimeline(userId:number, mode?:string) {
     }})
   ]);
   const today = todayYmdBangkok();
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   const rows = students.flatMap(s=>{
     const major = findMajor(s.major)?.code;
     if (department && major!==department) return [];

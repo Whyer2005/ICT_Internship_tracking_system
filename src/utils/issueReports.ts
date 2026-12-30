@@ -1,5 +1,5 @@
 // ระบบ "แจ้งปัญหา" ของนิสิต — ตรวจข้อมูลที่ส่งมา + สร้างเลขเรื่อง + สรุปสำหรับแสดงผล
-// เก็บใน super_admin_state.json (issueReports) ผ่าน superAdminStore
+// เก็บในตาราง AppState (issueReports) ผ่าน superAdminStore
 
 export const ISSUE_CATEGORIES = {
   LOGIN: "เข้าสู่ระบบ/บัญชี",

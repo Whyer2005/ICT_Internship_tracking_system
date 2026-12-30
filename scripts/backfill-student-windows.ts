@@ -9,15 +9,16 @@
 //   npx tsx scripts/backfill-student-windows.ts           (dry-run: แสดงผล ไม่แก้ข้อมูล)
 //   npx tsx scripts/backfill-student-windows.ts --apply   (บันทึกจริง)
 import prisma from "../src/db";
-import { getStudentRoundState } from "../src/utils/superAdminStore";
+import { getStudentRoundState, loadSuperAdminState } from "../src/utils/superAdminStore";
 import { findMajor } from "../src/utils/majors";
+import type { SuperAdminState } from "../src/utils/superAdminStore";
 import { cohortCodeOf, termSortKey } from "../src/utils/internshipWindowRules";
 
 const MOCK_CODES = new Set(["67000000", "67000001", "67099999", "67024999"]);
 
-function termOf(student: { id: number; semester: string | null; academicYear: string | null }): string {
+function termOf(student: { id: number; semester: string | null; academicYear: string | null }, state: SuperAdminState): string {
   const defaultTerm = `${student.semester || "2"}/${student.academicYear || "2568"}`;
-  const current = getStudentRoundState(student.id, defaultTerm).currentTerm || defaultTerm;
+  const current = getStudentRoundState(student.id, defaultTerm, state).currentTerm || defaultTerm;
   const m = String(current).match(/[123]\/\d{4}/);
   if (m) return m[0];
   // semester = "SUMMER" -> 3/ปี
@@ -26,6 +27,7 @@ function termOf(student: { id: number; semester: string | null; academicYear: st
 }
 
 async function main() {
+  const state = await loadSuperAdminState();
   const apply = process.argv.includes("--apply");
 
   const students = await prisma.student.findMany({
@@ -61,7 +63,7 @@ async function main() {
       skipped.push(`${tag} — รุ่น ${cohort} สาขา ${major.code} ยังไม่มีรอบออกฝึก`);
       continue;
     }
-    const term = termOf(s);
+    const term = termOf(s, state);
     const byTerm = own.find((w) => w.term === term);
     const chosen = byTerm || (own.length === 1 ? own[0] : null);
     if (!chosen) {

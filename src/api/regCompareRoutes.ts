@@ -60,7 +60,7 @@ async function loadSystemStudents(): Promise<RegSystemStudent[]> {
       select: { id: true, majorCode: true, term: true, internStartDate: true, internEndDate: true, isCompleted: true, cohort: { select: { code: true } } },
     }),
   ]);
-  const state = loadSuperAdminState();
+  const state = await loadSuperAdminState();
   return students.map((s) => {
     const wf = state.docWorkflowMap[String(s.id)];
     const stage = studentDispatchStage(

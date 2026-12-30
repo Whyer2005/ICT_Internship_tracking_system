@@ -245,7 +245,7 @@ router.post("/super-admin/cohorts/:id/archive", requireStaffOnly, async (req: Re
       return res.status(400).json({ success: false, message: `รุ่น ${cohort.code} ถูกปิดไปแล้ว` });
     }
 
-    const state = loadSuperAdminState();
+    const state = await loadSuperAdminState();
     const students = await getCohortStudents(cohort.code);
     const pending = students.filter((s) => !state.docWorkflowMap[String(s.id)]?.dispatchLetterIssued);
     // คนที่ระบบเปลี่ยนจริง (ยังไม่เป็น RETEST) — จำไว้ในรุ่น เพื่อคืนเป็น NEW ตอนเปิดรุ่นกลับ

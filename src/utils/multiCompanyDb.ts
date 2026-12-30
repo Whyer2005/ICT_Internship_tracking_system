@@ -1,9 +1,9 @@
 // ส่วนที่แตะฐานข้อมูลของกฎ "Checklist หลายบริษัท · ยื่นจริงได้ที่เดียว" (กฎล้วนอยู่ใน src/utils/multiCompany.ts)
 import prisma from "../db";
-import type { loadSuperAdminState } from "./superAdminStore";
+import type { SuperAdminState } from "./superAdminStore";
 import { activeInternshipCompanies } from "./multiCompany";
 
-type State = ReturnType<typeof loadSuperAdminState>;
+type State = SuperAdminState;
 
 /**
  * หลังบริษัทฝึกงานที่ยื่นจริงถูกเอาออก (บริษัทปฏิเสธ / อาจารย์ไม่อนุมัติแบบตอบรับ) — SCRUM-161 "พักไว้แทนการปิดทิ้ง"

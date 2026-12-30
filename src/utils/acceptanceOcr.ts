@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { isGeneratedBlankForm } from "./acceptanceForm";
+import { loadSuperAdminState } from "./superAdminStore";
 
 /**
  * ผลการตรวจแบบตอบรับ/ปฏิเสธ (รองรับทั้ง External Python PaddleOCR Service และ Built-in Node Analyzer)
@@ -238,7 +239,7 @@ function toCloudinaryPngUrl(fileUrl: string): string | null {
 /**
  * ตรวจสอบว่าเป็นไฟล์ PDF ต้นฉบับเปล่า (ที่ยังไม่ได้แก้ไขเลย) หรือไม่
  */
-function isExactBlankTemplate(fileBuffer: Buffer): boolean {
+async function isExactBlankTemplate(fileBuffer: Buffer): Promise<boolean> {
   try {
     const blankPath = path.join(process.cwd(), "public", "documents", "acceptance_form_se.pdf");
     if (fs.existsSync(blankPath)) {
@@ -248,7 +249,7 @@ function isExactBlankTemplate(fileBuffer: Buffer): boolean {
       }
     }
     // แบบตอบรับเปล่าที่ระบบสร้างให้ (ใส่อีเมลอาจารย์รายวิชาแล้ว — src/utils/acceptanceForm.ts)
-    if (isGeneratedBlankForm(fileBuffer)) return true;
+    if (await isGeneratedBlankForm(fileBuffer, (await loadSuperAdminState()).academicConfig.courseInstructors)) return true;
   } catch {
     // ignore
   }
@@ -267,7 +268,7 @@ async function analyzeWithBuiltinDetector(
   const nowIso = new Date().toISOString();
 
   // 1) เช็คทันทีว่าเป็นไฟล์ PDF ต้นฉบับเปล่า 100% หรือไม่
-  if (isExactBlankTemplate(fileBuffer)) {
+  if (await isExactBlankTemplate(fileBuffer)) {
     return {
       status: "DONE",
       result: "UNCLEAR",
