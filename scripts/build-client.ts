@@ -61,5 +61,17 @@ function compileDir(subDir: string) {
   }
 }
 
+// ไลบรารีของหน้าต่าง "ใส่ชุดนิสิตให้รูป" (photo_suit.ts) — คัดลอกจาก node_modules ให้เบราว์เซอร์โหลดได้
+function copyMediapipe() {
+  const from = path.join(rootDir, "node_modules", "@mediapipe", "tasks-vision");
+  const to = path.join(publicScriptsDir, "vendor", "mediapipe");
+  fs.mkdirSync(to, { recursive: true });
+  for (const file of ["vision_bundle.mjs", "LICENSE", "wasm/vision_wasm_internal.js", "wasm/vision_wasm_internal.wasm"]) {
+    fs.copyFileSync(path.join(from, file), path.join(to, path.basename(file)));
+  }
+  console.log("Copied @mediapipe/tasks-vision -> public/client-scripts/vendor/mediapipe");
+}
+
 compileDir("api");
 compileDir("components");
+copyMediapipe();

@@ -3,6 +3,7 @@
 import React from "react";
 import { COOP_DETAIL_MODAL_HTML } from "./coopDetailModal";
 import PageShell from "./PageShell";
+import { PHOTO_SUIT_DIALOG_HTML } from "./uniformTemplates";
 import { trainingRulesDataScript } from "../../utils/trainingHours";
 import { ictMajorsDataScript } from "../../utils/majors";
 
@@ -14,6 +15,7 @@ const PAGE_SCRIPTS: string[] = [
   "../components/text_utils.js",
   "../components/official_letter.js",
   "../components/training_view.js",
+  "../components/photo_suit.js",
   "../api/status_all_tabs.js",
   "../api/status_all.js",
   "../components/coop_posting_detail.js",
@@ -39,6 +41,9 @@ const STUDENT_PROFILE_CONTENT_HTML = `
         </div>
         <button type="button" class="btn btn-primary btn-sm student-profile-upload-button" onclick="document.getElementById('profile-photo-input').click()">
           <span class="material-icons">upload</span> อัปโหลดรูปประจำตัว
+        </button>
+        <button type="button" class="btn btn-tonal btn-sm student-profile-upload-button" id="photo-suit-btn" aria-haspopup="dialog">
+          <span class="material-icons" aria-hidden="true">checkroom</span> ใส่ชุดนิสิตให้รูป
         </button>
         <p class="student-profile-hint">แต่งกายด้วยชุดนิสิตถูกระเบียบ<br />เข้าโหลดรูปได้ที่ <a href="https://reg.up.ac.th/" target="_blank" rel="noopener noreferrer">reg.up.ac.th</a></p>
       </div>
@@ -160,6 +165,7 @@ const STUDENT_PROFILE_CONTENT_HTML = `
       <span class="material-icons">save</span> บันทึกข้อมูลส่วนตัว
     </button>
   </div>
+  ${PHOTO_SUIT_DIALOG_HTML}
 </div>`;
 
 const STUDENT_PROFILE_PAGE_BODY_HTML = (() => {

@@ -253,38 +253,49 @@ async function loadProfile() {
   }
 }
 
-// จัดการอัปโหลดรูปโปรไฟล์
+// จัดการอัปโหลดรูปโปรไฟล์ (ใช้ร่วมกัน: เลือกไฟล์เอง / หน้าต่างใส่ชุดนิสิต)
+async function uploadProfilePhoto(file: File): Promise<{ ok: boolean; message?: string; url?: string }> {
+  const formData = new FormData();
+  formData.append('profileImage', file);
+  formData.append('nameTh', document.getElementById('prof-nameTh').value || 'นิสิต');
+  formData.append('nameEn', document.getElementById('prof-nameEn').value || 'Student');
+  formData.append('studentCode', document.getElementById('prof-studentCode').value || '670xxxxx');
+
+  try {
+    const res = await fetch('/api/student/profile', {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (data.success && data.student.profileImageUrl) {
+      const preview = document.getElementById('profile-photo-preview');
+      preview.src = data.student.profileImageUrl;
+      preview.style.display = 'block';
+      document.getElementById('photo-prompt').style.display = 'none';
+      return { ok: true, url: data.student.profileImageUrl };
+    }
+    return { ok: false, message: data.message };
+  } catch (err) {
+    console.error(err);
+    return { ok: false };
+  }
+}
+
 const photoDropzone = document.getElementById('photo-dropzone');
 const photoInput = document.getElementById('profile-photo-input');
 if (photoDropzone && photoInput) {
   photoDropzone.addEventListener('click', () => photoInput.click());
   photoInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const formData = new FormData();
-      formData.append('profileImage', file);
-      formData.append('nameTh', document.getElementById('prof-nameTh').value || 'นิสิต');
-      formData.append('nameEn', document.getElementById('prof-nameEn').value || 'Student');
-      formData.append('studentCode', document.getElementById('prof-studentCode').value || '670xxxxx');
-
-      try {
-        const res = await fetch('/api/student/profile', {
-          method: 'POST',
-          body: formData
-        });
-        const data = await res.json();
-        if (data.success && data.student.profileImageUrl) {
-          const preview = document.getElementById('profile-photo-preview');
-          preview.src = data.student.profileImageUrl;
-          preview.style.display = 'block';
-          document.getElementById('photo-prompt').style.display = 'none';
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    if (file) await uploadProfilePhoto(file);
   });
 }
+
+// ใส่ชุดนิสิตให้รูป (CR-089): src/client/components/photo_suit.ts
+document.getElementById('photo-suit-btn')?.addEventListener('click', () => {
+  const preview = document.getElementById('profile-photo-preview') as HTMLImageElement | null;
+  window.PhotoSuit?.open({ currentUrl: preview?.getAttribute('src') || '', onSave: uploadProfilePhoto });
+});
 
 // อาจารย์ที่ปรึกษา: แสดงอย่างเดียว (นิสิตเลือกเองไม่ได้แล้ว — เจ้าหน้าที่/อาจารย์ประจำวิชาเป็นผู้กำหนด)
 // มีที่ปรึกษาหลายคน (SCRUM-149) → คนละช่อง แถวละ 2 ช่อง · คนเดียว/ยังไม่กำหนด = ช่องเดียวเต็มแถว

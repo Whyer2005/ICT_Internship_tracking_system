@@ -566,6 +566,53 @@ select.input-field {
   text-align: center;
 }
 
+/* หน้าต่าง "ใส่ชุดนิสิตให้รูป" (HTML: uniformTemplates.ts · logic: photo_suit.ts) */
+.suit-dialog { width: min(860px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 32px); margin: auto; padding: 0; overflow: hidden; border: 0; border-radius: 16px; background: #fff; color: #334155; font-family: 'Prompt', 'Inter', sans-serif; font-size: 13px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); }
+.suit-dialog[open] { display: flex; flex-direction: column; }
+.suit-dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
+.suit-head, .suit-foot { display: flex; flex-shrink: 0; align-items: center; gap: 10px; padding: 14px 20px; }
+.suit-head { justify-content: space-between; border-bottom: 1px solid #e2e8f0; }
+.suit-head h3 { margin: 0; color: #0f172a; font-size: 17px; font-weight: 700; }
+.suit-foot { border-top: 1px solid #e2e8f0; }
+.suit-foot small { flex: 1; }
+.suit-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; padding: 18px 20px; overflow-y: auto; }
+.suit-dialog small { color: #64748b; font-size: 12px; line-height: 1.5; }
+.suit-dialog h4 { margin: 0 0 6px; color: #1e293b; font-size: 14px; font-weight: 700; }
+.suit-dialog summary { width: fit-content; color: #2563eb; cursor: pointer; }
+.suit-result canvas { display: block; width: 100%; height: auto; border-radius: 12px; background: #7b4397; cursor: grab; touch-action: none; }
+.suit-result canvas:active { cursor: grabbing; }
+.suit-result canvas:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.suit-status { min-height: 20px; margin: 8px 0 0; color: #475569; }
+.suit-warnings { display: grid; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.suit-warnings li { padding: 7px 10px; border-radius: 8px; background: #fffbeb; color: #92400e; }
+.suit-warnings li.is-bad { background: #fef2f2; color: #b91c1c; }
+.suit-controls { display: flex; min-width: 0; flex-direction: column; gap: 18px; }
+.suit-controls section { display: grid; justify-items: start; gap: 6px; }
+.suit-list { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.suit-list button { padding: 5px 5px 7px; border: 2px solid #e2e8f0; border-radius: 10px; background: #fff; color: #334155; font: inherit; font-size: 12px; cursor: pointer; }
+.suit-list button[aria-pressed="true"] { border-color: #2563eb; color: #1d4ed8; font-weight: 600; }
+.suit-list img { display: block; width: 100%; height: auto; margin-bottom: 4px; border-radius: 6px; background: #7b4397; }
+.suit-slider { display: grid; width: 100%; grid-template-columns: 44px minmax(0, 1fr) 46px; align-items: center; gap: 10px; }
+.suit-slider output { text-align: right; font-variant-numeric: tabular-nums; }
+.suit-check { display: flex; align-items: center; gap: 8px; }
+.suit-check[hidden] { display: none; }
+.suit-controls section details { width: 100%; }
+.suit-controls section details[open] summary { margin-bottom: 6px; }
+.suit-link { padding: 0; border: 0; background: none; color: #2563eb; font: inherit; text-decoration: underline; cursor: pointer; }
+.suit-link:disabled { color: #94a3b8; text-decoration: none; cursor: default; }
+.suit-downloads { padding-top: 12px; border-top: 1px solid #e2e8f0; }
+.suit-downloads p { margin: 6px 0; color: #64748b; font-size: 12px; }
+.suit-downloads ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.suit-downloads li { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.suit-downloads li strong { min-width: 110px; font-weight: 600; }
+.suit-downloads a { color: #2563eb; text-decoration: underline; }
+@media (max-width: 700px) {
+  .suit-body { grid-template-columns: minmax(0, 1fr); padding: 14px; }
+  .suit-result canvas { width: min(240px, 70%); margin-inline: auto; }
+  .suit-foot { flex-wrap: wrap; justify-content: flex-end; padding: 12px 14px; }
+  .suit-foot small { flex-basis: 100%; }
+}
+
 .student-profile-textarea {
   min-height: 110px;
   resize: vertical;
